@@ -1,14 +1,48 @@
-from shared.excel_utils import extract_excel
-from modules.marks.marks_parser import parse_marks
-from modules.marks.marks_validator import validate_marks
+import pandas as pd
 
-def process_marks(content: bytes, filename: str) -> dict:
-    extracted_data = extract_excel(content)
-        
-    parsed_data = parse_marks(extracted_data)
-    validation_data = validate_marks(parsed_data)
-    
-    return {
-        "parsed_data": parsed_data,
-        "validation": validation_data
-    }
+def calculate_question_attainment(
+    marks_df,
+    question_info
+):
+
+    result = []
+
+    for question, info in question_info.items():
+
+        if question not in marks_df.columns:
+            continue
+
+        avg_marks = marks_df[question].mean()
+
+        attainment = (
+            avg_marks /
+            info["max_marks"]
+        ) * 100
+
+        result.append({
+            "question": question,
+            "co": info["co"],
+            "avg_marks": round(avg_marks,2),
+            "max_marks": info["max_marks"],
+            "attainment": round(attainment,2)
+        })
+
+    return pd.DataFrame(result)
+
+
+def calculate_co_attainment(
+    question_attainment_df
+):
+
+    return (
+        question_attainment_df
+        .groupby("co")["attainment"]
+        .mean()
+        .reset_index()
+        .rename(
+            columns={
+                "attainment":
+                "co_attainment"
+            }
+        )
+    )
