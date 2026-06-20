@@ -1,14 +1,19 @@
-from shared.pdf_utils import extract_pdf_text
-from shared.docx_utils import extract_docx_text
+from modules.cp.cp_extractor import extract_cp
 from modules.cp.cp_parser import parse_cp
 from modules.cp.cp_validator import validate_cp
 
+
 def process_cp(content: bytes, filename: str) -> dict:
-    if filename.lower().endswith('.docx'):
-        extracted_data = extract_docx_text(content)
-    else:
-        extracted_data = extract_pdf_text(content)
-        
+    """
+    Orchestrate the CP pipeline: extract → parse → validate.
+    
+    Returns:
+        {
+            "parsed_data": {...},
+            "validation": {...}
+        }
+    """
+    extracted_data = extract_cp(content, filename)
     parsed_data = parse_cp(extracted_data)
     validation_data = validate_cp(parsed_data)
     
