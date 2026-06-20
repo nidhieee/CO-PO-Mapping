@@ -43,7 +43,7 @@ def parse_qp(extracted_text: dict) -> dict:
         data["course_name"] = course_title_match.group(1).strip()
 
     question_pattern = re.compile(
-        r"(?:^|\n)\s*(?:Q(?:uestion)?\s*)?(\d+)[.)]?\s*(?:\(?([a-z])\)?(?:[.)]\s*)?)?\s*(.*?)(?=(?:\n\s*(?:Q(?:uestion)?\s*)?\d+[.)])|\Z)", 
+        r"(?:^|\n)\s*(?:Q(?:uestion)?\s*)?(\d+)[.)]?\s*(?:\(?([a-z])\)?(?:[.)]\s*)?)?\s*(.*?)(?=(?:\n\s*(?:Q(?:uestion)?\s*)?\d+[.)])|\\Z)", 
         re.IGNORECASE | re.DOTALL
     )
 

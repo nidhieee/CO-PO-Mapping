@@ -181,4 +181,3 @@ def parse_cp(extracted_data: dict) -> dict:
                     data["co_po_mapping"][co].update(pos)
 
     return data
-

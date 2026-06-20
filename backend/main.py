@@ -2,14 +2,9 @@ from fastapi import FastAPI, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Optional
 
-from extractors.pdf_extractor import extract_pdf_text
-from extractors.docx_extractor import extract_docx_text
-from extractors.excel_extractor import extract_excel
-
-from parsers.cp_parser import parse_cp
-from parsers.qp_parser import parse_qp
-from parsers.marks_parser import parse_marks
-from validators.cp_validator import validate_cp
+from modules.cp.cp_service import process_cp
+from modules.qp.qp_service import process_qp
+from modules.marks.marks_service import process_marks
 
 app = FastAPI(title="Document Extraction API")
 
@@ -21,24 +16,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-def process_cp(content: bytes, filename: str) -> dict:
-    extracted_data = extract_docx_text(content) if filename.lower().endswith('.docx') else extract_pdf_text(content)
-    parsed_data = parse_cp(extracted_data)
-    validation_data = validate_cp(parsed_data)
-    
-    return {
-        "parsed_data": parsed_data,
-        "validation": validation_data
-    }
-
-def process_qp(content: bytes, filename: str) -> dict:
-    text_data = extract_docx_text(content) if filename.lower().endswith('.docx') else extract_pdf_text(content)
-    return parse_qp(text_data)
-
-def process_marks(content: bytes, filename: str) -> dict:
-    excel_data = extract_excel(content)
-    return parse_marks(excel_data)
 
 @app.post("/extract")
 async def extract_documents(
