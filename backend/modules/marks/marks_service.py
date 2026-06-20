@@ -46,3 +46,6 @@ def calculate_co_attainment(
             }
         )
     )
+def process_marks():
+    print("Marks module running...")
+  
