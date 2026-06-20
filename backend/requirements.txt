@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+python-multipart
+PyMuPDF
+pdfplumber
+python-docx
+easyocr
+pytesseract
+opencv-python-headless
+pandas
+openpyxl
