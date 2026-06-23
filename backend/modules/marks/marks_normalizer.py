@@ -270,6 +270,71 @@ def merge_header_cells(parent_row: List[Optional[str]], child_row: List[Optional
 # QUESTION HIERARCHY BUILDER
 # ══════════════════════════════════════════════════════════════════
 
+def merge_n_row_headers(header_rows: List[List[Optional[str]]]) -> List[str]:
+    """
+    Merge N header rows (1, 2, or 3) into normalized question IDs.
+    Expects parent rows to already be forward-filled for merged cells.
+    
+    Example input (forward-filled):
+      Row 1: ["Q1", "Q1", "Q1", "Q2"]
+      Row 2: ["a",  "b",  "c",  "a"]
+      Row 3: ["i",  None, None, None]
+      
+    Output: ["Q1(a)(i)", "Q1(b)", "Q1(c)", "Q2(a)"]
+    """
+    if not header_rows:
+        return []
+
+    num_cols = len(header_rows[0])
+    num_rows = len(header_rows)
+    result = []
+
+    for c in range(num_cols):
+        parts = []
+        for r in range(num_rows):
+            val = header_rows[r][c]
+            val_str = str(val).strip() if val is not None and str(val).lower() != 'nan' else ""
+            if val_str:
+                parts.append(val_str)
+                
+        # Now we have a list of non-empty parts for this column: e.g., ["Q1", "a", "i"]
+        if not parts:
+            result.append("")
+            continue
+            
+        # Is the very first part a valid question label?
+        if not is_question_label(parts[0]):
+            # Sometimes a sub-part is here without a parent if forward fill failed
+            # Try joining all and seeing if it matches flexible
+            joined = " ".join(parts)
+            if is_question_label(joined):
+                norm = normalize_question_id(joined)
+                result.append(norm or "")
+            else:
+                result.append("")
+            continue
+
+        # Start with the normalized parent
+        norm_parent = normalize_question_id(parts[0])
+        if not norm_parent:
+            result.append("")
+            continue
+
+        # Append sub-parts if they exist
+        combined = norm_parent
+        for part in parts[1:]:
+            if is_sub_part_label(part):
+                combined += f"({part.lower()})"
+            elif is_question_label(part):
+                # e.g., parts is ["Q1", "Q1(a)"]
+                sub_norm = normalize_question_id(part)
+                if sub_norm and sub_norm != combined:
+                    combined = sub_norm
+        
+        result.append(combined)
+
+    return result
+
 def build_question_hierarchy(question_ids: List[str]) -> Dict[str, List[str]]:
     """
     Build a hierarchy of questions from a flat list of normalized question IDs.

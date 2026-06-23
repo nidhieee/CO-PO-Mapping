@@ -1,255 +1,160 @@
 """
-Marks Extractor — reads Excel sheets using openpyxl for raw cell-level access,
-detects header rows automatically, and resolves multi-row merged headers.
+Marks Extractor — reads Excel sheets using pandas with header=None,
+detects header rows dynamically, and extracts raw data.
 
 HEADER DETECTION LOGIC:
-    1. Read the first 10 rows of each sheet as raw cell values.
-    2. For each row, count how many cells look like question labels (Q1, Q2, etc.)
-       or sub-part labels (a, b, c, i, ii).
-    3. The row with the most question labels is the primary header row.
-    4. If the row immediately below has sub-part labels (a, b, c) aligned under
-       question labels, it's a multi-row header — merge them.
-    5. Everything after the header row(s) is treated as data rows.
-
-MULTI-ROW HEADER RESOLUTION:
-    When Excel contains merged cells, openpyxl reads them as:
-        Row 1: Q1, None, None, Q2, None
-        Row 2: a,  b,    c,    a,  b
-
-    The extractor propagates Q1 across the None cells, then merges
-    with the child row to produce: Q1(a), Q1(b), Q1(c), Q2(a), Q2(b).
+    1. Read the sheet using pd.read_excel(header=None)
+    2. Scan the first 10 rows.
+    3. For each row, count cells that look like question labels (Q1) or sub-parts (a, i).
+    4. Find contiguous rows that form the header block (1, 2, or 3 rows).
+    5. Resolve merged cells by forward-filling the parent header rows.
 """
 
 import logging
+import pandas as pd
 from io import BytesIO
-from typing import List, Dict, Optional, Tuple, Any
-
-from openpyxl import load_workbook
+from typing import List, Dict, Any, Tuple
 
 from modules.marks.marks_normalizer import (
     is_question_label,
     is_sub_part_label,
-    normalize_question_id,
-    merge_header_cells,
+    merge_n_row_headers
 )
-
 
 logger = logging.getLogger(__name__)
 
-# Maximum number of rows to scan when looking for headers
 _HEADER_SCAN_DEPTH = 10
 
-
-def _get_raw_rows(ws, max_rows: int = None) -> List[List[Any]]:
-    """
-    Read all rows from an openpyxl worksheet as lists of raw values.
-
-    Returns a list of rows, where each row is a list of cell values.
-    None values are preserved (important for merged cell detection).
-    """
-    rows = []
-    for i, row in enumerate(ws.iter_rows(values_only=True)):
-        if max_rows is not None and i >= max_rows:
-            break
-        rows.append(list(row))
-    return rows
-
-
-def _count_question_labels(row: List[Any]) -> int:
-    """Count how many cells in a row look like question labels."""
+def _count_question_labels(row_list: List[Any]) -> int:
+    """Count how many cells look like top-level question labels (Q1, Q2, etc.)."""
     count = 0
-    for cell in row:
-        if cell is not None and is_question_label(str(cell).strip()):
+    for cell in row_list:
+        if pd.notna(cell) and is_question_label(str(cell).strip()):
             count += 1
     return count
 
-
-def _count_sub_part_labels(row: List[Any]) -> int:
-    """Count how many cells in a row look like sub-part labels (a, b, c, i, ii)."""
+def _count_sub_part_labels(row_list: List[Any]) -> int:
+    """Count how many cells look like sub-part labels (a, b, c, i, ii, etc.)."""
     count = 0
-    for cell in row:
-        if cell is not None and is_sub_part_label(str(cell).strip()):
+    for cell in row_list:
+        if pd.notna(cell) and is_sub_part_label(str(cell).strip()):
             count += 1
     return count
 
-
-def detect_header_rows(rows: List[List[Any]]) -> Tuple[List[int], int, bool]:
+def detect_header_rows(df: pd.DataFrame) -> Tuple[List[int], int, bool]:
     """
     Scan the first N rows to find header row(s) containing question labels.
-
-    DETECTION ALGORITHM:
-    1. Score each row by the number of question-label cells it contains.
-    2. Pick the row with the highest score as the primary header.
-    3. Check if the next row has sub-part labels — if so, it's a
-       multi-row header (merged cells pattern).
-    4. Check if the row BEFORE the primary header also has question labels
-       that could be a parent row for the primary header's sub-parts.
-
-    Returns:
-        (header_row_indices, data_start_row, is_ambiguous)
-        - header_row_indices: list of 0-based row indices that form the header
-        - data_start_row: 0-based index of the first data row
-        - is_ambiguous: True if header detection was uncertain
+    Handles 1, 2, or 3 contiguous header rows.
     """
-    scan_depth = min(len(rows), _HEADER_SCAN_DEPTH)
-
+    scan_depth = min(len(df), _HEADER_SCAN_DEPTH)
     if scan_depth == 0:
         return [], 0, True
 
-    # Score each row by question label count
+    rows = df.head(scan_depth).values.tolist()
+    
     q_scores = []
     sub_scores = []
-    for i in range(scan_depth):
-        q_scores.append(_count_question_labels(rows[i]))
-        sub_scores.append(_count_sub_part_labels(rows[i]))
+    for r in rows:
+        q_scores.append(_count_question_labels(r))
+        sub_scores.append(_count_sub_part_labels(r))
 
-    # Find the row with the most question labels
-    max_q_score = max(q_scores)
-
+    max_q_score = max(q_scores) if q_scores else 0
     if max_q_score == 0:
-        # No question labels found in any scanned row.
-        # Ambiguous — we'll have to fall back to treating row 0 or 1 as header.
         logger.warning("No question labels detected in first %d rows.", scan_depth)
         return [0], 1, True
 
-    primary_header_idx = q_scores.index(max_q_score)
-    is_ambiguous = max_q_score <= 1  # Only 1 question label found — uncertain
+    primary_idx = q_scores.index(max_q_score)
+    is_ambiguous = max_q_score <= 1
 
-    # Check if the next row is a sub-part row (multi-row header)
-    next_idx = primary_header_idx + 1
-    if next_idx < scan_depth and sub_scores[next_idx] >= 2:
-        # Multi-row header detected:
-        # primary_header_idx has Q1, Q2, etc.
-        # next_idx has a, b, c, etc.
-        logger.info(
-            "Multi-row header detected: rows %d and %d",
-            primary_header_idx, next_idx
-        )
-        return [primary_header_idx, next_idx], next_idx + 1, is_ambiguous
+    # Check for sub-part rows immediately following the primary row (up to 2 levels deep)
+    header_indices = [primary_idx]
+    
+    next_idx = primary_idx + 1
+    if next_idx < scan_depth and sub_scores[next_idx] >= 1:
+        header_indices.append(next_idx)
+        
+        # Check for a third level (e.g., Roman numerals under a, b, c)
+        third_idx = next_idx + 1
+        if third_idx < scan_depth and sub_scores[third_idx] >= 1:
+            header_indices.append(third_idx)
+            
+    # Also check if the row immediately BEFORE primary was a parent
+    # Sometimes primary is "a,b,c" and row before was "Q1"
+    if len(header_indices) == 1:
+        prev_idx = primary_idx - 1
+        if prev_idx >= 0 and q_scores[prev_idx] >= 1 and sub_scores[primary_idx] >= 2:
+            header_indices = [prev_idx, primary_idx]
+            is_ambiguous = False
 
-    # Check if the row BEFORE primary_header could be a parent row
-    # (e.g., primary has sub-parts a, b, c and previous row has Q1, Q2)
-    prev_idx = primary_header_idx - 1
-    if prev_idx >= 0 and q_scores[prev_idx] >= 1 and sub_scores[primary_header_idx] >= 2:
-        logger.info(
-            "Multi-row header detected (reversed): rows %d and %d",
-            prev_idx, primary_header_idx
-        )
-        return [prev_idx, primary_header_idx], primary_header_idx + 1, is_ambiguous
+    header_indices = sorted(list(set(header_indices)))
+    data_start = header_indices[-1] + 1
 
-    # Single-row header
-    return [primary_header_idx], primary_header_idx + 1, is_ambiguous
+    return header_indices, data_start, is_ambiguous
 
-
-def _resolve_question_columns(
-    rows: List[List[Any]],
-    header_indices: List[int],
-) -> List[Dict[str, Any]]:
+def _resolve_question_columns(df: pd.DataFrame, header_indices: List[int]) -> List[Dict[str, Any]]:
     """
-    Resolve header row(s) into a list of question column descriptors.
-
-    For single-row headers:
-        Normalize each cell directly.
-
-    For multi-row headers:
-        Merge parent + child rows using merge_header_cells().
-
-    Returns a list of dicts:
-        [
-            {"col_index": 3, "raw_header": "Q1(a)", "normalized_id": "Q1(a)"},
-            ...
-        ]
-    Only includes columns that are valid question columns.
+    Resolve N-level header rows into normalized question IDs using forward-fill
+    to handle merged cells natively via pandas logic.
     """
-    if len(header_indices) == 2:
-        # Multi-row header: merge parent and child rows
-        parent_row = rows[header_indices[0]]
-        child_row = rows[header_indices[1]]
-        merged_ids = merge_header_cells(parent_row, child_row)
+    if not header_indices:
+        return []
 
-        columns = []
-        for col_idx, norm_id in enumerate(merged_ids):
-            if norm_id:
-                raw = ""
-                if col_idx < len(parent_row):
-                    p = str(parent_row[col_idx]).strip() if parent_row[col_idx] else ""
-                    c = str(child_row[col_idx]).strip() if col_idx < len(child_row) and child_row[col_idx] else ""
-                    raw = f"{p} {c}".strip() if p and c else (p or c)
-                columns.append({
-                    "col_index": col_idx,
-                    "raw_header": raw,
-                    "normalized_id": norm_id,
-                })
-        return columns
+    # Extract the header block
+    header_block = df.iloc[header_indices].copy()
+    
+    # Forward fill along rows (axis=1) to simulate merged cells for parent rows
+    # We only forward fill the parent rows, not the bottom-most child row
+    for i in range(len(header_indices) - 1):
+        # ffill propagates the last valid observation forward
+        header_block.iloc[i] = header_block.iloc[i].ffill()
 
-    elif len(header_indices) == 1:
-        # Single-row header: normalize each cell
-        header_row = rows[header_indices[0]]
-        columns = []
-        for col_idx, cell in enumerate(header_row):
-            if cell is None:
-                continue
-            cell_str = str(cell).strip()
-            if is_question_label(cell_str):
-                norm_id = normalize_question_id(cell_str)
-                if norm_id:
-                    columns.append({
-                        "col_index": col_idx,
-                        "raw_header": cell_str,
-                        "normalized_id": norm_id,
-                    })
-        return columns
+    # Convert to list of lists for the normalizer
+    header_rows = header_block.values.tolist()
+    
+    merged_ids = merge_n_row_headers(header_rows)
+    
+    columns = []
+    for col_idx, norm_id in enumerate(merged_ids):
+        if norm_id:
+            # Build raw header string
+            raw_parts = []
+            for r_idx in range(len(header_indices)):
+                val = header_rows[r_idx][col_idx]
+                if pd.notna(val) and str(val).strip():
+                    raw_parts.append(str(val).strip())
+            
+            # Deduplicate raw parts (e.g. Q1 Q1 a -> Q1 a)
+            unique_raw_parts = []
+            for part in raw_parts:
+                if not unique_raw_parts or unique_raw_parts[-1] != part:
+                    unique_raw_parts.append(part)
+                    
+            raw_header = " ".join(unique_raw_parts)
 
-    return []
-
+            columns.append({
+                "col_index": col_idx,
+                "raw_header": raw_header,
+                "normalized_id": norm_id,
+            })
+            
+    return columns
 
 def extract_marks_sheet(content: bytes, sheet_name: str) -> Dict[str, Any]:
-    """
-    Extract structured data from a single Excel sheet.
-
-    This is the main entry point for the extractor. It:
-    1. Loads the sheet with openpyxl (preserving merged cell info).
-    2. Reads all rows as raw values.
-    3. Detects header row(s) automatically.
-    4. Resolves question columns (handling multi-row headers).
-    5. Extracts data rows below the header.
-
-    Returns:
-        {
-            "column_map": [
-                {"col_index": 3, "raw_header": "Q1", "normalized_id": "Q1"},
-                ...
-            ],
-            "data_rows": [[value1, value2, ...], ...],
-            "header_rows_used": [0, 1],
-            "data_start_row": 2,
-            "is_ambiguous": False,
-            "total_rows": 50,
-        }
-    """
     try:
-        wb = load_workbook(BytesIO(content), data_only=True, read_only=True)
-
-        if sheet_name not in wb.sheetnames:
-            logger.error("Sheet '%s' not found in workbook.", sheet_name)
-            return {"error": f"Sheet '{sheet_name}' not found", "column_map": [], "data_rows": []}
-
-        ws = wb[sheet_name]
-        all_rows = _get_raw_rows(ws)
-        wb.close()
-
-        if not all_rows:
+        df = pd.read_excel(BytesIO(content), sheet_name=sheet_name, header=None)
+        
+        if df.empty:
             logger.warning("Sheet '%s' is empty.", sheet_name)
             return {"column_map": [], "data_rows": [], "header_rows_used": [], "data_start_row": 0, "is_ambiguous": True, "total_rows": 0}
 
-        # Detect header rows
-        header_indices, data_start, is_ambiguous = detect_header_rows(all_rows)
+        header_indices, data_start, is_ambiguous = detect_header_rows(df)
+        column_map = _resolve_question_columns(df, header_indices)
 
-        # Resolve question columns from header(s)
-        column_map = _resolve_question_columns(all_rows, header_indices)
-
-        # Extract data rows (everything after headers)
-        data_rows = all_rows[data_start:]
+        # Extract data rows, replacing NaNs with None for parser compatibility
+        data_df = df.iloc[data_start:]
+        # Convert NaN to None natively by using where(pd.notna(df), None)
+        data_df = data_df.where(pd.notna(data_df), None)
+        data_rows = data_df.values.tolist()
 
         logger.info(
             "Sheet '%s': %d question columns detected, %d data rows, header at row(s) %s%s",
@@ -273,14 +178,10 @@ def extract_marks_sheet(content: bytes, sheet_name: str) -> Dict[str, Any]:
         logger.error("Failed to extract sheet '%s': %s", sheet_name, str(e))
         return {"error": str(e), "column_map": [], "data_rows": []}
 
-
 def get_sheet_names(content: bytes) -> List[str]:
-    """Get all sheet names from an Excel workbook."""
     try:
-        wb = load_workbook(BytesIO(content), data_only=True, read_only=True)
-        names = wb.sheetnames
-        wb.close()
-        return names
+        xl = pd.ExcelFile(BytesIO(content))
+        return xl.sheet_names
     except Exception as e:
         logger.error("Failed to read workbook: %s", str(e))
         return []

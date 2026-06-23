@@ -40,7 +40,7 @@ def _extract_from_pdf(content: bytes) -> dict:
                         "tables": tables
                     })
     except Exception as e:
-        print(f"pdfplumber error: {e}")
+        pass
             
     return {
         "raw_text": raw_text.strip(),
@@ -73,7 +73,7 @@ def _extract_from_docx(content: bytes) -> dict:
             })
             
     except Exception as e:
-        print(f"docx error: {e}")
+        pass
         
     return {
         "raw_text": raw_text.strip(),

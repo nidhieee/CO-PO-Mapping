@@ -135,6 +135,16 @@ def validate_marks(
         else:
             logger.info("Validation: %d students found.", student_count)
 
+    # ── CHECK 8: Lost Hierarchy / Unresolved Merged Headers ──────
+    has_subparts = any('(' in q.get("question_id", "") for q in questions)
+    if not has_subparts and questions:
+        if duplicate_ids:
+            warnings.append("Repeated top-level questions detected without sub-parts. This suggests merged headers were not resolved correctly.")
+            logger.warning("Validation: Possible unresolved merged headers (duplicates without sub-parts).")
+        elif len(questions) <= 4:
+            warnings.append("Only a few top-level questions detected (no sub-parts). Verify that question hierarchy wasn't lost.")
+            logger.warning("Validation: Possible lost hierarchy (few questions, no sub-parts).")
+
     # ── Clamp score ──────────────────────────────────────────────
     score = max(score, 0)
 

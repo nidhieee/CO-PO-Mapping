@@ -200,20 +200,64 @@ def _write_co_attainment_sheet(wb: Workbook, co_attainment: list):
     ws.cell(row=1, column=2, value="Attainment (%)")
 
     if co_attainment:
+        # Pre-compute column mappings for formula generation
+        marks_ws = wb["Marks_Data"] if "Marks_Data" in wb.sheetnames else None
+        col_mapping = {}
+        header_row = 1
+        max_row = marks_ws.max_row if marks_ws else 1
+        
+        if marks_ws:
+            all_matched_cols = set()
+            for entry in co_attainment:
+                for c in entry.get("matched_cols", []):
+                    all_matched_cols.add(c)
+                    
+            import re
+            def normalize(s):
+                if s is None: return ""
+                return re.sub(r'\s+', '', str(s).strip().lower())
+
+            from openpyxl.utils import get_column_letter
+            for r in range(1, min(max_row + 1, 21)):
+                row_found_cols = False
+                for c in range(1, marks_ws.max_column + 1):
+                    val = marks_ws.cell(row=r, column=c).value
+                    if val:
+                        norm_val = normalize(val)
+                        for expected_col in all_matched_cols:
+                            if normalize(expected_col) == norm_val:
+                                col_mapping[expected_col] = get_column_letter(c)
+                                row_found_cols = True
+                if row_found_cols:
+                    header_row = r
+                    break
+
         for i, entry in enumerate(co_attainment):
             row = 2 + i
             ws.cell(row=row, column=1, value=entry.get("co", "")).font = NORMAL_FONT
             ws.cell(row=row, column=1).alignment = CENTER
             ws.cell(row=row, column=1).border = THIN_BORDER
 
-            ws.cell(row=row, column=2, value=entry.get("attainment_pct", 0)).font = NORMAL_FONT
+            # Generate formula if we mapped columns successfully
+            formulas = []
+            for q_col in entry.get("matched_cols", []):
+                letter = col_mapping.get(q_col)
+                if letter and max_row > header_row:
+                    formulas.append(f"AVERAGE(Marks_Data!{letter}{header_row + 1}:{letter}{max_row})")
+
+            if formulas and entry.get("sum_max", 0) > 0:
+                formula_str = f"=ROUND(({'+'.join(formulas)}) / {entry['sum_max']} * 100, 2)"
+                ws.cell(row=row, column=2, value=formula_str).font = NORMAL_FONT
+            else:
+                ws.cell(row=row, column=2, value=entry.get("attainment_pct", 0)).font = NORMAL_FONT
+                
             ws.cell(row=row, column=2).alignment = CENTER
             ws.cell(row=row, column=2).border = THIN_BORDER
     else:
         ws.cell(row=2, column=1, value="No attainment data computed.").font = NORMAL_FONT
 
     ws.column_dimensions["A"].width = 15
-    ws.column_dimensions["B"].width = 20
+    ws.column_dimensions["B"].width = 50
 
 
 def generate_report(
