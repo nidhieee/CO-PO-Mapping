@@ -1,100 +1,11 @@
 import re
 
 
-# ==========================================================
-# HELPERS
-# ==========================================================
-
-def extract_marks(text: str):
-
-    matches = re.findall(
-        r"\[(\d+)\]|\((\d+)\)|(\d+)\s*[Mm]arks",
-        text,
-        re.IGNORECASE
-    )
-
-    values = []
-
-    for match in matches:
-
-        for value in match:
-
-            if value:
-                values.append(
-                    int(value)
-                )
-
-    if not values:
-        return None
-
-    return max(values)
-
-
-def extract_co(text: str):
-
-    co_match = re.search(
-        r"CO\s*[-:]?\s*([\d,\s]+)",
-        text,
-        re.IGNORECASE
-    )
-
-    if not co_match:
-        return None
-
-    co_numbers = re.findall(
-        r"\d+",
-        co_match.group(1)
-    )
-
-    if not co_numbers:
-        return None
-
-    if len(co_numbers) == 1:
-        return f"CO{co_numbers[0]}"
-
-    return ",".join(
-        [f"CO{x}" for x in co_numbers]
-    )
-
-
-def add_question(
-    questions: list,
-    question_no: str,
-    text_block: str
-):
-
-    marks = extract_marks(
-        text_block
-    )
-
-    co = extract_co(
-        text_block
-    )
-
-    questions.append(
-        {
-            "question_no": question_no,
-            "marks": marks,
-            "co": co
-        }
-    )
-
-
-# ==========================================================
-# MAIN PARSER
-# ==========================================================
-
 def parse_qp(extracted_text: dict) -> dict:
 
     raw_text = extracted_text.get(
         "raw_text",
         ""
-    )
-
-    raw_text = (
-        raw_text
-        .replace("Ql(", "Q1(")
-        .replace("QI(", "Q1(")
     )
 
     data = {
@@ -103,39 +14,32 @@ def parse_qp(extracted_text: dict) -> dict:
         "questions": []
     }
 
-    # ======================================================
-    # COURSE INFO
-    # ======================================================
+    # ----------------------------------
+    # Course Name
+    # ----------------------------------
 
-    course_code_match = re.search(
-        r"Course\s*Code\s*[:\-]?\s*([A-Za-z0-9\-]+)",
+    course_match = re.search(
+        r"Subject:\s*(.+)",
         raw_text,
         re.IGNORECASE
     )
 
-    if course_code_match:
-
-        data["course_code"] = (
-            course_code_match.group(1)
-            .strip()
-        )
-
-    course_name_match = re.search(
-        r"Course\s*(?:Title|Name)\s*[:\-]?\s*([^\n]+)",
-        raw_text,
-        re.IGNORECASE
-    )
-
-    if course_name_match:
+    if course_match:
 
         data["course_name"] = (
-            course_name_match.group(1)
+            course_match.group(1)
             .strip()
         )
 
-    # ======================================================
-    # QUESTION BLOCKS
-    # ======================================================
+    # ----------------------------------
+    # Tracking Variables
+    # ----------------------------------
+
+    current_q = None
+    current_sub = None
+    current_subsub = None
+
+    seen_questions = set()
 
     lines = [
         line.strip()
@@ -143,75 +47,161 @@ def parse_qp(extracted_text: dict) -> dict:
         if line.strip()
     ]
 
-    current_question = None
-    current_text = []
+    # ----------------------------------
+    # Main Parsing Loop
+    # ----------------------------------
 
     for line in lines:
 
-        question_match = re.match(
-            r"^(?:Q(?:uestion)?\s*)?(\d+)(?:\s*\(([a-z])\))?",
+        # ----------------------------------
+        # Q1.) / Q2.) / Q3.)
+        # ----------------------------------
+
+        q_match = re.match(
+            r"Q(\d+)",
             line,
             re.IGNORECASE
         )
 
-        if question_match:
+        if q_match:
 
-            if current_question:
+            current_q = (
+                q_match.group(1)
+            )
 
-                add_question(
-                    data["questions"],
-                    current_question,
-                    "\n".join(current_text)
+            current_sub = None
+            current_subsub = None
+
+            continue
+
+        # ----------------------------------
+        # a.) b.) c.)
+        # ----------------------------------
+
+        sub_match = re.match(
+            r"^([a-h])(?:\.\)|\)|\.)",
+            line,
+            re.IGNORECASE
+        )
+
+        if sub_match:
+
+            if not line.lower().startswith(
+                (
+                    "i)",
+                    "ii)",
+                    "iii)",
+                    "iv)",
+                    "v)"
+                )
+            ):
+
+                current_sub = (
+                    sub_match.group(1)
+                    .lower()
                 )
 
-            q_no = question_match.group(1)
+                current_subsub = None
 
-            sub = question_match.group(2)
+                continue
 
-            if sub:
+        # ----------------------------------
+        # i) ii) iii) iv)
+        # ----------------------------------
 
-                current_question = (
-                    f"Q{q_no}({sub.lower()})"
-                )
+        roman_match = re.match(
+            r"^(i{1,3}|iv|v)\)",
+            line,
+            re.IGNORECASE
+        )
 
-            else:
+        if roman_match:
 
-                current_question = (
-                    f"Q{q_no}"
-                )
+            current_subsub = (
+                roman_match.group(1)
+                .lower()
+            )
 
-            current_text = [line]
+            continue
+
+        # ----------------------------------
+        # CO + Marks
+        # Example:
+        # CO-1,BL-3[0.5]
+        # CO-2, BL-1 [1]
+        # ----------------------------------
+
+        co_match = re.search(
+            r"CO[-\s]*(\d+).*?\[\s*(\d+(?:\.\d+)?)\s*\]",
+            line,
+            re.IGNORECASE
+        )
+
+        if not co_match:
+            continue
+
+        co = (
+            "CO"
+            + co_match.group(1)
+        )
+
+        marks = float(
+            co_match.group(2)
+        )
+
+        # ----------------------------------
+        # Build Question Number
+        # ----------------------------------
+
+        if (
+            current_q
+            and current_sub
+            and current_subsub
+        ):
+
+            q_no = (
+                f"Q{current_q}"
+                f"({current_sub})"
+                f"({current_subsub})"
+            )
+
+        elif (
+            current_q
+            and current_sub
+        ):
+
+            q_no = (
+                f"Q{current_q}"
+                f"({current_sub})"
+            )
+
+        elif current_q:
+
+            q_no = (
+                f"Q{current_q}"
+            )
 
         else:
 
-            if current_question:
+            continue
 
-                current_text.append(
-                    line
-                )
+        # ----------------------------------
+        # Duplicate Protection
+        # ----------------------------------
 
-    if current_question:
+        if q_no in seen_questions:
+            continue
 
-        add_question(
-            data["questions"],
-            current_question,
-            "\n".join(current_text)
+        seen_questions.add(
+            q_no
         )
 
-    # ======================================================
-    # CO ON NEXT LINE SUPPORT
-    # ======================================================
-
-    for i, question in enumerate(
-        data["questions"]
-    ):
-
-        if question["co"] is not None:
-            continue
-
-        if i + 1 >= len(
-            data["questions"]
-        ):
-            continue
+        data["questions"].append(
+            {
+                "question_no": q_no,
+                "marks": marks,
+                "co": co
+            }
+        )
 
     return data
