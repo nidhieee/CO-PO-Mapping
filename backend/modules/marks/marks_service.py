@@ -1,4 +1,6 @@
 import pandas as pd
+from io import BytesIO
+
 
 def calculate_question_attainment(
     marks_df,
@@ -12,7 +14,10 @@ def calculate_question_attainment(
         if question not in marks_df.columns:
             continue
 
-        avg_marks = marks_df[question].mean()
+        avg_marks = pd.to_numeric(
+            marks_df[question],
+            errors="coerce"
+        ).mean()
 
         attainment = (
             avg_marks /
@@ -22,9 +27,9 @@ def calculate_question_attainment(
         result.append({
             "question": question,
             "co": info["co"],
-            "avg_marks": round(avg_marks,2),
+            "avg_marks": round(avg_marks, 2),
             "max_marks": info["max_marks"],
-            "attainment": round(attainment,2)
+            "attainment": round(attainment, 2)
         })
 
     return pd.DataFrame(result)
@@ -46,45 +51,58 @@ def calculate_co_attainment(
             }
         )
     )
+
+
 def process_marks(content, filename):
 
     try:
 
-        from io import BytesIO
-        import pandas as pd
-
-        excel_file = BytesIO(content)
-
-        workbook = pd.ExcelFile(excel_file)
+        workbook = pd.ExcelFile(
+            BytesIO(content)
+        )
 
         output = {}
 
         for sheet in workbook.sheet_names:
 
+            print("\n====================")
+            print("FOUND SHEET:", sheet)
+
             try:
 
                 df = pd.read_excel(
-                    excel_file,
-                    sheet_name=sheet
+                    BytesIO(content),
+                    sheet_name=sheet,
+                    header=1
                 )
+
+                print(df.head(10).to_string())
 
                 question_columns = []
 
                 for col in df.columns:
 
-                    col = str(col).strip()
+                    col_str = str(col).strip()
 
-                    if col.upper().startswith("Q"):
+                    if "Q" in col_str.upper():
 
-                        question_columns.append(col)
+                        question_columns.append(
+                            col_str
+                        )
+
+                print(
+                    "QUESTION COLUMNS:",
+                    question_columns
+                )
 
                 question_data = []
 
                 for question in question_columns:
 
-                    avg_marks = df[
-                        question
-                    ].mean()
+                    avg_marks = pd.to_numeric(
+                        df[question],
+                        errors="coerce"
+                    ).mean()
 
                     question_data.append({
                         "question": question,
@@ -92,6 +110,8 @@ def process_marks(content, filename):
                             float(avg_marks),
                             2
                         )
+                        if pd.notna(avg_marks)
+                        else 0
                     })
 
                 output[sheet] = {
@@ -99,11 +119,11 @@ def process_marks(content, filename):
                     question_data
                 }
 
-            except Exception as e:
+            except Exception as sheet_error:
 
                 output[sheet] = {
                     "error":
-                    str(e)
+                    str(sheet_error)
                 }
 
         return {
@@ -118,4 +138,3 @@ def process_marks(content, filename):
             "status": "error",
             "message": str(e)
         }
-  
