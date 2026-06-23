@@ -1,10 +1,13 @@
-from fastapi import FastAPI, UploadFile, File
+from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from typing import Optional
+from io import BytesIO
 
 from modules.cp.cp_service import process_cp
 from modules.qp.qp_service import process_qp
 from modules.marks.marks_service import process_marks
+from modules.attainment.attainment_service import run_attainment
 
 app = FastAPI(title="Document Extraction API")
 
@@ -46,6 +49,73 @@ async def extract_documents(
         response_data["marks_data"] = process_marks(content, marks_file.filename)
 
     return response_data
+
+
+@app.post("/attainment")
+async def find_attainment(
+    cp_file: UploadFile = File(...),
+    qp_file: UploadFile = File(...),
+    marks_file: UploadFile = File(...),
+):
+    """
+    Unified attainment workflow: processes CP + QP + Marks,
+    computes CO attainment, returns validation statuses and attainment data.
+    """
+    cp_content = await cp_file.read()
+    qp_content = await qp_file.read()
+    marks_content = await marks_file.read()
+
+    result = run_attainment(
+        cp_content=cp_content,
+        cp_filename=cp_file.filename,
+        qp_content=qp_content,
+        qp_filename=qp_file.filename,
+        marks_content=marks_content,
+        marks_filename=marks_file.filename,
+    )
+
+    # Return everything except the binary report_bytes
+    return {
+        "cp_validation": result["cp_validation"],
+        "qp_validation": result["qp_validation"],
+        "marks_validation": result["marks_validation"],
+        "co_attainment": result["co_attainment"],
+    }
+
+
+@app.post("/attainment/report")
+async def download_attainment_report(
+    cp_file: UploadFile = File(...),
+    qp_file: UploadFile = File(...),
+    marks_file: UploadFile = File(...),
+):
+    """
+    Unified attainment workflow: processes CP + QP + Marks,
+    generates and returns the Attainment_Report.xlsx workbook.
+    """
+    cp_content = await cp_file.read()
+    qp_content = await qp_file.read()
+    marks_content = await marks_file.read()
+
+    result = run_attainment(
+        cp_content=cp_content,
+        cp_filename=cp_file.filename,
+        qp_content=qp_content,
+        qp_filename=qp_file.filename,
+        marks_content=marks_content,
+        marks_filename=marks_file.filename,
+    )
+
+    report_bytes = result["report_bytes"]
+
+    return StreamingResponse(
+        BytesIO(report_bytes),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": "attachment; filename=Attainment_Report.xlsx"
+        },
+    )
+
 
 if __name__ == "__main__":
     import uvicorn
