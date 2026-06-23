@@ -1,6 +1,164 @@
+"""
+Marks Service — orchestrates the marks pipeline.
+
+Pipeline: extract → parse → validate → compute averages
+
+OUTPUT CONTRACT (PRESERVED for backward compatibility):
+    {
+        "status": "success",
+        "filename": "marks.xlsx",
+        "sheets": {
+            "Sheet1": {
+                "questions": [
+                    {"question": "Q1(a)", "average_marks": 3.5},
+                    ...
+                ],
+                "question_hierarchy": {...},   # NEW (additive)
+                "validation": {...}            # NEW (additive)
+            }
+        }
+    }
+
+The "questions" list with "question" and "average_marks" keys is the exact
+format consumed by attainment_service.py — this MUST NOT change.
+"""
+
+import logging
 import pandas as pd
 from io import BytesIO
+from typing import Dict, Any, Optional, List
 
+from modules.marks.marks_extractor import extract_marks_sheet, get_sheet_names
+from modules.marks.marks_parser import parse_marks
+from modules.marks.marks_validator import validate_marks
+
+
+# Configure logging for marks module
+logger = logging.getLogger("marks")
+logger.setLevel(logging.INFO)
+
+# Add console handler if not already present (only validation + errors)
+if not logger.handlers:
+    handler = logging.StreamHandler()
+    handler.setLevel(logging.INFO)
+    formatter = logging.Formatter(
+        "[%(levelname)s] %(name)s: %(message)s"
+    )
+    handler.setFormatter(formatter)
+    logger.addHandler(handler)
+
+
+def _compute_average(marks: List[Optional[float]]) -> float:
+    """
+    Compute the average of a marks list, ignoring None values.
+
+    Returns 0 if all values are None or the list is empty.
+    """
+    valid_marks = [m for m in marks if m is not None]
+    if not valid_marks:
+        return 0.0
+    return round(sum(valid_marks) / len(valid_marks), 2)
+
+
+def process_marks(content: bytes, filename: str) -> Dict[str, Any]:
+    """
+    Full marks processing pipeline for all sheets in a workbook.
+
+    Steps:
+    1. Get all sheet names from the workbook.
+    2. For each sheet:
+       a. Extract raw data with header detection (marks_extractor).
+       b. Parse into structured question records (marks_parser).
+       c. Validate and score (marks_validator).
+       d. Compute per-question average marks.
+    3. Return the combined result.
+
+    The output shape matches the original contract consumed by
+    attainment_service.py, with new metadata added alongside.
+    """
+    try:
+        sheet_names = get_sheet_names(content)
+
+        if not sheet_names:
+            logger.error("No sheets found in '%s'.", filename)
+            return {
+                "status": "error",
+                "message": f"No sheets found in {filename}",
+            }
+
+        output: Dict[str, Any] = {}
+
+        for sheet_name in sheet_names:
+            logger.info("Processing sheet: '%s'", sheet_name)
+
+            try:
+                # Step 1: Extract — header detection + column resolution
+                extracted = extract_marks_sheet(content, sheet_name)
+
+                if "error" in extracted and not extracted.get("column_map"):
+                    logger.error("Extraction failed for sheet '%s': %s", sheet_name, extracted["error"])
+                    output[sheet_name] = {
+                        "questions": [],
+                        "error": extracted["error"],
+                    }
+                    continue
+
+                # Step 2: Parse — build structured question records
+                parsed = parse_marks(extracted)
+
+                # Step 3: Validate — check data quality + compute confidence
+                is_ambiguous = extracted.get("is_ambiguous", False)
+                validation = validate_marks(parsed, is_ambiguous=is_ambiguous)
+
+                # Step 4: Compute average marks per question
+                # This produces the backward-compatible output format:
+                #   [{"question": "Q1(a)", "average_marks": 3.5}, ...]
+                question_data = []
+                for q in parsed.get("questions", []):
+                    avg = _compute_average(q.get("marks", []))
+                    question_data.append({
+                        "question": q["question_id"],    # Normalized ID
+                        "average_marks": avg,
+                    })
+
+                output[sheet_name] = {
+                    "questions": question_data,                          # PRESERVED — backward compatible
+                    "question_hierarchy": parsed.get("question_hierarchy", {}),  # NEW — additive
+                    "validation": validation,                            # NEW — additive
+                }
+
+                logger.info(
+                    "Sheet '%s': %d questions, validation %s (score: %d)",
+                    sheet_name,
+                    len(question_data),
+                    "PASS" if validation.get("valid") else "FAIL",
+                    validation.get("score", 0),
+                )
+
+            except Exception as sheet_error:
+                logger.error("Error processing sheet '%s': %s", sheet_name, str(sheet_error))
+                output[sheet_name] = {
+                    "questions": [],
+                    "error": str(sheet_error),
+                }
+
+        return {
+            "status": "success",
+            "filename": filename,
+            "sheets": output,
+        }
+
+    except Exception as e:
+        logger.error("Failed to process marks file '%s': %s", filename, str(e))
+        return {
+            "status": "error",
+            "message": str(e),
+        }
+
+
+# ══════════════════════════════════════════════════════════════════
+# EXISTING — Attainment helper functions (unchanged)
+# ══════════════════════════════════════════════════════════════════
 
 def calculate_question_attainment(
     marks_df,
@@ -51,90 +209,3 @@ def calculate_co_attainment(
             }
         )
     )
-
-
-def process_marks(content, filename):
-
-    try:
-
-        workbook = pd.ExcelFile(
-            BytesIO(content)
-        )
-
-        output = {}
-
-        for sheet in workbook.sheet_names:
-
-            print("\n====================")
-            print("FOUND SHEET:", sheet)
-
-            try:
-
-                df = pd.read_excel(
-                    BytesIO(content),
-                    sheet_name=sheet,
-                    header=1
-                )
-
-                print(df.head(10).to_string())
-
-                question_columns = []
-
-                for col in df.columns:
-
-                    col_str = str(col).strip()
-
-                    if "Q" in col_str.upper():
-
-                        question_columns.append(
-                            col_str
-                        )
-
-                print(
-                    "QUESTION COLUMNS:",
-                    question_columns
-                )
-
-                question_data = []
-
-                for question in question_columns:
-
-                    avg_marks = pd.to_numeric(
-                        df[question],
-                        errors="coerce"
-                    ).mean()
-
-                    question_data.append({
-                        "question": question,
-                        "average_marks": round(
-                            float(avg_marks),
-                            2
-                        )
-                        if pd.notna(avg_marks)
-                        else 0
-                    })
-
-                output[sheet] = {
-                    "questions":
-                    question_data
-                }
-
-            except Exception as sheet_error:
-
-                output[sheet] = {
-                    "error":
-                    str(sheet_error)
-                }
-
-        return {
-            "status": "success",
-            "filename": filename,
-            "sheets": output
-        }
-
-    except Exception as e:
-
-        return {
-            "status": "error",
-            "message": str(e)
-        }

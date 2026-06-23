@@ -61,16 +61,16 @@ def _compute_co_attainment(qp_parsed: dict, marks_result: dict) -> list:
         if not co or max_marks <= 0:
             continue
 
-        # Try to find matching average marks from the marks data.
         # The question column names in the marks Excel might not exactly match
         # the QP question_no format, so we try a few matching strategies.
-        avg = _find_matching_avg(q_no, q_avg)
+        avg, matched_col = _find_matching_avg_with_col(q_no, q_avg)
 
         if avg is not None:
             if co not in co_totals:
-                co_totals[co] = {"sum_avg": 0.0, "sum_max": 0.0}
+                co_totals[co] = {"sum_avg": 0.0, "sum_max": 0.0, "questions": []}
             co_totals[co]["sum_avg"] += avg
             co_totals[co]["sum_max"] += max_marks
+            co_totals[co]["questions"].append(matched_col)
 
     # Compute attainment per CO
     import re
@@ -80,7 +80,12 @@ def _compute_co_attainment(qp_parsed: dict, marks_result: dict) -> list:
             pct = round((totals["sum_avg"] / totals["sum_max"]) * 100, 2)
         else:
             pct = 0.0
-        result.append({"co": co, "attainment_pct": pct})
+        result.append({
+            "co": co, 
+            "attainment_pct": pct, 
+            "sum_max": totals["sum_max"],
+            "matched_cols": totals["questions"]
+        })
 
     # Sort by CO number
     def co_sort_key(entry):
@@ -91,9 +96,10 @@ def _compute_co_attainment(qp_parsed: dict, marks_result: dict) -> list:
     return result
 
 
-def _find_matching_avg(q_no: str, q_avg: dict):
+def _find_matching_avg_with_col(q_no: str, q_avg: dict):
     """
     Try to match a QP question_no (e.g. 'Q1(a)') to the marks column names.
+    Returns (avg_value, matched_col_name).
 
     Strategies:
       1. Exact match
@@ -102,13 +108,13 @@ def _find_matching_avg(q_no: str, q_avg: dict):
     """
     # Strategy 1: Exact match
     if q_no in q_avg:
-        return q_avg[q_no]
+        return q_avg[q_no], q_no
 
     # Strategy 2: Case-insensitive
     q_no_lower = q_no.lower().strip()
     for col, avg in q_avg.items():
         if col.lower().strip() == q_no_lower:
-            return avg
+            return avg, col
 
     # Strategy 3: Normalize — remove spaces, make parens consistent
     import re
@@ -120,9 +126,9 @@ def _find_matching_avg(q_no: str, q_avg: dict):
     q_norm = normalize(q_no)
     for col, avg in q_avg.items():
         if normalize(col) == q_norm:
-            return avg
+            return avg, col
 
-    return None
+    return None, None
 
 
 def run_attainment(
@@ -171,6 +177,33 @@ def run_attainment(
 
     # Step 4 — CO Attainment
     co_attainment = _compute_co_attainment(qp_parsed, marks_result)
+
+    # Add diagnostic warnings if lists are empty
+    if not qp_parsed.get("questions"):
+        if "errors" not in qp_validation:
+            qp_validation["errors"] = []
+        qp_validation["errors"].append("DEBUG: No questions were extracted from the Question Paper. Check if the format matches the QP parser rules (e.g. 'Q1', 'a.)', 'CO-1,BL-3[0.5]').")
+        qp_validation["valid"] = False
+
+    marks_has_questions = False
+    for sheet in marks_result.get("sheets", {}).values():
+        if isinstance(sheet, dict) and sheet.get("questions"):
+            marks_has_questions = True
+            break
+            
+    if not marks_has_questions:
+        marks_validation["error"] = "DEBUG: No question columns were detected in the Marks Excel sheet headers. Make sure columns are named 'Q1', 'Q2', etc."
+        marks_validation["valid"] = False
+        
+    if qp_parsed.get("questions") and marks_has_questions and not co_attainment:
+        qp_keys = [q.get("question_no") for q in qp_parsed.get("questions", [])][:5]
+        marks_keys = []
+        for sheet in marks_result.get("sheets", {}).values():
+            if isinstance(sheet, dict) and sheet.get("questions"):
+                marks_keys.extend([q.get("question", "") for q in sheet["questions"]])
+        marks_keys = marks_keys[:5]
+        marks_validation["error"] = f"DEBUG: Names did not match. QP keys: {qp_keys} | Marks keys: {marks_keys}."
+        marks_validation["valid"] = False
 
     # Step 5 — Generate Report
     report_bytes = generate_report(

@@ -1,5 +1,187 @@
-# TODO: Implement Marks extractor logic
-import pandas as pd
+"""
+Marks Extractor — reads Excel sheets using pandas with header=None,
+detects header rows dynamically, and extracts raw data.
 
-def extract_marks(file_path, sheet_name):
-    return pd.read_excel(file_path, sheet_name=sheet_name)
+HEADER DETECTION LOGIC:
+    1. Read the sheet using pd.read_excel(header=None)
+    2. Scan the first 10 rows.
+    3. For each row, count cells that look like question labels (Q1) or sub-parts (a, i).
+    4. Find contiguous rows that form the header block (1, 2, or 3 rows).
+    5. Resolve merged cells by forward-filling the parent header rows.
+"""
+
+import logging
+import pandas as pd
+from io import BytesIO
+from typing import List, Dict, Any, Tuple
+
+from modules.marks.marks_normalizer import (
+    is_question_label,
+    is_sub_part_label,
+    merge_n_row_headers
+)
+
+logger = logging.getLogger(__name__)
+
+_HEADER_SCAN_DEPTH = 10
+
+def _count_question_labels(row_list: List[Any]) -> int:
+    """Count how many cells look like top-level question labels (Q1, Q2, etc.)."""
+    count = 0
+    for cell in row_list:
+        if pd.notna(cell) and is_question_label(str(cell).strip()):
+            count += 1
+    return count
+
+def _count_sub_part_labels(row_list: List[Any]) -> int:
+    """Count how many cells look like sub-part labels (a, b, c, i, ii, etc.)."""
+    count = 0
+    for cell in row_list:
+        if pd.notna(cell) and is_sub_part_label(str(cell).strip()):
+            count += 1
+    return count
+
+def detect_header_rows(df: pd.DataFrame) -> Tuple[List[int], int, bool]:
+    """
+    Scan the first N rows to find header row(s) containing question labels.
+    Handles 1, 2, or 3 contiguous header rows.
+    """
+    scan_depth = min(len(df), _HEADER_SCAN_DEPTH)
+    if scan_depth == 0:
+        return [], 0, True
+
+    rows = df.head(scan_depth).values.tolist()
+    
+    q_scores = []
+    sub_scores = []
+    for r in rows:
+        q_scores.append(_count_question_labels(r))
+        sub_scores.append(_count_sub_part_labels(r))
+
+    max_q_score = max(q_scores) if q_scores else 0
+    if max_q_score == 0:
+        logger.warning("No question labels detected in first %d rows.", scan_depth)
+        return [0], 1, True
+
+    primary_idx = q_scores.index(max_q_score)
+    is_ambiguous = max_q_score <= 1
+
+    # Check for sub-part rows immediately following the primary row (up to 2 levels deep)
+    header_indices = [primary_idx]
+    
+    next_idx = primary_idx + 1
+    if next_idx < scan_depth and sub_scores[next_idx] >= 1:
+        header_indices.append(next_idx)
+        
+        # Check for a third level (e.g., Roman numerals under a, b, c)
+        third_idx = next_idx + 1
+        if third_idx < scan_depth and sub_scores[third_idx] >= 1:
+            header_indices.append(third_idx)
+            
+    # Also check if the row immediately BEFORE primary was a parent
+    # Sometimes primary is "a,b,c" and row before was "Q1"
+    if len(header_indices) == 1:
+        prev_idx = primary_idx - 1
+        if prev_idx >= 0 and q_scores[prev_idx] >= 1 and sub_scores[primary_idx] >= 2:
+            header_indices = [prev_idx, primary_idx]
+            is_ambiguous = False
+
+    header_indices = sorted(list(set(header_indices)))
+    data_start = header_indices[-1] + 1
+
+    return header_indices, data_start, is_ambiguous
+
+def _resolve_question_columns(df: pd.DataFrame, header_indices: List[int]) -> List[Dict[str, Any]]:
+    """
+    Resolve N-level header rows into normalized question IDs using forward-fill
+    to handle merged cells natively via pandas logic.
+    """
+    if not header_indices:
+        return []
+
+    # Extract the header block
+    header_block = df.iloc[header_indices].copy()
+    
+    # Forward fill along rows (axis=1) to simulate merged cells for parent rows
+    # We only forward fill the parent rows, not the bottom-most child row
+    for i in range(len(header_indices) - 1):
+        # ffill propagates the last valid observation forward
+        header_block.iloc[i] = header_block.iloc[i].ffill()
+
+    # Convert to list of lists for the normalizer
+    header_rows = header_block.values.tolist()
+    
+    merged_ids = merge_n_row_headers(header_rows)
+    
+    columns = []
+    for col_idx, norm_id in enumerate(merged_ids):
+        if norm_id:
+            # Build raw header string
+            raw_parts = []
+            for r_idx in range(len(header_indices)):
+                val = header_rows[r_idx][col_idx]
+                if pd.notna(val) and str(val).strip():
+                    raw_parts.append(str(val).strip())
+            
+            # Deduplicate raw parts (e.g. Q1 Q1 a -> Q1 a)
+            unique_raw_parts = []
+            for part in raw_parts:
+                if not unique_raw_parts or unique_raw_parts[-1] != part:
+                    unique_raw_parts.append(part)
+                    
+            raw_header = " ".join(unique_raw_parts)
+
+            columns.append({
+                "col_index": col_idx,
+                "raw_header": raw_header,
+                "normalized_id": norm_id,
+            })
+            
+    return columns
+
+def extract_marks_sheet(content: bytes, sheet_name: str) -> Dict[str, Any]:
+    try:
+        df = pd.read_excel(BytesIO(content), sheet_name=sheet_name, header=None)
+        
+        if df.empty:
+            logger.warning("Sheet '%s' is empty.", sheet_name)
+            return {"column_map": [], "data_rows": [], "header_rows_used": [], "data_start_row": 0, "is_ambiguous": True, "total_rows": 0}
+
+        header_indices, data_start, is_ambiguous = detect_header_rows(df)
+        column_map = _resolve_question_columns(df, header_indices)
+
+        # Extract data rows, replacing NaNs with None for parser compatibility
+        data_df = df.iloc[data_start:]
+        # Convert NaN to None natively by using where(pd.notna(df), None)
+        data_df = data_df.where(pd.notna(data_df), None)
+        data_rows = data_df.values.tolist()
+
+        logger.info(
+            "Sheet '%s': %d question columns detected, %d data rows, header at row(s) %s%s",
+            sheet_name,
+            len(column_map),
+            len(data_rows),
+            header_indices,
+            " (AMBIGUOUS)" if is_ambiguous else ""
+        )
+
+        return {
+            "column_map": column_map,
+            "data_rows": data_rows,
+            "header_rows_used": header_indices,
+            "data_start_row": data_start,
+            "is_ambiguous": is_ambiguous,
+            "total_rows": len(data_rows),
+        }
+
+    except Exception as e:
+        logger.error("Failed to extract sheet '%s': %s", sheet_name, str(e))
+        return {"error": str(e), "column_map": [], "data_rows": []}
+
+def get_sheet_names(content: bytes) -> List[str]:
+    try:
+        xl = pd.ExcelFile(BytesIO(content))
+        return xl.sheet_names
+    except Exception as e:
+        logger.error("Failed to read workbook: %s", str(e))
+        return []

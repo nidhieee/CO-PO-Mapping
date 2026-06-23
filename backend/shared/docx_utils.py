@@ -24,7 +24,7 @@ def extract_docx_text(content: bytes) -> dict:
             })
             
     except Exception as e:
-        print(f"docx error: {e}")
+        pass
         
     return {
         "raw_text": raw_text.strip(),

@@ -88,9 +88,7 @@ def parse_cp(extracted_data: dict) -> dict:
     raw_text = extracted_data.get("raw_text", "")
     pages_tables = extracted_data.get("tables", [])
     
-    # Debug logging
-    print("TABLES FOUND:")
-    print(json.dumps(pages_tables, indent=2))
+    # Debug logging removed
     
     data = {
         "course_code": "",

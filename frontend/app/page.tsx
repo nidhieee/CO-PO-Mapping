@@ -68,19 +68,11 @@ export default function Home() {
   };
 
   const handleDownloadReport = async () => {
-    if (!cpFile || !qpFile || !marksFile) return;
-
     setDownloading(true);
-
-    const formData = new FormData();
-    formData.append("cp_file", cpFile);
-    formData.append("qp_file", qpFile);
-    formData.append("marks_file", marksFile);
 
     try {
       const response = await fetch("http://127.0.0.1:8000/attainment/report", {
-        method: "POST",
-        body: formData,
+        method: "GET",
       });
 
       if (!response.ok) {

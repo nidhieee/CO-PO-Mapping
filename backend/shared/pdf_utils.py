@@ -37,7 +37,7 @@ def extract_pdf_text(content: bytes) -> dict:
                         "tables": tables
                     })
     except Exception as e:
-        print(f"pdfplumber error: {e}")
+        pass
             
     return {
         "raw_text": raw_text.strip(),
