@@ -1,19 +1,141 @@
-def parse_marks(df):
+"""
+Marks Parser — transforms raw extracted sheet data into a structured
+internal representation with normalized question IDs, per-student marks,
+and a question hierarchy.
 
-    parsed = []
+INPUT (from marks_extractor):
+    {
+        "column_map": [{"col_index": 3, "raw_header": "Q1", "normalized_id": "Q1"}, ...],
+        "data_rows": [[val1, val2, ...], ...],
+        "header_rows_used": [0, 1],
+        "data_start_row": 2,
+        "is_ambiguous": False,
+    }
 
-    for _, row in df.iterrows():
+OUTPUT:
+    {
+        "questions": [
+            {
+                "question_id": "Q1(a)",       # normalized canonical ID
+                "column_name": "Q1(a)",       # original raw header label
+                "marks": [4.5, 3.0, None, ...]  # per-student marks (None = missing)
+            },
+            ...
+        ],
+        "question_hierarchy": {
+            "Q1": ["Q1(a)", "Q1(b)"],
+            "Q2": ["Q2(a)", "Q2(b)"]
+        }
+    }
+"""
 
-        roll_no = row["Roll No"]
+import logging
+from typing import List, Dict, Any, Optional
 
-        for column in df.columns:
+from modules.marks.marks_normalizer import build_question_hierarchy
 
-            if str(column).startswith("Q"):
 
-                parsed.append({
-                    "roll_no": roll_no,
-                    "question": column,
-                    "marks": row[column]
-                })
+logger = logging.getLogger(__name__)
 
-    return parsed
+
+def _safe_float(value: Any) -> Optional[float]:
+    """
+    Safely convert a cell value to float.
+
+    Returns None if the value is missing, empty, or not a number.
+    This is important because student marks cells can contain:
+    - numbers (int or float)
+    - empty cells (None)
+    - text like "AB" (absent)
+    - NaN values
+    """
+    if value is None:
+        return None
+
+    if isinstance(value, (int, float)):
+        import math
+        if math.isnan(value):
+            return None
+        return float(value)
+
+    # Try string conversion
+    text = str(value).strip()
+    if not text or text.lower() in ('none', 'nan', 'ab', 'absent', '-', ''):
+        return None
+
+    try:
+        return float(text)
+    except (ValueError, TypeError):
+        return None
+
+
+def parse_marks(extracted_sheet: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Parse a single extracted sheet into the structured internal format.
+
+    This function takes the output of extract_marks_sheet() and produces
+    a list of question records with normalized IDs and per-student marks.
+
+    PARSING LOGIC:
+    1. Iterate through the column_map to get question column positions.
+    2. For each question column, extract all student marks from data_rows.
+    3. Build the question hierarchy from the normalized IDs.
+    4. Return the structured output.
+
+    If the extraction had an error, returns an empty structure.
+    """
+    # Handle error cases
+    if "error" in extracted_sheet:
+        logger.error("Skipping parse — extraction error: %s", extracted_sheet["error"])
+        return {
+            "questions": [],
+            "question_hierarchy": {},
+        }
+
+    column_map = extracted_sheet.get("column_map", [])
+    data_rows = extracted_sheet.get("data_rows", [])
+
+    if not column_map:
+        logger.warning("No question columns found in extracted data.")
+        return {
+            "questions": [],
+            "question_hierarchy": {},
+        }
+
+    # Build question records
+    questions = []
+
+    for col_info in column_map:
+        col_idx = col_info["col_index"]
+        raw_header = col_info["raw_header"]
+        norm_id = col_info["normalized_id"]
+
+        # Extract marks for this column from all data rows
+        marks = []
+        for row in data_rows:
+            if col_idx < len(row):
+                marks.append(_safe_float(row[col_idx]))
+            else:
+                marks.append(None)
+
+        questions.append({
+            "question_id": norm_id,
+            "column_name": raw_header,
+            "marks": marks,
+        })
+
+    # Build question hierarchy from the normalized IDs
+    question_ids = [q["question_id"] for q in questions]
+    hierarchy = build_question_hierarchy(question_ids)
+
+    logger.info(
+        "Parsed %d question columns across %d students. Hierarchy: %d parent questions.",
+        len(questions),
+        len(data_rows),
+        len(hierarchy),
+    )
+
+    return {
+        "questions": questions,
+        "question_hierarchy": hierarchy,
+    }
