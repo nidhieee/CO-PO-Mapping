@@ -88,6 +88,7 @@ async def find_attainment(
         "cp_validation": result["cp_validation"],
         "qp_validation": result["qp_validation"],
         "marks_validation": result["marks_validation"],
+        "question_attainment": result.get("question_attainment", []),
         "co_attainment": result["co_attainment"],
     }
 
