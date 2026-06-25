@@ -121,10 +121,20 @@ def process_marks(content: bytes, filename: str) -> Dict[str, Any]:
                         "average_marks": avg,
                     })
 
+                # Build student_marks: per-question arrays of individual student marks.
+                # This is consumed by attainment_service for threshold-based attainment.
+                student_marks_data = []
+                for q in parsed.get("questions", []):
+                    student_marks_data.append({
+                        "question_id": q["question_id"],
+                        "marks": q.get("marks", []),
+                    })
+
                 output[sheet_name] = {
                     "questions": question_data,                          # PRESERVED — backward compatible
-                    "question_hierarchy": parsed.get("question_hierarchy", {}),  # NEW — additive
-                    "validation": validation,                            # NEW — additive
+                    "student_marks": student_marks_data,                 # NEW — per-student marks for attainment
+                    "question_hierarchy": parsed.get("question_hierarchy", {}),  # additive
+                    "validation": validation,                            # additive
                 }
 
                 logger.info(
