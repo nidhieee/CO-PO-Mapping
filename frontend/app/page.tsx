@@ -39,6 +39,21 @@ export default function Home() {
       return;
     }
 
+    if (!cpFile.name.toLowerCase().endsWith('.pdf')) {
+      alert("Only PDF files are allowed for Course Policy.");
+      return;
+    }
+
+    if (!qpFile.name.toLowerCase().endsWith('.pdf')) {
+      alert("Only PDF files are allowed for Question Paper.");
+      return;
+    }
+
+    if (!marksFile.name.toLowerCase().endsWith('.xlsx') && !marksFile.name.toLowerCase().endsWith('.xls')) {
+      alert("Only Excel (.xlsx or .xls) files are allowed for Student Marks.");
+      return;
+    }
+
     setLoading(true);
     setResults(null);
 
@@ -147,19 +162,19 @@ export default function Home() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <FileUpload
             label="Course Plan Upload"
-            accept=".pdf,.docx"
+            accept=".pdf"
             file={cpFile}
             onChange={setCpFile}
           />
           <FileUpload
             label="Question Paper Upload"
-            accept=".pdf,.docx"
+            accept=".pdf"
             file={qpFile}
             onChange={setQpFile}
           />
           <FileUpload
             label="Marks Excel Upload"
-            accept=".xlsx"
+            accept=".xlsx,.xls"
             file={marksFile}
             onChange={setMarksFile}
           />

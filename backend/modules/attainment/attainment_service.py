@@ -286,7 +286,7 @@ def _compute_question_attainment(
         total_students = len(student_marks)
         students_above = sum(1 for m in student_marks if m >= threshold)
 
-        attainment_pct = round((students_above / total_students) * 100, 2) if total_students > 0 else 0.0
+        attainment_pct = round((students_above / total_students) * 100, 1) if total_students > 0 else 0.0
 
         results.append({
             "question_no": r_q["question_no"],
@@ -331,7 +331,7 @@ def _compute_co_attainment_from_questions(question_attainment: List[dict]) -> Li
 
     results: List[dict] = []
     for co, data in co_data.items():
-        pct = round(data["weighted_sum"] / data["weight_total"], 2) if data["weight_total"] > 0 else 0.0
+        pct = round(data["weighted_sum"] / data["weight_total"], 1) if data["weight_total"] > 0 else 0.0
         results.append({"co": co, "attainment_pct": pct})
 
     # Sort by CO number (CO1, CO2, ..., CO10)
