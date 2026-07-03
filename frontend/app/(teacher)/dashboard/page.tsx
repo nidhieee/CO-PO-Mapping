@@ -8,6 +8,8 @@ import { SearchBar } from "@/components/dashboard/SearchBar";
 import { CourseGrid } from "@/components/dashboard/CourseGrid";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { CourseModal } from "@/components/dashboard/CourseModal";
+import { Button } from "@/components/shared/Button";
+import { PlusCircleIcon } from "@/components/icons";
 import { useSearch } from "@/hooks/useSearch";
 import dashboardData from "@/mock/dashboard.json";
 import type { DashboardData, Course } from "@/types/dashboard";
@@ -94,7 +96,7 @@ export default function DashboardPage() {
       leagueSpartan.variable,
       poppins.variable
     )}>
-      <div className="mx-auto max-w-7xl px-2 py-6 sm:px-3 sm:py-8 lg:px-4 lg:py-10">
+      <div className="mx-auto max-w-7xl px-2 pb-6 pt-2 sm:px-3 sm:pb-8 sm:pt-4 lg:px-4 lg:pb-10 lg:pt-5">
         {/* Greeting */}
         <section className="mb-8">
           <Greeting teacherName={data.teacher_profile.name} />
@@ -106,10 +108,23 @@ export default function DashboardPage() {
         </section>
 
         {/* Course Header + Search */}
-        <section className="mb-6">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <h2 className="text-2xl font-normal text-foreground font-body">Your Courses</h2>
-            <SearchBar value={query} onChange={setQuery} />
+        <section className="mb-6 space-y-4">
+          <h2 className="text-2xl font-normal text-foreground font-body">Your Courses</h2>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between w-full">
+            <SearchBar value={query} onChange={setQuery} className="flex-1 w-full" />
+            <Button 
+              variant="primary" 
+              size="sm" 
+              aria-label="Add a new course"
+              onClick={() => {
+                setEditingCourse(null);
+                setIsModalOpen(true);
+              }}
+              className="transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-[#890000] text-white"
+            >
+              <PlusCircleIcon className="h-4 w-4" />
+              Add Course
+            </Button>
           </div>
         </section>
 
@@ -139,8 +154,14 @@ export default function DashboardPage() {
       
       {/* Delete Confirmation Dialog */}
       {courseToDelete && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 font-body animate-fade-in backdrop-blur-sm">
-          <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl animate-modal-in overflow-hidden border border-border/20 p-6">
+        <div 
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 font-body animate-fade-in backdrop-blur-sm"
+          onClick={() => setCourseToDelete(null)}
+        >
+          <div 
+            className="w-full max-w-sm bg-white rounded-2xl shadow-xl animate-modal-in overflow-hidden border border-border/20 p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="text-xl font-bold font-heading text-foreground mb-3">Delete Course</h3>
             <p className="text-gray-600 mb-6">
               Are you sure you want to delete <span className="font-semibold text-foreground">{courseToDelete.course_name}</span>? This action cannot be undone.

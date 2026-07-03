@@ -15,7 +15,7 @@ export function Greeting({ teacherName }: GreetingProps) {
         {greeting},{" "}
         <span className="text-2xl sm:text-3xl text-primary font-body font-light normal-case tracking-normal">{teacherName}</span>
       </h1>
-      <p className="text-sm text-[#5E5E5E] sm:text-base">
+      <p className="text-sm text-[#5C5C5C] sm:text-base">
         Here&apos;s an overview of your academic activity.
       </p>
     </section>
