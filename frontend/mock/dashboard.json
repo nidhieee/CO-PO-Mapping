@@ -1,0 +1,29 @@
+{
+  "teacher_profile": {
+    "name": "Dr. Jane Doe",
+    "id": "T-10042"
+  },
+  "stats": {
+    "total_courses": 4,
+    "total_classes": 8,
+    "total_assessments": 24
+  },
+  "courses": [
+    {
+      "course_code": "CS-401",
+      "course_name": "Database Management Systems",
+      "course_slug": "database-management-systems-cs401",
+      "semester": "Semester IV",
+      "number_of_classes": 2,
+      "last_updated": "2026-07-02"
+    },
+    {
+      "course_code": "CS-402",
+      "course_name": "Analysis of Algorithms",
+      "course_slug": "analysis-of-algorithms-cs402",
+      "semester": "Semester IV",
+      "number_of_classes": 2,
+      "last_updated": "2026-06-28"
+    }
+  ]
+}
