@@ -16,8 +16,9 @@ export function SearchBar({ value, onChange }: SearchBarProps) {
         placeholder={SEARCH_PLACEHOLDER}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        icon={<SearchIcon className="h-5 w-5" />}
+        icon={<SearchIcon className="h-5 w-5 text-gray-500" />}
         aria-label="Search courses"
+        className="bg-white border-gray-300 shadow-sm focus:border-[#890000] focus:ring-2 focus:ring-[#890000]/30 placeholder:text-gray-500 font-body"
       />
     </div>
   );

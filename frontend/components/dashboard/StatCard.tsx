@@ -1,4 +1,6 @@
-import { type ReactNode } from "react";
+"use client";
+
+import { useState, useRef, useEffect, type ReactNode } from "react";
 import { Card } from "@/components/shared/Card";
 
 interface StatCardProps {
@@ -9,20 +11,74 @@ interface StatCardProps {
 }
 
 export function StatCard({ title, value, description, icon }: StatCardProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [transform, setTransform] = useState("");
+  const [displayValue, setDisplayValue] = useState(0);
+
+  useEffect(() => {
+    let startTimestamp: number | null = null;
+    const duration = 1500; // 1.5 seconds
+
+    const step = (timestamp: number) => {
+      if (!startTimestamp) startTimestamp = timestamp;
+      const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+      
+      // easeOutExpo
+      const easeOut = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
+      setDisplayValue(Math.floor(easeOut * value));
+      
+      if (progress < 1) {
+        requestAnimationFrame(step);
+      }
+    };
+    
+    requestAnimationFrame(step);
+  }, [value]);
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!cardRef.current) return;
+    const rect = cardRef.current.getBoundingClientRect();
+    const x = e.clientX - rect.left; // x position within the element.
+    const y = e.clientY - rect.top;  // y position within the element.
+    
+    const centerX = rect.width / 2;
+    const centerY = rect.height / 2;
+    
+    const rotateX = ((y - centerY) / centerY) * -5; // max 5 deg rotation
+    const rotateY = ((x - centerX) / centerX) * 5;
+
+    setTransform(`perspective(1000px) rotateX(${rotateX}deg) rotateY(${rotateY}deg) scale3d(1.02, 1.02, 1.02)`);
+  };
+
+  const handleMouseLeave = () => {
+    setTransform("");
+  };
+
   return (
-    <Card className="p-5 sm:p-6">
-      <div className="flex items-start gap-4">
-        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/8 text-primary">
-          {icon}
+    <div 
+      ref={cardRef}
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      style={{ transform, transition: transform ? "none" : "transform 0.5s ease-out" }}
+      className="will-change-transform"
+    >
+      <Card 
+        hoverable 
+        className="p-5 sm:p-6 bg-gradient-to-br from-[#242424] via-[#343434] to-[#474747] border-none shadow-md hover:shadow-lg rounded-xl h-full font-body"
+      >
+        <div className="flex items-start gap-4">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-red-500/80 text-white">
+            {icon}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-gray-300">{title}</p>
+            <p className="mt-1 text-3xl font-bold tracking-tight text-white font-heading">
+              {displayValue}
+            </p>
+            <p className="mt-1 text-xs text-gray-400">{description}</p>
+          </div>
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-border">{title}</p>
-          <p className="mt-1 text-3xl font-bold tracking-tight text-foreground">
-            {value}
-          </p>
-          <p className="mt-1 text-xs text-border/80">{description}</p>
-        </div>
-      </div>
-    </Card>
+      </Card>
+    </div>
   );
 }

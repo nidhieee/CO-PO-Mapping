@@ -3,6 +3,11 @@ import {
   PLACEHOLDER_PAGE_TITLE,
   PLACEHOLDER_PAGE_DESCRIPTION,
 } from "@/constants/dashboard";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = {
+  title: "Classes",
+};
 
 export default async function ClassesPage({
   params,

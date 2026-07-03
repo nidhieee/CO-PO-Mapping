@@ -31,7 +31,7 @@ export function Avatar({ name, size = "md", className }: AvatarProps) {
     <div
       className={cn(
         "inline-flex items-center justify-center rounded-full",
-        "bg-primary text-white font-semibold",
+        "bg-white text-primary font-semibold shadow-sm hover:shadow-md transition-shadow",
         "select-none shrink-0",
         sizeClasses[size],
         className
