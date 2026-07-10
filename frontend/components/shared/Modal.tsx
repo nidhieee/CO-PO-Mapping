@@ -58,7 +58,7 @@ export function Modal({
             <h2 className="text-lg font-semibold text-foreground">{title}</h2>
             <button
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-border transition-colors hover:bg-secondary-bg hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-border transition-all duration-200 hover:bg-[#890000] hover:text-white focus-visible:outline-2 focus-visible:outline-[#890000] cursor-pointer"
               aria-label="Close dialog"
             >
               ✕

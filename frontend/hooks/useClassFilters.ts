@@ -5,7 +5,8 @@ import type { ClassEntry, SortOption } from "@/types/classes";
 
 export function useClassFilters(classes: ClassEntry[]) {
   const [query, setQuery] = useState("");
-  const [sortBy, setSortBy] = useState<SortOption>("updated-desc");
+  const [yearFilter, setYearFilter] = useState("All Years");
+  const [streamFilter, setStreamFilter] = useState("All Streams");
 
   const filteredAndSorted = useMemo(() => {
     const trimmed = query.trim().toLowerCase();
@@ -23,27 +24,16 @@ export function useClassFilters(classes: ClassEntry[]) {
       );
     }
 
-    // Sort
-    result = [...result].sort((a, b) => {
-      switch (sortBy) {
-        case "name-asc":
-          return a.class_name.localeCompare(b.class_name);
-        case "name-desc":
-          return b.class_name.localeCompare(a.class_name);
-        case "strength-asc":
-          return a.student_strength - b.student_strength;
-        case "strength-desc":
-          return b.student_strength - a.student_strength;
-        case "updated-asc":
-          return new Date(a.last_updated).getTime() - new Date(b.last_updated).getTime();
-        case "updated-desc":
-        default:
-          return new Date(b.last_updated).getTime() - new Date(a.last_updated).getTime();
-      }
-    });
+    if (yearFilter && yearFilter !== "All Years") {
+      result = result.filter((cls) => cls.academic_year === yearFilter);
+    }
+
+    if (streamFilter && streamFilter !== "All Streams") {
+      result = result.filter((cls) => cls.branch === streamFilter);
+    }
 
     return result;
-  }, [classes, query, sortBy]);
+  }, [classes, query, yearFilter, streamFilter]);
 
   // Group by academic year (chronologically descending)
   const groupedByYear = useMemo(() => {
@@ -62,17 +52,27 @@ export function useClassFilters(classes: ClassEntry[]) {
 
   const resetFilters = useCallback(() => {
     setQuery("");
-    setSortBy("updated-desc");
+    setYearFilter("All Years");
+    setStreamFilter("All Streams");
   }, []);
+
+  const currentAcademicYear = useMemo(() => {
+    if (classes.length === 0) return "";
+    const years = classes.map((c) => c.academic_year);
+    return years.sort((a, b) => b.localeCompare(a))[0];
+  }, [classes]);
 
   return {
     query,
     setQuery,
-    sortBy,
-    setSortBy,
+    yearFilter,
+    setYearFilter,
+    streamFilter,
+    setStreamFilter,
     filteredAndSorted,
     groupedByYear,
     resetFilters,
     totalFiltered: filteredAndSorted.length,
+    currentAcademicYear,
   };
 }

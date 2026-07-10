@@ -1,4 +1,5 @@
 import { BookOpen, Users, GraduationCap } from "lucide-react";
+import { StatCard } from "@/components/dashboard/StatCard";
 
 interface ClassesHeaderProps {
   courseName: string;
@@ -15,9 +16,9 @@ export function ClassesHeader({
 }: ClassesHeaderProps) {
   return (
     <section aria-label="Course details header">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2.5 mb-1.5">
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between w-full">
+        <div className="min-w-0 flex-shrink-0 w-full lg:w-auto lg:min-w-[30%]">
+          <div className="flex items-center gap-2.5 mb-2">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-primary">
               <BookOpen className="h-5 w-5" />
             </div>
@@ -28,26 +29,27 @@ export function ClassesHeader({
           <h1 className="text-2xl font-bold text-foreground sm:text-3xl leading-tight">
             {courseName}
           </h1>
-          <p className="mt-1.5 text-sm text-border">
-            Manage classes, divisions, and student groups for this course.
-          </p>
         </div>
 
-        {/* Summary pills */}
-        <div className="flex items-center gap-3 sm:gap-4 mt-2 sm:mt-1">
-          <div className="flex items-center gap-2 rounded-lg border border-border/30 bg-secondary-bg/60 px-3 py-2">
-            <GraduationCap className="h-4 w-4 text-primary" />
-            <div className="text-center">
-              <p className="text-lg font-bold text-foreground leading-none">{totalClasses}</p>
-              <p className="text-[11px] text-border mt-0.5">Classes</p>
-            </div>
+        {/* Summary Stats */}
+        <div className="flex gap-4 sm:gap-6 mt-4 lg:mt-0 shrink-0">
+          <div className="w-[150px] sm:w-[180px]">
+            <StatCard
+              title="Classes"
+              value={totalClasses}
+              description="Total classes"
+              icon={<GraduationCap className="h-6 w-6" />}
+              className="p-4 sm:p-4"
+            />
           </div>
-          <div className="flex items-center gap-2 rounded-lg border border-border/30 bg-secondary-bg/60 px-3 py-2">
-            <Users className="h-4 w-4 text-primary" />
-            <div className="text-center">
-              <p className="text-lg font-bold text-foreground leading-none">{totalStudents}</p>
-              <p className="text-[11px] text-border mt-0.5">Students</p>
-            </div>
+          <div className="w-[150px] sm:w-[180px]">
+            <StatCard
+              title="Students"
+              value={totalStudents}
+              description="Total enrolled"
+              icon={<Users className="h-6 w-6" />}
+              className="p-4 sm:p-4"
+            />
           </div>
         </div>
       </div>

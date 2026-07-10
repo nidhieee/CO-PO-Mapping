@@ -48,7 +48,10 @@ export function Navbar({ teacher }: NavbarProps) {
         {/* Desktop actions */}
         <div className="hidden items-center gap-4 md:flex">
           {/* Avatar Dropdown */}
-          <div className="relative ml-1" ref={dropdownRef}>
+          <div className="relative ml-1 flex items-center gap-3" ref={dropdownRef}>
+            <span className="text-sm text-white/90 font-body font-light tracking-wide hidden lg:inline-block">
+              {teacher.name}
+            </span>
             <button 
               onClick={() => setDropdownOpen(!dropdownOpen)}
               className="flex items-center justify-center rounded-full bg-white p-0.5 shadow-sm hover:shadow-md focus:outline-none focus:ring-2 focus:ring-white/50 focus:ring-offset-2 focus:ring-offset-[#890000] transition-all hover:scale-105 cursor-pointer"
@@ -57,12 +60,12 @@ export function Navbar({ teacher }: NavbarProps) {
             </button>
 
             {dropdownOpen && (
-              <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-xl border border-gray-100 py-1 font-body animate-fade-in text-gray-800 z-50">
+              <div className="absolute right-0 top-full mt-2 w-48 bg-white rounded-lg shadow-xl border border-gray-100 py-1 font-body animate-fade-in text-gray-800 z-50 origin-top-right">
                 <button className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 transition-colors cursor-pointer">Edit Profile</button>
                 <button className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 transition-colors cursor-pointer">FAQs</button>
                 <button className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 transition-colors cursor-pointer">Raise Query</button>
                 <div className="h-px bg-gray-100 my-1"></div>
-                <button className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors cursor-pointer">Logout</button>
+                <button className="w-full text-left px-4 py-2 text-sm text-[#890000] hover:bg-[#890000]/10 transition-colors cursor-pointer">Logout</button>
               </div>
             )}
           </div>

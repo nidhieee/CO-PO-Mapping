@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { Card } from "@/components/shared/Card";
 
 interface StatCardProps {
@@ -8,9 +9,10 @@ interface StatCardProps {
   value: number;
   description: string;
   icon: ReactNode;
+  className?: string;
 }
 
-export function StatCard({ title, value, description, icon }: StatCardProps) {
+export function StatCard({ title, value, description, icon, className }: StatCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [transform, setTransform] = useState("");
   const [displayValue, setDisplayValue] = useState(0);
@@ -64,7 +66,7 @@ export function StatCard({ title, value, description, icon }: StatCardProps) {
     >
       <Card 
         hoverable 
-        className="p-5 sm:p-6 bg-gradient-to-br from-[#242424] via-[#333333] to-[#464646] border-none shadow-lg hover:shadow-xl rounded-xl h-full font-body"
+        className={cn("p-5 sm:p-6 bg-gradient-to-br from-[#242424] via-[#333333] to-[#464646] border-none shadow-lg hover:shadow-xl rounded-xl h-full font-body", className)}
       >
         <div className="flex items-start gap-4">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-red-500/80 text-white">

@@ -62,7 +62,7 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
       className="group relative h-full flex flex-col transition-all duration-300 shadow-md hover:-translate-y-1 hover:border-[#890000]/60 hover:shadow-xl border border-transparent bg-white"
     >
       <Link
-        href={`/courses/${course.course_slug}`}
+        href={`/${course.course_slug}`}
         className="flex flex-col flex-1 p-5 sm:p-6 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary rounded-xl"
         aria-label={`View course ${course.course_name} (${course.course_code})`}
       >

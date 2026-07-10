@@ -8,6 +8,7 @@ import { SearchBar } from "@/components/dashboard/SearchBar";
 import { CourseGrid } from "@/components/dashboard/CourseGrid";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { CourseModal } from "@/components/dashboard/CourseModal";
+import { DeleteConfirmationModal } from "@/components/shared/DeleteConfirmationModal";
 import { Button } from "@/components/shared/Button";
 import { PlusCircleIcon } from "@/components/icons";
 import { useSearch } from "@/hooks/useSearch";
@@ -114,16 +115,16 @@ export default function DashboardPage() {
             <SearchBar value={query} onChange={setQuery} className="flex-1 w-full" />
             <Button 
               variant="primary" 
-              size="sm" 
+              size="md" 
               aria-label="Add a new course"
               onClick={() => {
                 setEditingCourse(null);
                 setIsModalOpen(true);
               }}
-              className="transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-[#890000] text-white"
+              className="transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-[#890000] hover:bg-[#890000]/90 text-white whitespace-nowrap"
             >
               <PlusCircleIcon className="h-4 w-4" />
-              Add Course
+              <span className="hidden sm:inline">Add Course</span>
             </Button>
           </div>
         </section>
@@ -152,37 +153,18 @@ export default function DashboardPage() {
         initialData={editingCourse}
       />
       
-      {/* Delete Confirmation Dialog */}
-      {courseToDelete && (
-        <div 
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 font-body animate-fade-in backdrop-blur-sm"
-          onClick={() => setCourseToDelete(null)}
-        >
-          <div 
-            className="w-full max-w-sm bg-white rounded-2xl shadow-xl animate-modal-in overflow-hidden border border-border/20 p-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-xl font-bold font-heading text-foreground mb-3">Delete Course</h3>
-            <p className="text-gray-600 mb-6">
-              Are you sure you want to delete <span className="font-semibold text-foreground">{courseToDelete.course_name}</span>? This action cannot be undone.
-            </p>
-            <div className="flex justify-end gap-3">
-              <button 
-                onClick={() => setCourseToDelete(null)}
-                className="px-4 py-2 rounded-lg font-medium text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={() => handleDeleteCourse(courseToDelete.course_slug)}
-                className="px-4 py-2 rounded-lg font-medium bg-[#890000] text-white hover:bg-[#700000] transition-colors cursor-pointer"
-              >
-                Delete Course
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DeleteConfirmationModal
+        isOpen={!!courseToDelete}
+        onClose={() => setCourseToDelete(null)}
+        onConfirm={() => {
+          if (courseToDelete) {
+            handleDeleteCourse(courseToDelete.course_slug);
+          }
+        }}
+        title="Delete Course"
+        itemName={courseToDelete?.course_name || ""}
+        warningMessage="This will also remove all associated classes. This action cannot be undone."
+      />
     </div>
   );
 }

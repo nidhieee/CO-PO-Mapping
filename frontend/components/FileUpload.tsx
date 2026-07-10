@@ -1,39 +1,153 @@
-import React, { ChangeEvent } from 'react';
+import React, { ChangeEvent, useState, DragEvent, useRef } from 'react';
+import { UploadCloud, FileText, X, RefreshCw } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/shared/Button';
 
 interface FileUploadProps {
   label: string;
   accept: string;
   onChange: (file: File | null) => void;
   file: File | null;
+  className?: string;
+  error?: string;
 }
 
-export default function FileUpload({ label, accept, onChange, file }: FileUploadProps) {
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      onChange(e.target.files[0]);
-    } else {
-      onChange(null);
+export default function FileUpload({ label, accept, onChange, file, className, error }: FileUploadProps) {
+  const [isDragging, setIsDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const droppedFile = e.dataTransfer.files[0];
+      onChange(droppedFile);
     }
   };
 
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files && e.target.files.length > 0) {
+      onChange(e.target.files[0]);
+    }
+  };
+
+  const handleRemove = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onChange(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const handleReplace = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    fileInputRef.current?.click();
+  };
+
+  const formatSize = (bytes: number) => {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  };
+
   return (
-    <div className="flex flex-col gap-2 p-4 border border-gray-200 rounded-lg shadow-sm bg-white dark:bg-gray-800 dark:border-gray-700">
-      <h3 className="text-lg font-semibold text-gray-800 dark:text-gray-100">{label}</h3>
-      <div className="flex items-center gap-4">
-        <label className="flex items-center justify-center px-4 py-2 bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 rounded-md cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors font-medium text-sm">
-          <span>Choose File</span>
+    <div className={cn("w-full", className)}>
+      <label className="mb-1.5 block text-sm font-medium text-foreground">
+        {label}
+      </label>
+      
+      {!file ? (
+        <div
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          onClick={() => fileInputRef.current?.click()}
+          className={cn(
+            "relative flex flex-col items-center justify-center p-8 text-center",
+            "rounded-lg border-2 border-dashed transition-all duration-200 cursor-pointer",
+            isDragging 
+              ? "border-[#890000] bg-[#890000]/10 scale-[1.02]" 
+              : "border-[#890000]/40 bg-[#890000]/5 hover:bg-[#890000]/10 hover:border-[#890000]/60",
+            error && !isDragging ? "border-red-400 bg-red-50/50" : ""
+          )}
+        >
           <input
+            ref={fileInputRef}
             type="file"
             className="hidden"
             accept={accept}
             onChange={handleFileChange}
           />
-        </label>
-        <span className="text-sm text-gray-500 dark:text-gray-400 max-w-[200px] truncate">
-          {file ? file.name : "No file chosen"}
-        </span>
-      </div>
-      <p className="text-xs text-gray-400">Accepted: {accept}</p>
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm border border-[#890000]/10">
+            <UploadCloud className="h-6 w-6 text-[#890000]" />
+          </div>
+          <p className="mb-1 text-sm font-medium text-gray-700">
+            Click to upload or drag &amp; drop your Course Policy (PDF) here.
+          </p>
+          <p className="text-xs text-gray-500">
+            Accepted format: PDF (.pdf)
+          </p>
+        </div>
+      ) : (
+        <div className="flex items-center justify-between p-4 rounded-lg border border-[#890000]/20 bg-white shadow-sm transition-all duration-200 hover:shadow-md">
+          <div className="flex items-center gap-3 overflow-hidden">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#890000]/10">
+              <FileText className="h-5 w-5 text-[#890000]" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-gray-900" title={file.name}>
+                {file.name}
+              </p>
+              <p className="text-xs text-gray-500">
+                {formatSize(file.size)}
+              </p>
+            </div>
+          </div>
+          
+          <div className="flex items-center gap-2 shrink-0 ml-4">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={handleReplace}
+              className="text-[#890000] border-[#890000]/20 hover:bg-[#890000]/5 h-8 px-3 text-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Replace</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleRemove}
+              className="text-gray-500 hover:bg-red-50 hover:text-red-600 h-8 w-8 p-0"
+              aria-label="Remove file"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            accept={accept}
+            onChange={handleFileChange}
+          />
+        </div>
+      )}
     </div>
   );
 }
