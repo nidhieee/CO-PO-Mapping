@@ -1,17 +1,15 @@
 import { Card } from "@/components/shared/Card";
+import { CardContextMenu } from "@/components/shared/CardContextMenu";
+import { InfoBadge } from "@/components/shared/InfoBadge";
 import { Button } from "@/components/shared/Button";
 import { Assessment } from "./AssessmentGrid";
-import { 
+import {
   FileText, 
-  Calendar, 
-  Clock, 
   Users, 
   Target, 
-  MoreVertical,
   Edit2,
   Trash2
 } from "lucide-react";
-import { useState } from "react";
 import Link from "next/link";
 
 interface AssessmentCardProps {
@@ -29,69 +27,47 @@ export function AssessmentCard({
   courseSlug,
   classSlug 
 }: AssessmentCardProps) {
-  const [showMenu, setShowMenu] = useState(false);
-
   const assessmentUrl = `/${courseSlug}/${classSlug}/assessment/${assessment.id}`;
 
   return (
-    <Card className="relative group hover:border-primary/50 transition-colors" hoverable>
-      <div className="absolute right-4 top-4 z-10">
-        <button
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setShowMenu(!showMenu);
-          }}
-          className="p-1 rounded-md hover:bg-secondary-bg text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <MoreVertical className="h-5 w-5" />
-        </button>
-
-        {showMenu && (
-          <div className="absolute right-0 mt-2 w-48 rounded-md shadow-lg bg-white ring-1 ring-black ring-opacity-5 z-20">
-            <div className="py-1">
-              <button
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setShowMenu(false);
-                  onEdit(assessment);
-                }}
-                className="w-full text-left px-4 py-2 text-sm text-foreground hover:bg-secondary-bg flex items-center"
-              >
-                <Edit2 className="mr-2 h-4 w-4" /> Edit Assessment
-              </button>
-              <button
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setShowMenu(false);
-                  onDelete(assessment);
-                }}
-                className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center"
-              >
-                <Trash2 className="mr-2 h-4 w-4" /> Delete Assessment
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <Link href={assessmentUrl} className="block p-6">
-        <div className="flex items-start justify-between mb-4 pr-8">
-          <div>
-            <h4 className="text-lg font-semibold text-foreground mb-1 line-clamp-1">
+    <Card 
+      className="group relative h-full flex flex-col transition-all duration-300 shadow-md hover:-translate-y-1 hover:border-[#890000]/60 hover:shadow-xl border border-transparent bg-white"
+    >
+      <Link href={assessmentUrl} className="flex flex-col flex-1 p-5 sm:p-6 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary rounded-xl">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex flex-col">
+            <h4 className="text-lg font-bold text-gray-800 line-clamp-1 group-hover:text-[#890000] transition-colors duration-300 font-heading">
               {assessment.name}
             </h4>
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary">
-              {assessment.type}
-            </span>
           </div>
+
+          <CardContextMenu>
+            <button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onEdit(assessment);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 hover:text-foreground transition-colors cursor-pointer text-left"
+            >
+              <Edit2 className="h-4 w-4" /> Edit
+            </button>
+            <button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onDelete(assessment);
+              }}
+              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[#890000] hover:bg-[#890000]/10 transition-colors cursor-pointer text-left"
+            >
+              <Trash2 className="h-4 w-4" /> Delete
+            </button>
+          </CardContextMenu>
         </div>
 
-        <div className="grid grid-cols-2 gap-y-3 gap-x-4 mb-4">
+        <div className="grid grid-cols-2 gap-y-3 gap-x-4 mt-6">
           <div className="flex items-center text-sm text-muted-foreground">
-            <FileText className="mr-2 h-4 w-4 shrink-0" />
+            <FileText className="mr-2 h-4 w-4 shrink-0 text-[#1e293b]" />
             <span>{assessment.totalMarks} Marks</span>
           </div>
           <div className="flex items-center text-sm text-muted-foreground">
@@ -99,19 +75,8 @@ export function AssessmentCard({
             <span className="text-green-700 font-medium">CO: {assessment.coAttainment}%</span>
           </div>
           <div className="flex items-center text-sm text-muted-foreground">
-            <Clock className="mr-2 h-4 w-4 shrink-0" />
-            <span>{assessment.questionCount} Qs</span>
-          </div>
-          <div className="flex items-center text-sm text-muted-foreground">
-            <Users className="mr-2 h-4 w-4 shrink-0" />
+            <Users className="mr-2 h-4 w-4 shrink-0 text-[#1e293b]" />
             <span>{assessment.studentCount} Students</span>
-          </div>
-        </div>
-
-        <div className="pt-4 border-t border-border/40 mt-4">
-          <div className="flex items-center text-xs text-muted-foreground">
-            <Calendar className="mr-1.5 h-3.5 w-3.5" />
-            Last updated: {assessment.lastUpdated}
           </div>
         </div>
       </Link>

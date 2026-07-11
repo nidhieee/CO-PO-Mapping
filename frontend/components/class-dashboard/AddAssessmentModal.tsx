@@ -1,60 +1,69 @@
 import { Modal } from "@/components/shared/Modal";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
-import { FormEvent } from "react";
+import { FormEvent, useState } from "react";
+import { Loader2 } from "lucide-react";
+import type { Assessment } from "./AssessmentGrid";
 
 interface AddAssessmentModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onAdd: (assessment: any) => void;
+  assessments: Assessment[];
 }
 
-export function AddAssessmentModal({ isOpen, onClose }: AddAssessmentModalProps) {
-  const handleSubmit = (e: FormEvent) => {
+export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddAssessmentModalProps) {
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    // Mock save
+    if (error) setError("");
+    const formData = new FormData(e.currentTarget);
+    const name = formData.get('name') as string;
+    const marks = Number(formData.get('marks'));
+
+    const isDuplicate = assessments.some(
+      a => a.name.trim().toLowerCase() === name.trim().toLowerCase()
+    );
+
+    if (isDuplicate) {
+      setError("An assessment with this name already exists in this class.");
+      return;
+    }
+
+    setSubmitting(true);
+    await new Promise(r => setTimeout(r, 600));
+
+    onAdd({
+      id: `a${Date.now()}`,
+      name: name.trim(),
+      type: "Other", // Default type
+      totalMarks: marks,
+      coAttainment: 0,
+      studentCount: 0,
+      lastUpdated: new Date().toISOString().split("T")[0]
+    });
+    setSubmitting(false);
     onClose();
   };
-
-  const assessmentTypes = [
-    "Internal Assessment",
-    "Mid Semester",
-    "End Semester",
-    "Quiz",
-    "Assignment",
-    "Practical",
-    "Lab Evaluation",
-    "Other",
-  ];
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Add New Assessment" className="w-[min(90vw,600px)]">
       <form onSubmit={handleSubmit} className="space-y-4">
-        <Input label="Assessment Name" id="name" required placeholder="e.g. Midterm Exam" />
+        <Input 
+          label="Assessment Name" 
+          id="name" 
+          name="name" 
+          required 
+          placeholder="e.g. Midterm Exam" 
+          onChange={() => setError("")}
+        />
+        {error && <p className="text-xs text-red-500 font-medium -mt-2">{error}</p>}
         
-        <div>
-          <label htmlFor="type" className="mb-1.5 block text-sm font-medium text-foreground">
-            Assessment Type
-          </label>
-          <select
-            id="type"
-            required
-            className="w-full rounded-full border border-border/60 bg-white px-4 py-2.5 text-sm text-foreground focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 min-h-[44px]"
-          >
-            <option value="">Select type...</option>
-            {assessmentTypes.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-        </div>
+        <Input label="Total Marks" id="marks" name="marks" type="number" required min="1" placeholder="100" />
 
-        <div className="grid grid-cols-2 gap-4">
-          <Input label="Total Marks" id="marks" type="number" required min="1" placeholder="100" />
-          <Input label="Number of Questions" id="questions" type="number" required min="1" placeholder="5" />
-        </div>
-
-        <Input label="Assessment Date" id="date" type="date" required />
+        <Input label="Assessment Date" id="date" name="date" type="date" required />
 
         <div>
           <label htmlFor="description" className="mb-1.5 block text-sm font-medium text-foreground">
@@ -62,6 +71,7 @@ export function AddAssessmentModal({ isOpen, onClose }: AddAssessmentModalProps)
           </label>
           <textarea
             id="description"
+            name="description"
             rows={3}
             className="w-full rounded-xl border border-border/60 bg-white px-4 py-2.5 text-sm text-foreground focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 resize-none"
             placeholder="Add any extra details..."
@@ -69,11 +79,18 @@ export function AddAssessmentModal({ isOpen, onClose }: AddAssessmentModalProps)
         </div>
 
         <div className="flex justify-end gap-3 pt-4">
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary">
-            Create Assessment
+          <Button type="submit" variant="primary" disabled={submitting}>
+            {submitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                Adding...
+              </>
+            ) : (
+              "Create Assessment"
+            )}
           </Button>
         </div>
       </form>

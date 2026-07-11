@@ -12,18 +12,21 @@ export interface Assessment {
   type: string;
   totalMarks: number;
   coAttainment: number;
-  questionCount: number;
+  questionCount?: number;
   studentCount: number;
-  lastUpdated: string;
+  lastUpdated?: string;
 }
 
 interface AssessmentGridProps {
   assessments: Assessment[];
   courseSlug: string;
   classSlug: string;
+  onAdd: (assessment: Assessment) => void;
+  onEdit: (assessment: Assessment) => void;
+  onDelete: (assessmentId: string) => void;
 }
 
-export function AssessmentGrid({ assessments, courseSlug, classSlug }: AssessmentGridProps) {
+export function AssessmentGrid({ assessments, courseSlug, classSlug, onAdd, onEdit, onDelete }: AssessmentGridProps) {
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -71,6 +74,8 @@ export function AssessmentGrid({ assessments, courseSlug, classSlug }: Assessmen
       <AddAssessmentModal 
         isOpen={isAddModalOpen} 
         onClose={() => setIsAddModalOpen(false)} 
+        onAdd={onAdd}
+        assessments={assessments}
       />
       
       <EditAssessmentModal 
@@ -80,6 +85,8 @@ export function AssessmentGrid({ assessments, courseSlug, classSlug }: Assessmen
           setSelectedAssessment(null);
         }} 
         assessment={selectedAssessment}
+        onEdit={onEdit}
+        assessments={assessments}
       />
       
       <DeleteAssessmentModal 

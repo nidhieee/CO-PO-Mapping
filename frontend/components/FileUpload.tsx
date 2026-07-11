@@ -5,6 +5,7 @@ import { Button } from '@/components/shared/Button';
 
 interface FileUploadProps {
   label: string;
+  required?: boolean;
   accept: string;
   onChange: (file: File | null) => void;
   file: File | null;
@@ -12,7 +13,7 @@ interface FileUploadProps {
   error?: string;
 }
 
-export default function FileUpload({ label, accept, onChange, file, className, error }: FileUploadProps) {
+export default function FileUpload({ label, required, accept, onChange, file, className, error }: FileUploadProps) {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -67,6 +68,7 @@ export default function FileUpload({ label, accept, onChange, file, className, e
     <div className={cn("w-full", className)}>
       <label className="mb-1.5 block text-sm font-medium text-foreground">
         {label}
+        {required && <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>}
       </label>
       
       {!file ? (
@@ -91,8 +93,8 @@ export default function FileUpload({ label, accept, onChange, file, className, e
             accept={accept}
             onChange={handleFileChange}
           />
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm border border-[#890000]/10">
-            <UploadCloud className="h-6 w-6 text-[#890000]" />
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm border border-[#1e293b]/10">
+            <UploadCloud className="h-6 w-6 text-[#1e293b]" />
           </div>
           <p className="mb-1 text-sm font-medium text-gray-700">
             Click to upload or drag &amp; drop your Course Policy (PDF) here.
@@ -104,8 +106,8 @@ export default function FileUpload({ label, accept, onChange, file, className, e
       ) : (
         <div className="flex items-center justify-between p-4 rounded-lg border border-[#890000]/20 bg-white shadow-sm transition-all duration-200 hover:shadow-md">
           <div className="flex items-center gap-3 overflow-hidden">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#890000]/10">
-              <FileText className="h-5 w-5 text-[#890000]" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#1e293b]/10">
+              <FileText className="h-5 w-5 text-[#1e293b]" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-gray-900" title={file.name}>

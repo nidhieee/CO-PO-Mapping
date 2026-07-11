@@ -4,8 +4,10 @@ import { useState, useCallback, useEffect } from "react";
 import { X, Plus, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/shared/Button";
+import { ModalCloseButton } from "@/components/shared/ModalCloseButton";
 import FileUpload from "@/components/FileUpload";
 import type { ClassEntry } from "@/types/classes";
+import { useData } from "@/components/providers/DataProvider";
 
 interface AddClassModalProps {
   isOpen: boolean;
@@ -22,6 +24,8 @@ const ACADEMIC_YEAR_OPTIONS = [
   "2023-24",
   "2025-26",
 ];
+
+const DIVISION_OPTIONS = ["A", "B", "C", "D"];
 
 const STREAM_OPTIONS = [
   "BTech CE",
@@ -40,10 +44,12 @@ export function AddClassModal({
   courseSlug,
   initialData,
 }: AddClassModalProps) {
+  const { classes } = useData();
   const [className, setClassName] = useState("");
   const [strength, setStrength] = useState("");
   const [academicYear, setAcademicYear] = useState(ACADEMIC_YEAR_OPTIONS[0]);
   const [semester, setSemester] = useState<number>(5);
+  const [division, setDivision] = useState(DIVISION_OPTIONS[0]);
   const [stream, setStream] = useState(STREAM_OPTIONS[0]);
   const [policyFile, setPolicyFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -54,6 +60,7 @@ export function AddClassModal({
     setStrength("");
     setAcademicYear(ACADEMIC_YEAR_OPTIONS[0]);
     setSemester(5);
+    setDivision(DIVISION_OPTIONS[0]);
     setStream(STREAM_OPTIONS[0]);
     setPolicyFile(null);
     setErrors({});
@@ -71,6 +78,7 @@ export function AddClassModal({
       setStrength(initialData.student_strength.toString());
       setAcademicYear(initialData.academic_year);
       setSemester(initialData.semester);
+      setDivision(initialData.division || DIVISION_OPTIONS[0]);
       setStream(STREAM_OPTIONS.includes(initialData.branch) ? initialData.branch : STREAM_OPTIONS[0]);
     } else if (!isOpen) {
       resetForm();
@@ -83,17 +91,30 @@ export function AddClassModal({
     if (strength && Number(strength) <= 0)
       newErrors.strength = "Enter a valid strength.";
     if (!academicYear) newErrors.academicYear = "Select an academic year.";
+    if (!division) newErrors.division = "Select a division.";
     if (!stream) newErrors.stream = "Select a stream.";
-    if (!policyFile) newErrors.policyFile = "Course Policy is required.";
+    if (!initialData && !policyFile) newErrors.policyFile = "Course Policy is required.";
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const isFormValid = className.trim() && academicYear && stream && policyFile;
+  const isFormValid = className.trim() && academicYear && division && stream && (initialData || policyFile);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
+
+    const courseData = classes[courseSlug];
+    if (courseData) {
+      const isDuplicate = courseData.classes.some(
+        c => c.class_name.trim().toLowerCase() === className.trim().toLowerCase() &&
+             c.class_slug !== initialData?.class_slug
+      );
+      if (isDuplicate) {
+        setErrors((prev) => ({ ...prev, className: "A class with this name already exists in this course." }));
+        return;
+      }
+    }
 
     setSubmitting(true);
 
@@ -104,7 +125,7 @@ export function AddClassModal({
       ...initialData,
       class_name: className.trim(),
       class_slug: initialData ? initialData.class_slug : generateSlug(className.trim(), academicYear),
-      division: className.trim().split("-").pop()?.toUpperCase() || "A",
+      division,
       branch: stream,
       semester,
       student_strength: Number(strength),
@@ -140,13 +161,7 @@ export function AddClassModal({
             <h2 className="text-lg font-semibold text-foreground">
               {initialData ? "Edit Class" : "Add New Class"}
             </h2>
-            <button
-              onClick={handleClose}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-border transition-colors hover:bg-secondary-bg hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary cursor-pointer"
-              aria-label="Close dialog"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <ModalCloseButton onClick={handleClose} />
           </div>
 
           {/* Form */}
@@ -157,7 +172,7 @@ export function AddClassModal({
                 htmlFor="add-class-name"
                 className="mb-1.5 block text-sm font-medium text-foreground"
               >
-                Class Name
+                Class Name <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
               </label>
               <input
                 id="add-class-name"
@@ -189,7 +204,7 @@ export function AddClassModal({
                 htmlFor="add-class-strength"
                 className="mb-1.5 block text-sm font-medium text-foreground"
               >
-                Class Strength
+                Class Strength <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
               </label>
               <input
                 id="add-class-strength"
@@ -215,15 +230,15 @@ export function AddClassModal({
               )}
             </div>
 
-            {/* Academic Year, Stream + Semester row */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {/* Row 1: Academic Year and Stream */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {/* Academic Year */}
               <div>
                 <label
                   htmlFor="add-class-year"
                   className="mb-1.5 block text-sm font-medium text-foreground"
                 >
-                  Academic Year
+                  Academic Year <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
                 </label>
                 <select
                   id="add-class-year"
@@ -255,40 +270,13 @@ export function AddClassModal({
                 )}
               </div>
 
-              {/* Semester */}
-              <div>
-                <label
-                  htmlFor="add-class-semester"
-                  className="mb-1.5 block text-sm font-medium text-foreground"
-                >
-                  Semester
-                </label>
-                <select
-                  id="add-class-semester"
-                  value={semester}
-                  onChange={(e) => setSemester(Number(e.target.value))}
-                  className={cn(
-                    "w-full rounded-lg border border-border/60 bg-white px-3.5 py-2.5 text-sm text-foreground",
-                    "transition-all duration-200 min-h-[44px] cursor-pointer appearance-none",
-                    "focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50",
-                    "bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23b1abab%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-10"
-                  )}
-                >
-                  {SEMESTER_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      Semester {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
               {/* Stream */}
               <div>
                 <label
                   htmlFor="add-class-stream"
                   className="mb-1.5 block text-sm font-medium text-foreground"
                 >
-                  Stream
+                  Stream <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
                 </label>
                 <select
                   id="add-class-stream"
@@ -319,10 +307,78 @@ export function AddClassModal({
               </div>
             </div>
 
-            {/* Course Policy Upload */}
-            <div>
-              <FileUpload
-                label="Course Policy *"
+            {/* Row 2: Semester and Division */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              {/* Semester */}
+              <div>
+                <label
+                  htmlFor="add-class-semester"
+                  className="mb-1.5 block text-sm font-medium text-foreground"
+                >
+                  Semester <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
+                </label>
+                <select
+                  id="add-class-semester"
+                  value={semester}
+                  onChange={(e) => setSemester(Number(e.target.value))}
+                  className={cn(
+                    "w-full rounded-lg border border-border/60 bg-white px-3.5 py-2.5 text-sm text-foreground",
+                    "transition-all duration-200 min-h-[44px] cursor-pointer appearance-none",
+                    "focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50",
+                    "bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23b1abab%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-10"
+                  )}
+                >
+                  {SEMESTER_OPTIONS.map((s) => (
+                    <option key={s} value={s}>
+                      Semester {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Division */}
+              <div>
+                <label
+                  htmlFor="add-class-division"
+                  className="mb-1.5 block text-sm font-medium text-foreground"
+                >
+                  Division <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
+                </label>
+                <select
+                  id="add-class-division"
+                  value={division}
+                  onChange={(e) => {
+                    setDivision(e.target.value);
+                    if (errors.division) setErrors((p) => ({ ...p, division: "" }));
+                  }}
+                  className={cn(
+                    "w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-foreground",
+                    "transition-all duration-200 min-h-[44px] cursor-pointer appearance-none",
+                    "focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50",
+                    "bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23b1abab%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-10",
+                    errors.division ? "border-red-400" : "border-border/60"
+                  )}
+                >
+                  {DIVISION_OPTIONS.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                {errors.division && (
+                  <p className="mt-1 text-xs text-red-500">
+                    {errors.division}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Course Policy Upload (Only for New Classes) */}
+            {!initialData && (
+              <div>
+                <FileUpload
+                label="Course Policy"
+                required
                 accept=".pdf"
                 file={policyFile}
                 error={errors.policyFile}
@@ -334,14 +390,15 @@ export function AddClassModal({
               />
               {errors.policyFile && (
                 <p className="mt-1 text-xs text-red-500">{errors.policyFile}</p>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {/* Actions */}
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-border/15 mt-2">
               <Button
                 type="button"
-                variant="ghost"
+                variant="cancel"
                 size="sm"
                 onClick={handleClose}
                 disabled={submitting}
@@ -356,8 +413,8 @@ export function AddClassModal({
               >
                 {submitting ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Adding...
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                    {initialData ? "Saving Changes..." : "Adding..."}
                   </>
                 ) : (
                   <>

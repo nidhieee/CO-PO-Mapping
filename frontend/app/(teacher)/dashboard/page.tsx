@@ -10,10 +10,10 @@ import { EmptyState } from "@/components/dashboard/EmptyState";
 import { CourseModal } from "@/components/dashboard/CourseModal";
 import { DeleteConfirmationModal } from "@/components/shared/DeleteConfirmationModal";
 import { Button } from "@/components/shared/Button";
-import { PlusCircleIcon } from "@/components/icons";
+import { Plus } from "lucide-react";
 import { useSearch } from "@/hooks/useSearch";
-import dashboardData from "@/mock/dashboard.json";
-import type { DashboardData, Course } from "@/types/dashboard";
+import type { Course } from "@/types/dashboard";
+import { useData } from "@/components/providers/DataProvider";
 import { cn } from "@/lib/utils";
 import "./dashboard.css";
 
@@ -28,10 +28,8 @@ const poppins = Poppins({
   variable: "--font-poppins",
 });
 
-const data = dashboardData as DashboardData;
-
 export default function DashboardPage() {
-  const [courses, setCourses] = useState<Course[]>(data.courses);
+  const { teacherProfile, courses, stats, addCourse, updateCourse, deleteCourse } = useData();
   const { query, setQuery, filteredCourses } = useSearch(courses);
   
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -46,33 +44,18 @@ export default function DashboardPage() {
     
     window.addEventListener("openAddCourseModal", handleOpenAddModal);
     
-    // Hide all scrollbars globally while on dashboard
-    document.documentElement.style.scrollbarWidth = 'none';
-    const style = document.createElement('style');
-    style.id = 'hide-scrollbars-global';
-    style.innerHTML = `
-      ::-webkit-scrollbar { display: none !important; }
-      * { scrollbar-width: none !important; -ms-overflow-style: none !important; }
-    `;
-    document.head.appendChild(style);
-
     return () => {
       window.removeEventListener("openAddCourseModal", handleOpenAddModal);
-      document.documentElement.style.scrollbarWidth = '';
-      const styleEl = document.getElementById('hide-scrollbars-global');
-      if (styleEl) styleEl.remove();
     };
   }, []);
 
   const handleAddOrUpdateCourse = (courseData: { course_name: string; course_code: string }) => {
     if (editingCourse) {
-      setCourses((prev) =>
-        prev.map((c) =>
-          c.course_slug === editingCourse.course_slug
-            ? { ...c, course_name: courseData.course_name, course_code: courseData.course_code }
-            : c
-        )
-      );
+      updateCourse({
+        ...editingCourse,
+        course_name: courseData.course_name,
+        course_code: courseData.course_code
+      });
     } else {
       const newCourse: Course = {
         course_slug: courseData.course_name.toLowerCase().replace(/\s+/g, '-') + '-' + Date.now(),
@@ -82,30 +65,30 @@ export default function DashboardPage() {
         number_of_classes: 0,
         last_updated: new Date().toISOString().split('T')[0],
       };
-      setCourses((prev) => [newCourse, ...prev]);
+      addCourse(newCourse);
     }
   };
 
   const handleDeleteCourse = (courseSlug: string) => {
-    setCourses((prev) => prev.filter((c) => c.course_slug !== courseSlug));
+    deleteCourse(courseSlug);
     setCourseToDelete(null);
   };
 
   return (
     <div className={cn(
-      "min-h-[calc(100vh-64px)] bg-[#F3F4F6] hide-scrollbar font-body",
+      "w-full font-body overflow-visible",
       leagueSpartan.variable,
       poppins.variable
     )}>
-      <div className="mx-auto max-w-7xl px-2 pb-6 pt-2 sm:px-3 sm:pb-8 sm:pt-4 lg:px-4 lg:pb-10 lg:pt-5">
+      <div className="w-full space-y-6 sm:space-y-8">
         {/* Greeting */}
         <section className="mb-8">
-          <Greeting teacherName={data.teacher_profile.name} />
+          <Greeting teacherName={teacherProfile.name} />
         </section>
 
         {/* Statistics */}
         <section className="mb-8">
-          <StatsGrid stats={data.stats} />
+          <StatsGrid stats={stats} />
         </section>
 
         {/* Course Header + Search */}
@@ -123,7 +106,7 @@ export default function DashboardPage() {
               }}
               className="transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-[#890000] hover:bg-[#890000]/90 text-white whitespace-nowrap"
             >
-              <PlusCircleIcon className="h-4 w-4" />
+              <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">Add Course</span>
             </Button>
           </div>

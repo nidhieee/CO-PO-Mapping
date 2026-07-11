@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { ModalCloseButton } from "./ModalCloseButton";
 
 interface ModalProps {
   isOpen: boolean;
@@ -56,13 +57,7 @@ export function Modal({
         {title && (
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-lg font-semibold text-foreground">{title}</h2>
-            <button
-              onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-border transition-all duration-200 hover:bg-[#890000] hover:text-white focus-visible:outline-2 focus-visible:outline-[#890000] cursor-pointer"
-              aria-label="Close dialog"
-            >
-              ✕
-            </button>
+            <ModalCloseButton onClick={onClose} />
           </div>
         )}
         {children}

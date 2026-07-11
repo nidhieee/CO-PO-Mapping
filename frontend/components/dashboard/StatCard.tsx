@@ -6,7 +6,7 @@ import { Card } from "@/components/shared/Card";
 
 interface StatCardProps {
   title: string;
-  value: number;
+  value: number | string;
   description: string;
   icon: ReactNode;
   className?: string;
@@ -15,9 +15,14 @@ interface StatCardProps {
 export function StatCard({ title, value, description, icon, className }: StatCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [transform, setTransform] = useState("");
-  const [displayValue, setDisplayValue] = useState(0);
+  const [displayValue, setDisplayValue] = useState<number | string>(value);
 
   useEffect(() => {
+    if (typeof value === "string") {
+      setDisplayValue(value);
+      return;
+    }
+
     let startTimestamp: number | null = null;
     const duration = 1500; // 1.5 seconds
 

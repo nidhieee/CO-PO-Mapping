@@ -2,70 +2,13 @@
 
 import { use, useState, useEffect } from "react";
 import { Header } from "@/components/class-dashboard/Header";
-import { BackButton } from "@/components/class-dashboard/BackButton";
+import { BackButton } from "@/components/classes/BackButton";
 import { ClassInfo } from "@/components/class-dashboard/ClassInfo";
-import { StatsGrid } from "@/components/class-dashboard/StatsGrid";
 import { ChartsSection } from "@/components/class-dashboard/ChartsSection";
 import { AssessmentGrid, Assessment } from "@/components/class-dashboard/AssessmentGrid";
 import { Loader } from "@/components/class-dashboard/Loader";
 
-// Realistic mock data
-const mockClassInfo = {
-  className: "Computer Networks",
-  division: "Division A",
-  semester: "Semester 6",
-  academicYear: "2023-2024",
-};
-
-const mockStats = {
-  coAttainment: 82.5,
-  poAttainment: 78.4,
-  assessmentsCompleted: 12,
-  totalStudents: 64,
-};
-
-const mockAssessments: Assessment[] = [
-  {
-    id: "a1",
-    name: "Mid Term Examination",
-    type: "Mid Semester",
-    totalMarks: 50,
-    coAttainment: 85,
-    questionCount: 10,
-    studentCount: 64,
-    lastUpdated: "2024-03-10",
-  },
-  {
-    id: "a2",
-    name: "Internal Assessment 1",
-    type: "Internal Assessment",
-    totalMarks: 20,
-    coAttainment: 92,
-    questionCount: 4,
-    studentCount: 64,
-    lastUpdated: "2024-02-15",
-  },
-  {
-    id: "a3",
-    name: "Lab Evaluation 1",
-    type: "Lab Evaluation",
-    totalMarks: 30,
-    coAttainment: 78,
-    questionCount: 6,
-    studentCount: 62,
-    lastUpdated: "2024-03-01",
-  },
-  {
-    id: "a4",
-    name: "Final Project Presentation",
-    type: "Other",
-    totalMarks: 100,
-    coAttainment: 88,
-    questionCount: 1,
-    studentCount: 64,
-    lastUpdated: "2024-04-20",
-  }
-];
+import { useData } from "@/components/providers/DataProvider";
 
 export default function ClassDashboardPage({
   params,
@@ -73,7 +16,14 @@ export default function ClassDashboardPage({
   params: Promise<{ courseSlug: string; classSlug: string }>;
 }) {
   const resolvedParams = use(params);
+  const { courses, classes, assessments: globalAssessments, addAssessment, updateAssessment, deleteAssessment } = useData();
+
   const [loading, setLoading] = useState(true);
+
+  const courseInfo = courses.find((c) => c.course_slug === resolvedParams.courseSlug);
+  const classInfo = classes[resolvedParams.courseSlug]?.classes.find((c) => c.class_slug === resolvedParams.classSlug);
+  
+  const assessments = globalAssessments[resolvedParams.classSlug] || [];
 
   // Simulate network loading
   useEffect(() => {
@@ -83,35 +33,70 @@ export default function ClassDashboardPage({
     return () => clearTimeout(timer);
   }, []);
 
+  const handleAddAssessment = (newAssessment: Assessment) => {
+    addAssessment(resolvedParams.classSlug, newAssessment);
+  };
+
+  const handleEditAssessment = (updatedAssessment: Assessment) => {
+    updateAssessment(resolvedParams.classSlug, updatedAssessment);
+  };
+
+  const handleDeleteAssessment = (assessmentId: string) => {
+    deleteAssessment(resolvedParams.classSlug, assessmentId);
+  };
+
+  // Format slugs into readable names
+  const courseName = resolvedParams.courseSlug
+    .split('-')
+    .filter(word => word !== '')
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+    
+  const className = resolvedParams.classSlug
+    .split('-')
+    .filter(word => word !== '')
+    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+
   if (loading) {
     return (
-      <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-8">
-        <Loader />
+      <div className="w-full font-body overflow-visible">
+        <div className="w-full space-y-8">
+          <Loader />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 space-y-8 animate-in fade-in duration-500">
-      <div className="space-y-4">
-        <BackButton fallbackHref={`/${resolvedParams.courseSlug}`} />
-        <Header
-          title={`${mockClassInfo.className} Dashboard`}
-          description="View overall class performance, analytics, and manage assessments."
+    <div className="w-full font-body animate-in fade-in duration-500 overflow-visible">
+      <div className="w-full space-y-8">
+        <div className="flex items-center gap-6 w-full">
+          <BackButton href={`/${resolvedParams.courseSlug}`} label="Back to Classes" />
+          <Header
+            title={className}
+          />
+        </div>
+
+        <ClassInfo 
+          courseName={courseInfo?.course_name || courseName} 
+          division={classInfo?.division ? `Division ${classInfo.division}` : "Division -"}
+          semester={classInfo?.semester ? `Semester ${classInfo.semester}` : "Semester -"}
+          academicYear={classInfo?.academic_year || "-"}
+          totalStudents={classInfo?.student_strength || 0}
+        />
+
+        <ChartsSection />
+
+        <AssessmentGrid 
+          assessments={assessments} 
+          courseSlug={resolvedParams.courseSlug}
+          classSlug={resolvedParams.classSlug}
+          onAdd={handleAddAssessment}
+          onEdit={handleEditAssessment}
+          onDelete={handleDeleteAssessment}
         />
       </div>
-
-      <ClassInfo {...mockClassInfo} />
-
-      <StatsGrid {...mockStats} />
-
-      <ChartsSection />
-
-      <AssessmentGrid 
-        assessments={mockAssessments} 
-        courseSlug={resolvedParams.courseSlug}
-        classSlug={resolvedParams.classSlug}
-      />
     </div>
   );
 }

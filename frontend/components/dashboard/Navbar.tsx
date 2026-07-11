@@ -4,15 +4,13 @@ import { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/shared/Avatar";
+import { LayoutContainer } from "@/components/shared/LayoutContainer";
 import { LogoIcon, MenuIcon, XIcon } from "@/components/icons";
 import { NAV_TITLE } from "@/constants/dashboard";
-import type { TeacherProfile } from "@/types/dashboard";
+import { useData } from "@/components/providers/DataProvider";
 
-interface NavbarProps {
-  teacher: TeacherProfile;
-}
-
-export function Navbar({ teacher }: NavbarProps) {
+export function Navbar() {
+  const { teacherProfile: teacher } = useData();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -32,7 +30,7 @@ export function Navbar({ teacher }: NavbarProps) {
       className="sticky top-0 z-30 border-b w-full max-w-none bg-gradient-to-r from-[#650000] via-[#8B0000] to-[#A30000] border-transparent font-body"
       aria-label="Main navigation"
     >
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-3 sm:px-4 lg:px-5">
+      <LayoutContainer className="flex h-16 items-center justify-between">
         {/* Logo / Brand */}
         <Link
           href="/dashboard"
@@ -80,7 +78,7 @@ export function Navbar({ teacher }: NavbarProps) {
         >
           {mobileMenuOpen ? <XIcon /> : <MenuIcon />}
         </button>
-      </div>
+      </LayoutContainer>
 
       {/* Mobile menu panel */}
       <div

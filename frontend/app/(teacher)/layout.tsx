@@ -1,6 +1,7 @@
 import { Navbar } from "@/components/dashboard/Navbar";
 import { Footer } from "@/components/dashboard/Footer";
-import dashboardData from "@/mock/dashboard.json";
+import { LayoutContainer } from "@/components/shared/LayoutContainer";
+import { DataProvider } from "@/components/providers/DataProvider";
 
 export default function TeacherLayout({
   children,
@@ -8,10 +9,14 @@ export default function TeacherLayout({
   children: React.ReactNode;
 }) {
   return (
-    <>
-      <Navbar teacher={dashboardData.teacher_profile} />
-      <main className="flex-1">{children}</main>
+    <DataProvider>
+      <Navbar />
+      <main className="flex-1 min-h-[calc(100vh-64px)] bg-[#F3F4F6] font-body">
+        <LayoutContainer className="py-6 sm:py-8 lg:py-10">
+          {children}
+        </LayoutContainer>
+      </main>
       <Footer />
-    </>
+    </DataProvider>
   );
 }

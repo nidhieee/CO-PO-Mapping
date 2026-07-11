@@ -31,14 +31,14 @@ export function DeleteConfirmationModal({
         <p className="text-gray-600 mb-2 font-body text-sm sm:text-base">
           Are you sure you want to delete <span className="font-semibold text-foreground">"{itemName}"</span>?
         </p>
-        <p className="text-gray-500 mb-8 font-body text-xs sm:text-sm">
+        <p className="text-[#890000] mb-8 font-body text-xs sm:text-sm">
           {warningMessage}
         </p>
         <div className="flex w-full justify-center gap-3">
           <Button
-            variant="ghost"
+            variant="cancel"
             onClick={onClose}
-            className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-800 border-none transition-colors"
+            className="flex-1 border-none transition-colors"
           >
             Cancel
           </Button>

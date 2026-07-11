@@ -1,8 +1,9 @@
 "use client";
 
 import { use, useState, useMemo } from "react";
-import { Plus } from "lucide-react";
+import { Plus, GraduationCap, Users, Book } from "lucide-react";
 import { Button } from "@/components/shared/Button";
+import { StatCard } from "@/components/dashboard/StatCard";
 import { BackButton } from "@/components/classes/BackButton";
 import { ClassesHeader } from "@/components/classes/ClassesHeader";
 import { AcademicYearSection } from "@/components/classes/AcademicYearSection";
@@ -13,10 +14,8 @@ import { UnifiedFilters } from "@/components/classes/UnifiedFilters";
 import { DeleteConfirmationModal } from "@/components/shared/DeleteConfirmationModal";
 import { useClassFilters } from "@/hooks/useClassFilters";
 import { SearchBar } from "@/components/dashboard/SearchBar";
-import classesDataRaw from "@/mock/classes.json";
-import type { CourseClassesData, ClassEntry } from "@/types/classes";
-
-const classesData = classesDataRaw as Record<string, CourseClassesData>;
+import type { ClassEntry } from "@/types/classes";
+import { useData } from "@/components/providers/DataProvider";
 
 export default function CourseClassesPage({
   params,
@@ -24,12 +23,12 @@ export default function CourseClassesPage({
   params: Promise<{ courseSlug: string }>;
 }) {
   const { courseSlug } = use(params);
+  const { courses, classes, addClass, updateClass, deleteClass } = useData();
 
-  const courseData = classesData[courseSlug];
+  const courseInfo = courses.find((c) => c.course_slug === courseSlug);
+  const courseData = classes[courseSlug];
 
-  const [localClasses, setLocalClasses] = useState<ClassEntry[]>(
-    courseData?.classes ?? []
-  );
+  const localClasses = courseData?.classes ?? [];
   const [modalOpen, setModalOpen] = useState(false);
   const [editingClass, setEditingClass] = useState<ClassEntry | null>(null);
   const [classToDelete, setClassToDelete] = useState<ClassEntry | null>(null);
@@ -54,11 +53,9 @@ export default function CourseClassesPage({
 
   const handleAddClass = (newClass: ClassEntry) => {
     if (editingClass) {
-      setLocalClasses((prev) =>
-        prev.map((c) => (c.class_slug === editingClass.class_slug ? newClass : c))
-      );
+      updateClass(courseSlug, newClass);
     } else {
-      setLocalClasses((prev) => [newClass, ...prev]);
+      addClass(courseSlug, newClass);
     }
   };
 
@@ -68,12 +65,12 @@ export default function CourseClassesPage({
   };
 
   const handleDeleteClass = (classSlug: string) => {
-    setLocalClasses((prev) => prev.filter((c) => c.class_slug !== classSlug));
+    deleteClass(courseSlug, classSlug);
     setClassToDelete(null);
   };
 
   // Fallback if course not found
-  if (!courseData) {
+  if (!courseData && !courseInfo) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
         <BackButton />
@@ -93,21 +90,38 @@ export default function CourseClassesPage({
   }
 
   return (
-    <div className="min-h-[calc(100vh-64px)] bg-[#F3F4F6] font-body">
-      <div className="mx-auto max-w-7xl px-2 pb-6 pt-2 sm:px-3 sm:pb-8 sm:pt-4 lg:px-4 lg:pb-10 lg:pt-5">
-      {/* Back Navigation */}
-      <div className="mb-5">
-        <BackButton />
-      </div>
-
+    <div className="w-full font-body overflow-visible">
+      <div className="w-full space-y-6 sm:space-y-8">
       {/* Header */}
-      <section className="mb-6">
+      <section className="mb-8">
         <ClassesHeader
-          courseName={courseData.course_name}
-          courseCode={courseData.course_code}
-          totalClasses={localClasses.length}
-          totalStudents={totalStudents}
+          courseName={courseInfo?.course_name || courseData?.course_name || "Course Name"}
+          courseCode={courseInfo?.course_code || courseData?.course_code || "Course Code"}
         />
+      </section>
+
+      {/* Course Statistics */}
+      <section className="mb-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full">
+          <StatCard
+            title="Course ID"
+            value={courseInfo?.course_code || courseData?.course_code || "-"}
+            description="Course code"
+            icon={<Book className="h-6 w-6" />}
+          />
+          <StatCard
+            title="Total Classes"
+            value={localClasses.length}
+            description="Number of classes"
+            icon={<GraduationCap className="h-6 w-6" />}
+          />
+          <StatCard
+            title="Total Students"
+            value={totalStudents}
+            description="Total enrolled students"
+            icon={<Users className="h-6 w-6" />}
+          />
+        </div>
       </section>
 
       {/* Controls Row */}

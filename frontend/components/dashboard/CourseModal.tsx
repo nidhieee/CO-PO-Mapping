@@ -3,19 +3,24 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
-import { XIcon } from "@/components/icons";
+import { ModalCloseButton } from "@/components/shared/ModalCloseButton";
+import { Loader2 } from "lucide-react";
+import { useData } from "@/components/providers/DataProvider";
+import type { Course } from "@/types/dashboard";
 
 interface CourseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (data: { course_name: string; course_code: string }) => void;
-  initialData?: { course_name: string; course_code: string } | null;
+  initialData?: Course | null;
 }
 
 export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseModalProps) {
+  const { courses } = useData();
   const [courseName, setCourseName] = useState("");
   const [courseId, setCourseId] = useState("");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -32,13 +37,29 @@ export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseMo
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!courseName.trim() || !courseId.trim()) {
       setError("Both Course Name and Course ID are required.");
       return;
     }
-    onSubmit({ course_name: courseName, course_code: courseId });
+
+    const isDuplicate = courses.some(c => 
+      c.course_name.trim().toLowerCase() === courseName.trim().toLowerCase() && 
+      c.course_slug !== initialData?.course_slug
+    );
+
+    if (isDuplicate) {
+      setError("A course with this name already exists.");
+      return;
+    }
+
+    setSubmitting(true);
+    // Simulate network delay
+    await new Promise((r) => setTimeout(r, 600));
+
+    onSubmit({ course_name: courseName.trim(), course_code: courseId.trim() });
+    setSubmitting(false);
     onClose();
   };
 
@@ -55,35 +76,30 @@ export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseMo
           <h2 className="text-xl font-bold font-heading text-foreground">
             {initialData ? "Edit Course" : "Add New Course"}
           </h2>
-          <button
-            onClick={onClose}
-            className="text-border hover:text-foreground transition-colors p-1 rounded-md hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-primary"
-            aria-label="Close modal"
-          >
-            <XIcon className="w-5 h-5" />
-          </button>
+          <ModalCloseButton onClick={onClose} />
         </div>
         
         <form onSubmit={handleSubmit} className="p-6">
           <div className="space-y-4">
             <div>
-              <label htmlFor="courseName" className="block text-sm font-medium text-foreground mb-1.5">
-                Course Name <span className="text-primary">*</span>
-              </label>
               <Input
                 id="courseName"
+                label="Course Name"
+                required
                 value={courseName}
-                onChange={(e) => setCourseName(e.target.value)}
+                onChange={(e) => {
+                  setCourseName(e.target.value);
+                  if (error) setError("");
+                }}
                 placeholder="e.g. Introduction to Computer Science"
                 className="w-full"
               />
             </div>
             <div>
-              <label htmlFor="courseId" className="block text-sm font-medium text-foreground mb-1.5">
-                Course ID <span className="text-primary">*</span>
-              </label>
               <Input
                 id="courseId"
+                label="Course ID"
+                required
                 value={courseId}
                 onChange={(e) => setCourseId(e.target.value)}
                 placeholder="e.g. CS101"
@@ -97,11 +113,18 @@ export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseMo
           </div>
           
           <div className="mt-8 flex items-center justify-end gap-3">
-            <Button type="button" variant="ghost" onClick={onClose}>
+            <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" className="bg-[#890000] hover:bg-[#700000]">
-              {initialData ? "Save Changes" : "Create Course"}
+            <Button type="submit" variant="primary" className="bg-[#890000] hover:bg-[#700000]" disabled={submitting}>
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  {initialData ? "Saving Changes..." : "Adding..."}
+                </>
+              ) : (
+                initialData ? "Save Changes" : "Create Course"
+              )}
             </Button>
           </div>
         </form>
