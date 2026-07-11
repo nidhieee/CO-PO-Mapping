@@ -5,7 +5,7 @@ import { X, Plus, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/shared/Button";
 import { ModalCloseButton } from "@/components/shared/ModalCloseButton";
-import FileUpload from "@/components/FileUpload";
+import FileUpload from "@/components/shared/FileUpload";
 import type { ClassEntry } from "@/types/classes";
 import { useData } from "@/components/providers/DataProvider";
 
