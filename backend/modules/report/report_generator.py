@@ -41,12 +41,14 @@ def _style_header_row(ws, row, col_start, col_end):
         cell.border = THIN_BORDER
 
 
-def _style_data_cell(ws, row, col, value=None):
+def _style_data_cell(ws, row, col, value=None, number_format=None):
     """Write a value to a cell with standard data styling."""
     cell = ws.cell(row=row, column=col, value=value)
     cell.font = NORMAL_FONT
     cell.alignment = CENTER
     cell.border = THIN_BORDER
+    if number_format:
+        cell.number_format = number_format
     return cell
 
 
@@ -247,7 +249,7 @@ def _write_attainment_sheet(wb: Workbook, question_attainment: list, co_attainme
             _style_data_cell(ws, row, 5, f"=0.4*D{row}")
             _style_data_cell(ws, row, 6, entry.get("students_above_threshold", 0))
             _style_data_cell(ws, row, 7, entry.get("total_students", 0))
-            _style_data_cell(ws, row, 8, f"=IF(G{row}=0,0,(F{row}/G{row})*100)")
+            _style_data_cell(ws, row, 8, f"=IF(G{row}=0,0,(F{row}/G{row})*100)", number_format="0.0")
     else:
         qa_last_row = qa_start_row
         ws.cell(row=qa_start_row, column=1, value="No question-level attainment data available.").font = NORMAL_FONT
@@ -296,9 +298,9 @@ def _write_attainment_sheet(wb: Workbook, question_attainment: list, co_attainme
                     f")"
                     f",0)"
                 )
-                _style_data_cell(ws, row, 2, formula)
+                _style_data_cell(ws, row, 2, formula, number_format="0.0")
             else:
-                _style_data_cell(ws, row, 2, entry.get("attainment_pct", 0))
+                _style_data_cell(ws, row, 2, entry.get("attainment_pct", 0), number_format="0.0")
     else:
         ws.cell(row=co_data_start_row, column=1, value="No CO data.").font = NORMAL_FONT
 

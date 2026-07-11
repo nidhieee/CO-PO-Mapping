@@ -35,6 +35,13 @@ async def extract_documents(
     Accepts Course Plan (CP), Question Paper (QP), and Marks Excel files.
     Returns the structured extracted data.
     """
+    if cp_file and not cp_file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are allowed for Course Policy.")
+    if qp_file and not qp_file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are allowed for Question Paper.")
+    if marks_file and not (marks_file.filename.lower().endswith('.xlsx') or marks_file.filename.lower().endswith('.xls')):
+        raise HTTPException(status_code=400, detail="Only Excel (.xlsx or .xls) files are allowed for Student Marks.")
+
     response_data = {
         "cp_data": None,
         "qp_data": None,
@@ -66,6 +73,13 @@ async def find_attainment(
     Unified attainment workflow: processes CP + QP + Marks,
     computes CO attainment, returns validation statuses and attainment data.
     """
+    if not cp_file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are allowed for Course Policy.")
+    if not qp_file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are allowed for Question Paper.")
+    if not (marks_file.filename.lower().endswith('.xlsx') or marks_file.filename.lower().endswith('.xls')):
+        raise HTTPException(status_code=400, detail="Only Excel (.xlsx or .xls) files are allowed for Student Marks.")
+
     cp_content = await cp_file.read()
     qp_content = await qp_file.read()
     marks_content = await marks_file.read()
