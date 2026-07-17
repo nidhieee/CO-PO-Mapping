@@ -12,7 +12,7 @@ export default function TeacherLayout({
     <DataProvider>
       <Navbar />
       <main className="flex-1 min-h-[calc(100vh-64px)] bg-[#F3F4F6] font-body">
-        <LayoutContainer className="py-6 sm:py-8 lg:py-10">
+        <LayoutContainer className="pt-3 pb-6 sm:pt-4 sm:pb-8 lg:pt-5 lg:pb-10">
           {children}
         </LayoutContainer>
       </main>

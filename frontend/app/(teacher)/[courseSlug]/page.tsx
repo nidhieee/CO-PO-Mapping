@@ -4,8 +4,8 @@ import { use, useState, useMemo } from "react";
 import { Plus, GraduationCap, Users, Book } from "lucide-react";
 import { Button } from "@/components/shared/Button";
 import { StatCard } from "@/components/dashboard/StatCard";
-import { BackButton } from "@/components/classes/BackButton";
-import { ClassesHeader } from "@/components/classes/ClassesHeader";
+import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { AcademicYearSection } from "@/components/classes/AcademicYearSection";
 import { ClassGrid } from "@/components/classes/ClassGrid";
 import { EmptyState } from "@/components/classes/EmptyState";
@@ -72,18 +72,23 @@ export default function CourseClassesPage({
   // Fallback if course not found
   if (!courseData && !courseInfo) {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
-        <BackButton />
-        <div className="mt-12 flex flex-col items-center justify-center text-center">
-          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-border/10">
-            <Plus className="h-7 w-7 text-border" />
+      <div className="w-full font-body overflow-visible">
+        <div className="w-full space-y-6 sm:space-y-8">
+          <section className="mb-8">
+            <PageHeader 
+              title="Course Not Found"
+              breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }]}
+              backButton={{ href: "/dashboard", label: "Back to Dashboard" }}
+            />
+          </section>
+          <div className="mt-12 flex flex-col items-center justify-center text-center">
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-border/10">
+              <Plus className="h-7 w-7 text-border" />
+            </div>
+            <p className="mt-2 max-w-sm text-sm text-border">
+              The course <code className="font-mono text-primary">{courseSlug}</code> could not be found.
+            </p>
           </div>
-          <h1 className="text-xl font-bold text-foreground">
-            Course Not Found
-          </h1>
-          <p className="mt-2 max-w-sm text-sm text-border">
-            The course <code className="font-mono text-primary">{courseSlug}</code> could not be found.
-          </p>
         </div>
       </div>
     );
@@ -94,9 +99,16 @@ export default function CourseClassesPage({
       <div className="w-full space-y-6 sm:space-y-8">
       {/* Header */}
       <section className="mb-8">
-        <ClassesHeader
-          courseName={courseInfo?.course_name || courseData?.course_name || "Course Name"}
-          courseCode={courseInfo?.course_code || courseData?.course_code || "Course Code"}
+        <PageHeader 
+          title={courseInfo?.course_name || courseData?.course_name || "Course Name"}
+          breadcrumbs={[
+            { label: "Dashboard", href: "/dashboard" },
+            { label: courseInfo?.course_name || courseData?.course_name || "Course Name" }
+          ]}
+          backButton={{
+            href: "/dashboard",
+            label: "Back to Dashboard"
+          }}
         />
       </section>
 

@@ -6,12 +6,13 @@ interface AvatarProps {
   name: string;
   size?: AvatarSize;
   className?: string;
+  src?: string | null;
 }
 
 const sizeClasses: Record<AvatarSize, string> = {
   sm: "w-8 h-8 text-xs",
   md: "w-10 h-10 text-sm",
-  lg: "w-12 h-12 text-base",
+  lg: "w-24 h-24 text-3xl", // Made lg larger for the profile panel
 };
 
 function getInitials(name: string): string {
@@ -24,13 +25,13 @@ function getInitials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-export function Avatar({ name, size = "md", className }: AvatarProps) {
+export function Avatar({ name, size = "md", className, src }: AvatarProps) {
   const initials = getInitials(name);
 
   return (
     <div
       className={cn(
-        "inline-flex items-center justify-center rounded-full",
+        "inline-flex items-center justify-center rounded-full overflow-hidden",
         "bg-white text-primary font-semibold shadow-sm hover:shadow-md transition-shadow",
         "select-none shrink-0",
         sizeClasses[size],
@@ -39,7 +40,11 @@ export function Avatar({ name, size = "md", className }: AvatarProps) {
       role="img"
       aria-label={`Avatar for ${name}`}
     >
-      {initials}
+      {src ? (
+        <img src={src} alt={name} className="w-full h-full object-cover" />
+      ) : (
+        initials
+      )}
     </div>
   );
 }

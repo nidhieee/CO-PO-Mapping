@@ -11,6 +11,7 @@ import {
   Trash2
 } from "lucide-react";
 import Link from "next/link";
+import { AssessmentTypeBadge } from "./AssessmentTypeBadge";
 
 interface AssessmentCardProps {
   assessment: Assessment;
@@ -27,7 +28,8 @@ export function AssessmentCard({
   courseSlug,
   classSlug 
 }: AssessmentCardProps) {
-  const assessmentUrl = `/${courseSlug}/${classSlug}/assessment/${assessment.id}`;
+  const slug = assessment.name.toLowerCase().replace(/\s+/g, '-');
+  const assessmentUrl = `/${courseSlug}/${classSlug}/${slug}`;
 
   return (
     <Card 
@@ -35,10 +37,13 @@ export function AssessmentCard({
     >
       <Link href={assessmentUrl} className="flex flex-col flex-1 p-5 sm:p-6 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary rounded-xl">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex flex-col">
+          <div className="flex flex-col gap-1.5">
             <h4 className="text-lg font-bold text-gray-800 line-clamp-1 group-hover:text-[#890000] transition-colors duration-300 font-heading">
               {assessment.name}
             </h4>
+            <div className="flex items-center">
+              <AssessmentTypeBadge type={assessment.type || "Other"} />
+            </div>
           </div>
 
           <CardContextMenu>

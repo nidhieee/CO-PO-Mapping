@@ -10,6 +10,7 @@ interface ModalProps {
   title?: string;
   children: ReactNode;
   className?: string;
+  contentClassName?: string;
 }
 
 export function Modal({
@@ -18,6 +19,7 @@ export function Modal({
   title,
   children,
   className,
+  contentClassName,
 }: ModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -27,16 +29,25 @@ export function Modal({
 
     if (isOpen) {
       dialog.showModal();
+      document.body.style.overflow = "hidden";
     } else {
       dialog.close();
+      document.body.style.overflow = "";
     }
+
+    return () => {
+      document.body.style.overflow = "";
+    };
   }, [isOpen]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    const handleClose = () => onClose();
+    const handleClose = () => {
+      document.body.style.overflow = "";
+      onClose();
+    };
     dialog.addEventListener("close", handleClose);
     return () => dialog.removeEventListener("close", handleClose);
   }, [onClose]);
@@ -53,7 +64,7 @@ export function Modal({
       )}
       aria-label={title || "Dialog"}
     >
-      <div className="p-6">
+      <div className={cn("p-6", contentClassName)}>
         {title && (
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-lg font-semibold text-foreground">{title}</h2>

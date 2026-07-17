@@ -2,7 +2,8 @@ import { Modal } from "@/components/shared/Modal";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
 import { FormEvent, useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, AlertTriangle } from "lucide-react";
+import { CustomSelect } from "@/components/shared/CustomSelect";
 import { Assessment } from "./AssessmentGrid";
 
 interface EditAssessmentModalProps {
@@ -16,24 +17,32 @@ interface EditAssessmentModalProps {
 export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, assessments }: EditAssessmentModalProps) {
   const [formData, setFormData] = useState({
     name: "",
+    type: "Mid-Term",
     marks: "",
     date: "",
     description: "",
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [pendingFormData, setPendingFormData] = useState<any>(null);
 
   useEffect(() => {
     if (assessment) {
       setFormData({
         name: assessment.name,
+        type: assessment.type,
         marks: assessment.totalMarks.toString(),
         date: "2024-03-15", // Mock date
         description: "Mock description for existing assessment",
       });
       setError("");
+      setShowConfirm(false);
     }
   }, [assessment, isOpen]);
+
+  const hasData = assessment ? (assessment.coAttainment > 0 || assessment.questionCount !== undefined) : false;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -48,20 +57,70 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
       return;
     }
 
+    const isTypeChanged = assessment && formData.type !== assessment.type;
+
+    if (isTypeChanged && hasData) {
+      setPendingFormData(formData);
+      setShowConfirm(true);
+      return;
+    }
+
+    executeSave(formData, false);
+  };
+
+  const executeSave = async (data: any, clearData: boolean) => {
     setSubmitting(true);
     await new Promise(r => setTimeout(r, 600));
 
     if (assessment) {
       onEdit({
         ...assessment,
-        name: formData.name.trim(),
-        totalMarks: Number(formData.marks),
-        lastUpdated: new Date().toISOString().split("T")[0]
+        name: data.name.trim(),
+        type: data.type,
+        totalMarks: Number(data.marks),
+        lastUpdated: new Date().toISOString().split("T")[0],
+        ...(clearData ? { coAttainment: 0, questionCount: undefined } : {})
       });
     }
     setSubmitting(false);
+    setShowConfirm(false);
     onClose();
   };
+
+  if (showConfirm) {
+    return (
+      <Modal isOpen={isOpen} onClose={() => setShowConfirm(false)} title="Change Assessment Type?" className="w-[min(90vw,500px)]">
+        <div className="space-y-6">
+          <div className="flex gap-4 items-start">
+            <div className="p-3 bg-red-50 text-red-600 rounded-full shrink-0">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <div>
+              <p className="text-sm text-foreground leading-relaxed mt-1">
+                Changing the assessment type will remove all uploaded files, mappings and generated attainment data associated with this assessment. This action cannot be undone. Do you want to continue?
+              </p>
+            </div>
+          </div>
+          
+          <div className="flex justify-end gap-3 pt-4 border-t border-border/40">
+            <Button type="button" variant="outline" onClick={() => setShowConfirm(false)} disabled={submitting}>
+              Cancel
+            </Button>
+            <Button type="button" variant="primary" className="bg-red-600 hover:bg-red-700 text-white border-transparent" onClick={() => executeSave(pendingFormData, true)} disabled={submitting}>
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  Processing...
+                </>
+              ) : (
+                "Yes, Change Type"
+              )}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Edit Assessment" className="w-[min(90vw,600px)]">
@@ -77,6 +136,29 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
           }}
         />
         {error && <p className="text-xs text-red-500 font-medium -mt-2">{error}</p>}
+
+        <div>
+          <label htmlFor="edit-type" className="mb-1.5 block text-sm font-medium text-foreground">
+            Assessment Type <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
+          </label>
+          <CustomSelect
+            id="edit-type"
+            name="type"
+            required
+            value={formData.type}
+            onChange={(val) => setFormData({...formData, type: val})}
+            options={[
+              { label: "Mid-Term", value: "Mid-Term" },
+              { label: "Quiz", value: "Quiz" },
+              { label: "Project", value: "Project" },
+              { label: "Research", value: "Research" },
+              { label: "Presentation", value: "Presentation" },
+              { label: "Tutorial", value: "Tutorial" },
+              { label: "Practical", value: "Practical" },
+              { label: "Class Participation", value: "Class Participation" },
+            ]}
+          />
+        </div>
 
         <Input 
           label="Total Marks" 

@@ -3,6 +3,7 @@ import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
 import { FormEvent, useState } from "react";
 import { Loader2 } from "lucide-react";
+import { CustomSelect } from "@/components/shared/CustomSelect";
 import type { Assessment } from "./AssessmentGrid";
 
 interface AddAssessmentModalProps {
@@ -15,12 +16,14 @@ interface AddAssessmentModalProps {
 export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddAssessmentModalProps) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [assessmentType, setAssessmentType] = useState("Mid-Term");
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (error) setError("");
     const formData = new FormData(e.currentTarget);
     const name = formData.get('name') as string;
+    const type = formData.get('type') as string;
     const marks = Number(formData.get('marks'));
 
     const isDuplicate = assessments.some(
@@ -38,7 +41,7 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
     onAdd({
       id: `a${Date.now()}`,
       name: name.trim(),
-      type: "Other", // Default type
+      type: type,
       totalMarks: marks,
       coAttainment: 0,
       studentCount: 0,
@@ -60,6 +63,29 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
           onChange={() => setError("")}
         />
         {error && <p className="text-xs text-red-500 font-medium -mt-2">{error}</p>}
+
+        <div>
+          <label htmlFor="type" className="mb-1.5 block text-sm font-medium text-foreground">
+            Assessment Type <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
+          </label>
+          <CustomSelect
+            id="type"
+            name="type"
+            required
+            value={assessmentType}
+            onChange={setAssessmentType}
+            options={[
+              { label: "Mid-Term", value: "Mid-Term" },
+              { label: "Quiz", value: "Quiz" },
+              { label: "Project", value: "Project" },
+              { label: "Research", value: "Research" },
+              { label: "Presentation", value: "Presentation" },
+              { label: "Tutorial", value: "Tutorial" },
+              { label: "Practical", value: "Practical" },
+              { label: "Class Participation", value: "Class Participation" },
+            ]}
+          />
+        </div>
         
         <Input label="Total Marks" id="marks" name="marks" type="number" required min="1" placeholder="100" />
 
