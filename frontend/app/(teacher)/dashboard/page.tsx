@@ -2,7 +2,9 @@
 
 import { useState, useEffect } from "react";
 import { League_Spartan, Poppins } from "next/font/google";
-import { Greeting } from "@/components/dashboard/Greeting";
+import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { useGreeting } from "@/hooks/useGreeting";
 import { StatsGrid } from "@/components/dashboard/StatsGrid";
 import { SearchBar } from "@/components/dashboard/SearchBar";
 import { CourseGrid } from "@/components/dashboard/CourseGrid";
@@ -29,6 +31,7 @@ const poppins = Poppins({
 });
 
 export default function DashboardPage() {
+  const greeting = useGreeting();
   const { teacherProfile, courses, stats, addCourse, updateCourse, deleteCourse } = useData();
   const { query, setQuery, filteredCourses } = useSearch(courses);
   
@@ -81,9 +84,20 @@ export default function DashboardPage() {
       poppins.variable
     )}>
       <div className="w-full space-y-6 sm:space-y-8">
-        {/* Greeting */}
+        {/* Header */}
         <section className="mb-8">
-          <Greeting teacherName={teacherProfile.name} />
+          <PageHeader 
+            title={
+              <span className="uppercase text-3xl sm:text-4xl font-heading font-semibold text-foreground">
+                {greeting},{" "}
+                <span className="text-2xl sm:text-3xl text-primary font-body font-light normal-case tracking-normal">
+                  {teacherProfile.name}
+                </span>
+              </span>
+            }
+            subtitle="Here's an overview of your academic activity."
+            breadcrumbs={[{ label: "Dashboard" }]} 
+          />
         </section>
 
         {/* Statistics */}

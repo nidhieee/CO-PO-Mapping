@@ -1,6 +1,10 @@
 export interface TeacherProfile {
   name: string;
   id: string;
+  avatar?: string | null;
+  designation?: string;
+  department?: string;
+  email?: string;
 }
 
 export interface DashboardStats {

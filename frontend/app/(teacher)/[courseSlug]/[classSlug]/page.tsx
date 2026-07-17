@@ -1,8 +1,7 @@
 "use client";
 
 import { use, useState, useEffect } from "react";
-import { Header } from "@/components/class-dashboard/Header";
-import { BackButton } from "@/components/classes/BackButton";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { ClassInfo } from "@/components/class-dashboard/ClassInfo";
 import { ChartsSection } from "@/components/class-dashboard/ChartsSection";
 import { AssessmentGrid, Assessment } from "@/components/class-dashboard/AssessmentGrid";
@@ -71,12 +70,18 @@ export default function ClassDashboardPage({
   return (
     <div className="w-full font-body animate-in fade-in duration-500 overflow-visible">
       <div className="w-full space-y-8">
-        <div className="flex items-center gap-6 w-full">
-          <BackButton href={`/${resolvedParams.courseSlug}`} label="Back to Classes" />
-          <Header
-            title={className}
-          />
-        </div>
+        <PageHeader 
+          title={className}
+          breadcrumbs={[
+            { label: "Dashboard", href: "/dashboard" },
+            { label: courseInfo?.course_name || courseName, href: `/${resolvedParams.courseSlug}` },
+            { label: className }
+          ]}
+          backButton={{
+            href: `/${resolvedParams.courseSlug}`,
+            label: "Back to Classes"
+          }}
+        />
 
         <ClassInfo 
           courseName={courseInfo?.course_name || courseName} 
@@ -86,8 +91,6 @@ export default function ClassDashboardPage({
           totalStudents={classInfo?.student_strength || 0}
         />
 
-        <ChartsSection />
-
         <AssessmentGrid 
           assessments={assessments} 
           courseSlug={resolvedParams.courseSlug}
@@ -96,6 +99,8 @@ export default function ClassDashboardPage({
           onEdit={handleEditAssessment}
           onDelete={handleDeleteAssessment}
         />
+
+        <ChartsSection />
       </div>
     </div>
   );

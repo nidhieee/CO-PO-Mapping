@@ -14,7 +14,7 @@ const initialMockAssessments: Assessment[] = [
   {
     id: "a1",
     name: "Mid Term Examination",
-    type: "Mid Semester",
+    type: "Mid-Term",
     totalMarks: 50,
     coAttainment: 85,
     studentCount: 64,
@@ -22,8 +22,8 @@ const initialMockAssessments: Assessment[] = [
   },
   {
     id: "a2",
-    name: "Internal Assessment 1",
-    type: "Internal Assessment",
+    name: "Module 1 Quiz",
+    type: "Quiz",
     totalMarks: 20,
     coAttainment: 92,
     studentCount: 64,
@@ -31,21 +31,57 @@ const initialMockAssessments: Assessment[] = [
   },
   {
     id: "a3",
-    name: "Lab Evaluation 1",
-    type: "Lab Evaluation",
-    totalMarks: 30,
-    coAttainment: 78,
-    studentCount: 62,
-    lastUpdated: "2024-03-01",
-  },
-  {
-    id: "a4",
-    name: "Final Project Presentation",
-    type: "Other",
+    name: "Final Project",
+    type: "Project",
     totalMarks: 100,
     coAttainment: 88,
     studentCount: 64,
     lastUpdated: "2024-04-20",
+  },
+  {
+    id: "a4",
+    name: "Research Paper Submission",
+    type: "Research",
+    totalMarks: 30,
+    coAttainment: 75,
+    studentCount: 64,
+    lastUpdated: "2024-03-25",
+  },
+  {
+    id: "a5",
+    name: "Group Presentation",
+    type: "Presentation",
+    totalMarks: 40,
+    coAttainment: 82,
+    studentCount: 62,
+    lastUpdated: "2024-03-30",
+  },
+  {
+    id: "a6",
+    name: "Weekly Tutorial",
+    type: "Tutorial",
+    totalMarks: 10,
+    coAttainment: 95,
+    studentCount: 64,
+    lastUpdated: "2024-02-28",
+  },
+  {
+    id: "a7",
+    name: "Lab Practical Exam",
+    type: "Practical",
+    totalMarks: 50,
+    coAttainment: 78,
+    studentCount: 62,
+    lastUpdated: "2024-04-05",
+  },
+  {
+    id: "a8",
+    name: "Class Participation Marks",
+    type: "Class Participation",
+    totalMarks: 10,
+    coAttainment: 90,
+    studentCount: 64,
+    lastUpdated: "2024-04-30",
   }
 ];
 
@@ -63,6 +99,9 @@ export interface DataContextType {
   classes: Record<string, CourseClassesData>;
   assessments: Record<string, Assessment[]>;
   stats: DashboardStats;
+
+  // Profile actions
+  updateTeacherProfile: (profile: Partial<TeacherProfile>) => void;
 
   // Course actions
   addCourse: (course: Course) => void;
@@ -91,10 +130,14 @@ export function useData() {
 }
 
 export function DataProvider({ children }: { children: ReactNode }) {
-  const [teacherProfile] = useState<TeacherProfile>(initialDashboard.teacher_profile);
+  const [teacherProfile, setTeacherProfile] = useState<TeacherProfile>(initialDashboard.teacher_profile);
   const [courses, setCourses] = useState<Course[]>(initialDashboard.courses);
   const [classes, setClasses] = useState<Record<string, CourseClassesData>>(initialClasses);
   const [assessments, setAssessments] = useState<Record<string, Assessment[]>>(initialAssessmentsState);
+
+  const updateTeacherProfile = (profileUpdate: Partial<TeacherProfile>) => {
+    setTeacherProfile(prev => ({ ...prev, ...profileUpdate }));
+  };
 
   // Compute stats reactively
   const stats = useMemo(() => {
@@ -257,6 +300,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       classes: sortedClasses,
       assessments: sortedAssessments,
       stats,
+      updateTeacherProfile,
       addCourse,
       updateCourse,
       deleteCourse,

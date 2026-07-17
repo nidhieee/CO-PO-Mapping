@@ -109,3 +109,16 @@ body {
 html {
   scroll-behavior: smooth;
 }
+
+/* ─── Themed Date Picker ─── */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  /* Filter to approximately match #890000 (primary red) */
+  filter: invert(12%) sepia(50%) saturate(7499%) hue-rotate(351deg) brightness(96%) contrast(114%);
+  opacity: 0.7;
+  transition: opacity 0.2s, transform 0.1s;
+}
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+  transform: scale(1.1);
+}

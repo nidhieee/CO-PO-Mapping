@@ -8,13 +8,7 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  PieChart,
-  Pie,
-  Cell,
-  Legend
+  ResponsiveContainer
 } from "recharts";
 
 const coData = [
@@ -32,22 +26,6 @@ const questionData = [
   { name: "Q4", attainment: 82 },
   { name: "Q5", attainment: 68 },
   { name: "Q6", attainment: 91 },
-];
-
-const studentData = [
-  { name: "80-100%", value: 24 },
-  { name: "60-79%", value: 28 },
-  { name: "40-59%", value: 8 },
-  { name: "<40%", value: 2 },
-];
-const COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ef4444'];
-
-const trendData = [
-  { name: "T1", avg: 65 },
-  { name: "T2", avg: 72 },
-  { name: "Mid", avg: 68 },
-  { name: "T3", avg: 78 },
-  { name: "Final", avg: 85 },
 ];
 
 export function WorkspaceChartsSection() {
@@ -98,62 +76,6 @@ export function WorkspaceChartsSection() {
           </div>
         </Card>
 
-        {/* Student Distribution */}
-        <Card className="p-6">
-          <h3 className="text-lg font-semibold text-foreground mb-6">
-            Student Distribution
-          </h3>
-          <div className="h-[300px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={studentData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={80}
-                  outerRadius={110}
-                  paddingAngle={5}
-                  dataKey="value"
-                >
-                  {studentData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip 
-                  contentStyle={{ borderRadius: "8px", border: "none", boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)" }}
-                />
-                <Legend verticalAlign="bottom" height={36}/>
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
-
-        {/* Performance Trend */}
-        <Card className="p-6">
-          <h3 className="text-lg font-semibold text-foreground mb-6">
-            Performance Trend
-          </h3>
-          <div className="h-[300px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={trendData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} />
-                <YAxis axisLine={false} tickLine={false} domain={[0, 100]} />
-                <Tooltip
-                  contentStyle={{ borderRadius: "8px", border: "none", boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)" }}
-                />
-                <Line 
-                  type="monotone" 
-                  dataKey="avg" 
-                  stroke="#890000" 
-                  strokeWidth={3}
-                  dot={{ r: 6, fill: "#890000", strokeWidth: 2, stroke: "#fff" }}
-                  activeDot={{ r: 8 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </Card>
       </div>
     </div>
   );

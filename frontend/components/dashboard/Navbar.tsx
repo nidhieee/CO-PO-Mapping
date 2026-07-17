@@ -8,22 +8,12 @@ import { LayoutContainer } from "@/components/shared/LayoutContainer";
 import { LogoIcon, MenuIcon, XIcon } from "@/components/icons";
 import { NAV_TITLE } from "@/constants/dashboard";
 import { useData } from "@/components/providers/DataProvider";
+import { AccountPanel } from "./AccountPanel";
 
 export function Navbar() {
   const { teacherProfile: teacher } = useData();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setDropdownOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+  const [isAccountPanelOpen, setIsAccountPanelOpen] = useState(false);
 
   return (
     <nav
@@ -45,27 +35,17 @@ export function Navbar() {
 
         {/* Desktop actions */}
         <div className="hidden items-center gap-4 md:flex">
-          {/* Avatar Dropdown */}
-          <div className="relative ml-1 flex items-center gap-3" ref={dropdownRef}>
+          {/* Avatar Area */}
+          <div className="relative ml-1 flex items-center gap-3">
             <span className="text-sm text-white/90 font-body font-light tracking-wide hidden lg:inline-block">
               {teacher.name}
             </span>
             <button 
-              onClick={() => setDropdownOpen(!dropdownOpen)}
+              onClick={() => setIsAccountPanelOpen(true)}
               className="flex items-center justify-center rounded-full bg-white p-0.5 shadow-sm hover:shadow-md focus:outline-none focus:ring-2 focus:ring-white/50 focus:ring-offset-2 focus:ring-offset-[#890000] transition-all hover:scale-105 cursor-pointer"
             >
-              <Avatar name={teacher.name} size="md" />
+              <Avatar name={teacher.name} src={teacher.avatar} size="md" />
             </button>
-
-            {dropdownOpen && (
-              <div className="absolute right-0 top-full mt-2 w-48 bg-white rounded-lg shadow-xl border border-gray-100 py-1 font-body animate-fade-in text-gray-800 z-50 origin-top-right">
-                <button className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 transition-colors cursor-pointer">Edit Profile</button>
-                <button className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 transition-colors cursor-pointer">FAQs</button>
-                <button className="w-full text-left px-4 py-2 text-sm hover:bg-gray-50 transition-colors cursor-pointer">Raise Query</button>
-                <div className="h-px bg-gray-100 my-1"></div>
-                <button className="w-full text-left px-4 py-2 text-sm text-[#890000] hover:bg-[#890000]/10 transition-colors cursor-pointer">Logout</button>
-              </div>
-            )}
           </div>
         </div>
 
@@ -89,15 +69,17 @@ export function Navbar() {
       >
         <div className="space-y-3 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <Avatar name={teacher.name} size="md" />
+            <Avatar name={teacher.name} src={teacher.avatar} size="md" />
           </div>
           <div className="h-px bg-white/10 my-2"></div>
-          <button className="w-full text-left py-2 text-sm transition-colors cursor-pointer text-white/90 hover:text-white">Edit Profile</button>
-          <button className="w-full text-left py-2 text-sm transition-colors cursor-pointer text-white/90 hover:text-white">FAQs</button>
-          <button className="w-full text-left py-2 text-sm transition-colors cursor-pointer text-white/90 hover:text-white">Raise Query</button>
-          <button className="w-full text-left py-2 text-sm font-medium transition-colors cursor-pointer text-white/90 hover:text-white">Logout</button>
+          <button onClick={() => { setIsAccountPanelOpen(true); setMobileMenuOpen(false); }} className="w-full text-left py-2 text-sm transition-colors cursor-pointer text-white/90 hover:text-white">Account Settings</button>
         </div>
       </div>
+
+      <AccountPanel 
+        isOpen={isAccountPanelOpen} 
+        onClose={() => setIsAccountPanelOpen(false)} 
+      />
     </nav>
   );
 }

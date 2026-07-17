@@ -11,9 +11,23 @@ interface FileUploadProps {
   file: File | null;
   className?: string;
   error?: string;
+  theme?: 'red' | 'slate';
+  title?: string;
+  description?: string;
 }
 
-export default function FileUpload({ label, required, accept, onChange, file, className, error }: FileUploadProps) {
+export default function FileUpload({ 
+  label, 
+  required, 
+  accept, 
+  onChange, 
+  file, 
+  className, 
+  error,
+  theme = 'red',
+  title = "Click to upload or drag & drop your Course Policy (PDF) here.",
+  description = "Accepted format: PDF (.pdf)"
+}: FileUploadProps) {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -64,12 +78,45 @@ export default function FileUpload({ label, required, accept, onChange, file, cl
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
 
+  const themeClasses = {
+    red: {
+      activeBorder: "border-[#890000]",
+      activeBg: "bg-[#890000]/10",
+      idleBorder: "border-[#890000]/40",
+      idleBg: "bg-[#890000]/5",
+      hoverBg: "hover:bg-[#890000]/10",
+      hoverBorder: "hover:border-[#890000]/60",
+      icon: "text-[#1e293b]",
+      btnText: "text-[#890000]",
+      btnBorder: "border-[#890000]/20",
+      btnHover: "hover:bg-[#890000]/5",
+      successBorder: "border-[#890000]/20"
+    },
+    slate: {
+      activeBorder: "border-[#1e293b]",
+      activeBg: "bg-[#1e293b]/10",
+      idleBorder: "border-[#1e293b]/40",
+      idleBg: "bg-[#1e293b]/5",
+      hoverBg: "hover:bg-[#1e293b]/10",
+      hoverBorder: "hover:border-[#1e293b]/60",
+      icon: "text-[#1e293b]",
+      btnText: "text-[#1e293b]",
+      btnBorder: "border-[#1e293b]/20",
+      btnHover: "hover:bg-[#1e293b]/5",
+      successBorder: "border-[#1e293b]/20"
+    }
+  };
+
+  const currentTheme = themeClasses[theme];
+
   return (
     <div className={cn("w-full", className)}>
-      <label className="mb-1.5 block text-sm font-medium text-foreground">
-        {label}
-        {required && <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>}
-      </label>
+      {label && (
+        <label className="mb-1.5 block text-sm font-medium text-foreground">
+          {label}
+          {required && <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>}
+        </label>
+      )}
       
       {!file ? (
         <div
@@ -81,8 +128,8 @@ export default function FileUpload({ label, required, accept, onChange, file, cl
             "relative flex flex-col items-center justify-center p-8 text-center",
             "rounded-lg border-2 border-dashed transition-all duration-200 cursor-pointer",
             isDragging 
-              ? "border-[#890000] bg-[#890000]/10 scale-[1.02]" 
-              : "border-[#890000]/40 bg-[#890000]/5 hover:bg-[#890000]/10 hover:border-[#890000]/60",
+              ? `${currentTheme.activeBorder} ${currentTheme.activeBg} scale-[1.02]` 
+              : `${currentTheme.idleBorder} ${currentTheme.idleBg} ${currentTheme.hoverBg} ${currentTheme.hoverBorder}`,
             error && !isDragging ? "border-red-400 bg-red-50/50" : ""
           )}
         >
@@ -94,17 +141,17 @@ export default function FileUpload({ label, required, accept, onChange, file, cl
             onChange={handleFileChange}
           />
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white shadow-sm border border-[#1e293b]/10">
-            <UploadCloud className="h-6 w-6 text-[#1e293b]" />
+            <UploadCloud className={cn("h-6 w-6", currentTheme.icon)} />
           </div>
           <p className="mb-1 text-sm font-medium text-gray-700">
-            Click to upload or drag &amp; drop your Course Policy (PDF) here.
+            {title}
           </p>
           <p className="text-xs text-gray-500">
-            Accepted format: PDF (.pdf)
+            {description}
           </p>
         </div>
       ) : (
-        <div className="flex items-center justify-between p-4 rounded-lg border border-[#890000]/20 bg-white shadow-sm transition-all duration-200 hover:shadow-md">
+        <div className={cn("flex items-center justify-between p-4 rounded-lg border bg-white shadow-sm transition-all duration-200 hover:shadow-md", currentTheme.successBorder)}>
           <div className="flex items-center gap-3 overflow-hidden">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#1e293b]/10">
               <FileText className="h-5 w-5 text-[#1e293b]" />
@@ -125,7 +172,7 @@ export default function FileUpload({ label, required, accept, onChange, file, cl
               variant="secondary"
               size="sm"
               onClick={handleReplace}
-              className="text-[#890000] border-[#890000]/20 hover:bg-[#890000]/5 h-8 px-3 text-xs"
+              className={cn("h-8 px-3 text-xs", currentTheme.btnText, currentTheme.btnBorder, currentTheme.btnHover)}
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Replace</span>
