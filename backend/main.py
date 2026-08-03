@@ -3,18 +3,65 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from typing import Optional
 from io import BytesIO
+import os
+import subprocess
+import time
+
+import requests
 
 from modules.cp.cp_service import process_cp
 from modules.qp.qp_service import process_qp
 from modules.marks.marks_service import process_marks
 from modules.attainment.attainment_service import run_attainment
-import os
 
 OUTPUT_DIR = "output"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 REPORT_PATH = os.path.join(OUTPUT_DIR, "Attainment_Report.xlsx")
 
 app = FastAPI(title="Document Extraction API")
+
+OLLAMA_URL = "http://127.0.0.1:11434/api/tags"
+OLLAMA_START_TIMEOUT_SECONDS = 30
+
+
+def ensure_ollama_running() -> None:
+    """Start Ollama if needed and fail fast if it cannot become ready."""
+    try:
+        response = requests.get(OLLAMA_URL, timeout=5)
+        if response.ok:
+            return
+    except requests.RequestException:
+        pass
+
+    try:
+        subprocess.Popen(
+            ["ollama", "serve"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+    except FileNotFoundError as exc:
+        raise RuntimeError("Could not find the 'ollama' executable on PATH.") from exc
+
+    deadline = time.time() + OLLAMA_START_TIMEOUT_SECONDS
+    while time.time() < deadline:
+        try:
+            response = requests.get(OLLAMA_URL, timeout=2)
+            if response.ok:
+                return
+        except requests.RequestException:
+            pass
+        time.sleep(1)
+
+    raise RuntimeError(
+        "Ollama did not become ready within the timeout. Start it manually or check the installation."
+    )
+
+
+@app.on_event("startup")
+def startup_event() -> None:
+    ensure_ollama_running()
+
 
 # Setup CORS to allow Next.js frontend to communicate
 app.add_middleware(
@@ -54,7 +101,16 @@ async def extract_documents(
 
     if qp_file:
         content = await qp_file.read()
-        response_data["qp_data"] = process_qp(content, qp_file.filename)
+        validated_cos = []
+        if cp_file:
+            cp_result = response_data.get("cp_data") or {}
+            parsed_cp = cp_result.get("parsed_data", {})
+            validated_cos = [
+                {"id": co.get("id", ""), "description": co.get("description", "")}
+                for co in parsed_cp.get("course_outcomes", [])
+                if co.get("id")
+            ]
+        response_data["qp_data"] = process_qp(content, qp_file.filename, validated_cos=validated_cos)
 
     if marks_file:
         content = await marks_file.read()

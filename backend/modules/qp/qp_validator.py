@@ -1,7 +1,7 @@
 import re
 
 
-def validate_qp(parsed_qp: dict) -> dict:
+def validate_qp(parsed_qp: dict, validated_cos: list[dict] | None = None) -> dict:
 
     errors = []
 
@@ -26,6 +26,11 @@ def validate_qp(parsed_qp: dict) -> dict:
 
     missing_marks = 0
     missing_co = 0
+    valid_co_ids = {
+        str(co.get("id", "")).strip()
+        for co in (validated_cos or [])
+        if str(co.get("id", "")).strip()
+    }
 
     for question in questions:
 
@@ -37,9 +42,12 @@ def validate_qp(parsed_qp: dict) -> dict:
             "marks"
         )
 
-        co = question.get(
-            "co"
-        )
+        # co_ids is now a list (a question can map to multiple COs),
+        # replacing the old single comma-joined "co" string.
+        co_ids = question.get(
+            "co_ids",
+            []
+        ) or []
 
         # Duplicate question check
 
@@ -64,14 +72,17 @@ def validate_qp(parsed_qp: dict) -> dict:
             )
 
         # Missing CO
+        # NOTE: an empty co_ids list is not automatically an error the way
+        # it would have been before - a genuinely untagged question is
+        # expected to have empty co_ids until faculty tag it via the
+        # tick-table. This is still surfaced as a warning-level count so
+        # callers (e.g. to decide whether a tick-table is needed at all)
+        # can see how many questions still need tagging, but it does not
+        # by itself indicate a parsing failure.
 
-        if co is None:
+        if not co_ids:
 
             missing_co += 1
-
-            errors.append(
-                f"CO missing for {question_no}"
-            )
 
         # Invalid marks
 
@@ -83,19 +94,25 @@ def validate_qp(parsed_qp: dict) -> dict:
                     f"Invalid marks for {question_no}"
                 )
 
-        # Invalid CO format
+        # Invalid CO format - each id must look like "CO<number>"
 
-        if co is not None:
+        for co_id in co_ids:
 
             valid_co = re.fullmatch(
-                r"CO\d+(,CO\d+)*",
-                co
+                r"CO\d+",
+                co_id
             )
 
             if not valid_co:
 
                 errors.append(
-                    f"Invalid CO format for {question_no}: {co}"
+                    f"Invalid CO format for {question_no}: {co_id}"
+                )
+                continue
+
+            if validated_cos is not None and valid_co_ids and co_id not in valid_co_ids:
+                errors.append(
+                    f"unknown_co_reference for {question_no}: {co_id}"
                 )
 
     total_questions = len(
@@ -108,16 +125,22 @@ def validate_qp(parsed_qp: dict) -> dict:
         missing_marks * 5
     )
 
+    # Untagged questions are an expected, faculty-resolvable state, not a
+    # parsing defect - scored much more lightly than missing marks, and
+    # not added to `errors` (which would mark the whole result invalid).
     score -= (
-        missing_co * 5
+        missing_co * 1
+    )
+
+    non_missing_errors = (
+        len(errors)
+        - missing_marks
     )
 
     score -= (
         max(
             0,
-            len(errors)
-            - missing_marks
-            - missing_co
+            non_missing_errors
         ) * 2
     )
 
@@ -129,5 +152,7 @@ def validate_qp(parsed_qp: dict) -> dict:
     return {
         "valid": len(errors) == 0,
         "score": score,
-        "errors": errors
+        "errors": errors,
+        "questions_needing_co_tagging": missing_co,
+        "total_questions": total_questions
     }

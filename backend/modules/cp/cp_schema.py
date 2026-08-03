@@ -1,30 +1,80 @@
 from pydantic import BaseModel
-from typing import List, Dict, Optional
+from typing import List, Dict
 
+
+# --------------------------
+# Metadata
+# --------------------------
+
+class Metadata(BaseModel):
+    course_name: str = ""
+    course_abbreviation: str = ""
+    course_code: str = ""
+    department: str = ""
+    program: str = ""
+    semester: str = ""
+    credits: str = ""
+    academic_year: str = ""
+    regulation: str = ""
+
+
+# --------------------------
+# Course Outcomes
+# --------------------------
 
 class CourseOutcome(BaseModel):
-    """A single Course Outcome (CO) with its identifier and description."""
-    co_id: str
-    description: str
+    id: str = ""
+    description: str = ""
 
+
+# --------------------------
+# Program Outcomes
+# --------------------------
 
 class ProgramOutcome(BaseModel):
-    """A single Program Outcome (PO) with its identifier and description."""
-    po_id: str
-    description: str
+    id: str = ""
+    description: str = ""
 
 
-class CPOutput(BaseModel):
-    """Structured output from parsing a Course Plan document."""
-    course_code: str = ""
-    course_name: str = ""
+# --------------------------
+# Program Specific Outcomes
+# --------------------------
+
+class ProgramSpecificOutcome(BaseModel):
+    id: str = ""
+    description: str = ""
+
+
+# --------------------------
+# Assessment Scheme
+# --------------------------
+
+class AssessmentItem(BaseModel):
+    assessment_type: str = ""
+    weightage: str = ""
+    rules: str = ""
+
+
+# --------------------------
+# Complete Schema
+#
+# Finalized CP scope: the CP module exists only to feed the
+# Question Paper module and Attainment Engine. Those consume
+# Metadata, COs, POs/PSOs, and the CO-PO mapping - nothing else.
+# Prerequisites, references, and course objectives were removed
+# since no downstream module uses them.
+# --------------------------
+
+class CoursePolicySchema(BaseModel):
+
+    metadata: Metadata = Metadata()
+
     course_outcomes: List[CourseOutcome] = []
+
     program_outcomes: List[ProgramOutcome] = []
+
+    program_specific_outcomes: List[ProgramSpecificOutcome] = []
+
     co_po_mapping: Dict[str, Dict[str, int]] = {}
 
-
-class ValidationOutput(BaseModel):
-    """Validation result for a parsed Course Plan."""
-    valid: bool
-    score: int
-    errors: List[str] = []
+    assessment_scheme: List[AssessmentItem] = []

@@ -380,7 +380,12 @@ def run_attainment(
     )
 
     # ── Step 2: QP ───────────────────────────────────────────────
-    qp_result = process_qp(qp_content, qp_filename)
+    validated_cos = [
+        {"id": co.get("id", ""), "description": co.get("description", "")}
+        for co in cp_parsed.get("course_outcomes", [])
+        if co.get("id")
+    ]
+    qp_result = process_qp(qp_content, qp_filename, validated_cos=validated_cos)
     qp_parsed = qp_result.get("parsed_data", {})
     qp_validation = qp_result.get("validation", {})
     logger.info(
