@@ -18,3 +18,8 @@ frontend/.next/
 
 # Logs
 *.log
+
+# Local test files
+qp_cap/
+test_cp/
+test_qp/
