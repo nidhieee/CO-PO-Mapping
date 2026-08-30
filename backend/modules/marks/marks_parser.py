@@ -90,6 +90,7 @@ def parse_marks(extracted_sheet: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "questions": [],
             "question_hierarchy": {},
+            "students": [],
         }
 
     column_map = extracted_sheet.get("column_map", [])
@@ -100,6 +101,7 @@ def parse_marks(extracted_sheet: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "questions": [],
             "question_hierarchy": {},
+            "students": [],
         }
 
     # Build question records
@@ -128,14 +130,36 @@ def parse_marks(extracted_sheet: Dict[str, Any]) -> Dict[str, Any]:
     question_ids = [q["question_id"] for q in questions]
     hierarchy = build_question_hierarchy(question_ids)
 
+    # Build per-row student identity, if an identifier/name column was
+    # located during extraction. `row_index` is the row's position within
+    # this sheet's data rows — the same positional index used for each
+    # question's `marks` list — so callers can zip a student to their
+    # marks. `identifier` is None (not a fabricated value) when no
+    # identifier column was found; callers must not invent one.
+    identifier_col = extracted_sheet.get("identifier_col")
+    name_col = extracted_sheet.get("name_col")
+    students = []
+    for row_idx, row in enumerate(data_rows):
+        identifier = None
+        if identifier_col is not None and identifier_col < len(row) and row[identifier_col] is not None:
+            identifier = str(row[identifier_col]).strip() or None
+        name = None
+        if name_col is not None and name_col < len(row) and row[name_col] is not None:
+            name = str(row[name_col]).strip() or None
+        students.append({"row_index": row_idx, "identifier": identifier, "name": name})
+
     logger.info(
-        "Parsed %d question columns across %d students. Hierarchy: %d parent questions.",
+        "Parsed %d question columns across %d students. Hierarchy: %d parent questions. "
+        "Identity columns: identifier=%s, name=%s.",
         len(questions),
         len(data_rows),
         len(hierarchy),
+        extracted_sheet.get("identifier_header"),
+        extracted_sheet.get("name_header"),
     )
 
     return {
         "questions": questions,
         "question_hierarchy": hierarchy,
+        "students": students,
     }

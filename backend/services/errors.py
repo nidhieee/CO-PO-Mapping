@@ -1,0 +1,52 @@
+"""Service-layer exceptions.
+
+Services raise these; they never depend on FastAPI/HTTP. `main.py`
+registers exception handlers that translate each type into the
+appropriate HTTP status code and a consistent `{"error": {...}}` body,
+without ever leaking a stack trace or a raw database/AI error message to
+the client.
+"""
+
+
+class ServiceError(Exception):
+    """Base class for all service-layer errors."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+class NotFoundError(ServiceError):
+    """The requested resource does not exist."""
+
+
+class ConflictError(ServiceError):
+    """The operation would violate a database constraint (e.g. a unique
+    constraint, or a RESTRICT foreign key blocking a delete because
+    dependent rows still exist)."""
+
+
+class OwnershipMismatchError(ServiceError):
+    """The request combines resources that don't belong to the same
+    Class/Assessment/Course Policy — e.g. uploading marks against a
+    Question from a different Assessment."""
+
+
+class UnsupportedFileTypeError(ServiceError):
+    """The uploaded file's extension/content type isn't supported for
+    this operation."""
+
+
+class ParsingFailureError(ServiceError):
+    """The uploaded file could not be parsed into the expected structure
+    (e.g. no question columns detected in a marks workbook)."""
+
+
+class AIExtractionError(ServiceError):
+    """The AI extraction/parsing step itself failed (e.g. the LLM
+    backend is unreachable or returned an unusable response)."""
+
+
+class CalculationFailureError(ServiceError):
+    """Attainment could not be computed from the available persisted
+    data (e.g. no questions matched any marks columns)."""

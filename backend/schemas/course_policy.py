@@ -1,0 +1,89 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, Optional
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict
+
+
+class CourseOutcomeRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    code: str
+    description: str
+    display_order: Optional[int]
+
+
+class ProgramOutcomeRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    code: str
+    description: str
+    display_order: Optional[int]
+
+
+class ProgramSpecificOutcomeRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    code: str
+    description: str
+    display_order: Optional[int]
+
+
+class COPOMappingRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    co_id: UUID
+    po_id: Optional[UUID]
+    pso_id: Optional[UUID]
+    strength: int
+
+
+class CoursePolicyRead(BaseModel):
+    """The persisted, normalized view of a Course Policy — fetchable
+    without re-running AI extraction."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    class_id: UUID
+    document_id: Optional[UUID]
+    academic_year: str
+    course_name: Optional[str]
+    course_code: Optional[str]
+    abbreviation: Optional[str]
+    department: Optional[str]
+    program: Optional[str]
+    semester: Optional[str]
+    credits: Optional[Decimal]
+    regulation: Optional[str]
+    academic_year_from_document: Optional[str]
+    assessment_scheme: Optional[list[dict[str, Any]]]
+    status: str
+    created_at: datetime
+    updated_at: datetime
+    course_outcomes: list[CourseOutcomeRead] = []
+    program_outcomes: list[ProgramOutcomeRead] = []
+    program_specific_outcomes: list[ProgramSpecificOutcomeRead] = []
+    co_po_mappings: list[COPOMappingRead] = []
+
+
+class CoursePolicySummary(BaseModel):
+    """Lightweight row for listing a Class's Course Policy history."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    academic_year: str
+    course_name: Optional[str]
+    status: str
+    created_at: datetime
+
+
+class CoursePolicyUploadResult(BaseModel):
+    course_policy: CoursePolicyRead
+    validation: dict[str, Any]
