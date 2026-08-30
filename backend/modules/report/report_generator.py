@@ -669,3 +669,101 @@ def generate_nba_workbook(
     wb.save(buffer)
     buffer.seek(0)
     return buffer.getvalue()
+
+
+# ══════════════════════════════════════════════════════════════════
+# ATTAINMENT SUMMARY SHEETS (CO Attainment / Question Attainment)
+# ══════════════════════════════════════════════════════════════════
+
+def _write_co_attainment_summary(wb: Workbook, co_attainment: list[dict]):
+    ws = wb.create_sheet(title="CO Attainment")
+
+    headers = ["Course Outcome", "Attainment %"]
+    for col_idx, h in enumerate(headers, 1):
+        _cell(ws, 1, col_idx, h, font=LABEL_FONT, fill=LABEL_FILL)
+
+    for i, co in enumerate(co_attainment, start=1):
+        row = i + 1
+        _cell(ws, row, 1, co.get("co", ""), font=NORMAL_FONT, fill=VALUE_FILL, align=Alignment(horizontal="left"))
+        _cell(ws, row, 2, co.get("attainment_pct", 0), font=NORMAL_FONT, fill=VALUE_FILL)
+
+    if not co_attainment:
+        _cell(ws, 2, 1, NO_DATA_NOTE, font=NORMAL_FONT, align=Alignment(horizontal="left"), border=None)
+    else:
+        chart = BarChart()
+        chart.title = "CO Attainment"
+        chart.y_axis.title = "Attainment %"
+        data = Reference(ws, min_col=2, min_row=1, max_row=1 + len(co_attainment))
+        cats = Reference(ws, min_col=1, min_row=2, max_row=1 + len(co_attainment))
+        chart.add_data(data, titles_from_data=True)
+        chart.set_categories(cats)
+        ws.add_chart(chart, "D2")
+
+    ws.column_dimensions["A"].width = 20
+    ws.column_dimensions["B"].width = 16
+
+
+def _write_question_attainment_detail(wb: Workbook, question_attainment: list[dict]):
+    ws = wb.create_sheet(title="Question Attainment")
+
+    headers = [
+        "Question No.", "CO(s)", "Max Marks", "Threshold Marks",
+        "Students Above Threshold", "Total Students", "Attainment %",
+    ]
+    for col_idx, h in enumerate(headers, 1):
+        _cell(ws, 1, col_idx, h, font=LABEL_FONT, fill=LABEL_FILL)
+
+    for i, q in enumerate(question_attainment, start=1):
+        row = i + 1
+        _cell(ws, row, 1, q.get("question_no", ""), font=NORMAL_FONT, fill=VALUE_FILL, align=Alignment(horizontal="left"))
+        _cell(ws, row, 2, ", ".join(q.get("co_ids", [])), font=NORMAL_FONT, fill=VALUE_FILL)
+        _cell(ws, row, 3, q.get("max_marks", ""), font=NORMAL_FONT, fill=VALUE_FILL)
+        _cell(ws, row, 4, q.get("threshold_marks", ""), font=NORMAL_FONT, fill=VALUE_FILL)
+        _cell(ws, row, 5, q.get("students_above_threshold", ""), font=NORMAL_FONT, fill=VALUE_FILL)
+        _cell(ws, row, 6, q.get("total_students", ""), font=NORMAL_FONT, fill=VALUE_FILL)
+        _cell(ws, row, 7, q.get("attainment_pct", ""), font=NORMAL_FONT, fill=VALUE_FILL)
+
+    if not question_attainment:
+        _cell(ws, 2, 1, NO_DATA_NOTE, font=NORMAL_FONT, align=Alignment(horizontal="left"), border=None)
+
+    widths = [14, 20, 12, 14, 20, 14, 14]
+    for col_idx, w in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(col_idx)].width = w
+
+
+def generate_report(
+    cp_parsed: Optional[dict],
+    co_attainment: list[dict],
+    question_attainment: list[dict],
+) -> bytes:
+    """
+    Builds the report for the active attainment pipeline (run_attainment
+    in attainment_service.py): course/CO/PO/mapping data from the CP,
+    plus the threshold-based question- and CO-level attainment
+    percentages computed from QP + Marks.
+
+    This is deliberately separate from generate_nba_workbook() above.
+    That function builds the full 12-sheet NBA accreditation
+    data-collection template — per-assessment-type grade sheets (Lab,
+    Assignments, Mini Project, Class Participation), a per-student
+    roster, and course-feedback survey data. None of that is produced by
+    any pipeline in this repo today: the marks extractor
+    (modules/marks/marks_extractor.py) only recognizes question-label
+    columns and never captures a student ID/name column, so there is no
+    student roster anywhere in the system to populate those sheets with.
+    Feeding this function's real, computed co_attainment/question_attainment
+    into generate_nba_workbook()'s roster/grade-sheet parameters would mean
+    inventing student identities that don't exist — so instead this
+    function reports the real computed data on its own dedicated sheets.
+    """
+    wb = Workbook()
+
+    _write_course_details(wb, cp_parsed or {})
+    _write_mapping_sheet(wb, cp_parsed or {})
+    _write_co_attainment_summary(wb, co_attainment or [])
+    _write_question_attainment_detail(wb, question_attainment or [])
+
+    buffer = BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+    return buffer.getvalue()

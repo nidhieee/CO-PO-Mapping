@@ -8,7 +8,9 @@ import subprocess
 import time
 
 import requests
+from sqlalchemy import text
 
+from database import engine
 from modules.cp.cp_service import process_cp
 from modules.qp.qp_service import process_qp
 from modules.marks.marks_service import process_marks
@@ -71,6 +73,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.get("/health/db")
+async def health_db():
+    """
+    Minimal database connectivity check. Verifies the database is
+    reachable without exposing connection details or secrets.
+    """
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return {"database": "ok"}
+    except Exception:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+
 
 @app.post("/extract")
 async def extract_documents(

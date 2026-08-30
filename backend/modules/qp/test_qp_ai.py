@@ -16,7 +16,7 @@ from modules.qp.qp_parser_ai import _resolve_question_hierarchy
 # CHANGE THIS TO YOUR QUESTION PAPER PDF
 # =====================================================
 
-PDF_PATH = r"C:/Users/MANAV/Downloads/test_qp/MTT1_25_A.pdf"
+PDF_PATH = r"C:\Users\MANAV\OneDrive\Desktop\CO-PO-Mapping\test_qp\MTT1_25_A.pdf"
 
 
 def test_validate_qp_reports_unknown_co_reference():
