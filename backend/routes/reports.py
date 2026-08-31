@@ -1,0 +1,67 @@
+"""Report endpoints.
+
+Each generated report is written to its own uniquely-named file
+(`output/reports/<report_id>.xlsx`) and persisted as a Report row
+attributed to the exact Assessment/AttainmentCalculation it came from —
+see services/report_service.py for why this replaced the previous
+globally-shared `output/Attainment_Report.xlsx` path.
+"""
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, status
+from fastapi.responses import FileResponse
+from sqlalchemy.orm import Session
+
+from database import get_db
+from schemas.report import ReportRead
+from services import report_service
+from services.course_policy_service import get_course_policy
+
+router = APIRouter(tags=["Reports"])
+
+
+@router.post(
+    "/attainment-calculations/{calculation_id}/reports", response_model=ReportRead,
+    status_code=status.HTTP_201_CREATED,
+    summary="Generate and persist a report",
+    description=(
+        "Builds the attainment report workbook for one AttainmentCalculation "
+        "and persists its metadata, attributed to that specific calculation "
+        "and its assessment. Optionally pass `course_policy_id` to include the "
+        "Course Details/Mapping sheets; omitted, those sheets render blank."
+    ),
+)
+def create_report(
+    calculation_id: UUID, course_policy_id: UUID | None = None, db: Session = Depends(get_db)
+) -> ReportRead:
+    cp_parsed = None
+    if course_policy_id is not None:
+        policy = get_course_policy(db, course_policy_id)
+        cp_parsed = policy.raw_extraction
+    report, _ = report_service.generate_and_persist_report(
+        db, calculation_id=calculation_id, cp_parsed=cp_parsed,
+    )
+    db.commit()
+    return report_service.get_report(db, report.id)
+
+
+@router.get(
+    "/reports/{report_id}", response_model=ReportRead,
+    summary="Get report metadata", description="Fetches one Report's metadata by its UUID.",
+)
+def get_report(report_id: UUID, db: Session = Depends(get_db)) -> ReportRead:
+    return report_service.get_report(db, report_id)
+
+
+@router.get(
+    "/reports/{report_id}/download",
+    summary="Download a report's .xlsx file",
+    description="Streams the generated workbook for one specific Report.",
+)
+def download_report(report_id: UUID, db: Session = Depends(get_db)) -> FileResponse:
+    path = report_service.get_report_file_path(db, report_id)
+    return FileResponse(
+        path=path, filename=f"Attainment_Report_{report_id}.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )

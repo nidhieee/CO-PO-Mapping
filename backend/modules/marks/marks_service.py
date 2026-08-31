@@ -13,14 +13,25 @@ OUTPUT CONTRACT (PRESERVED for backward compatibility):
                     {"question": "Q1(a)", "average_marks": 3.5},
                     ...
                 ],
-                "question_hierarchy": {...},   # NEW (additive)
-                "validation": {...}            # NEW (additive)
+                "question_hierarchy": {...},   # additive
+                "validation": {...},           # additive
+                "students": [                  # additive — see marks_parser.parse_marks
+                    {"row_index": 0, "identifier": "70022100431", "name": "RAVI PATEL"},
+                    ...
+                ]
             }
         }
     }
 
 The "questions" list with "question" and "average_marks" keys is the exact
 format consumed by attainment_service.py — this MUST NOT change.
+
+"students" carries per-row identity (institutional ID / name), keyed by
+`row_index` — the same positional index used in each `student_marks[i]`
+entry's `marks` list — so a caller persisting to the database can zip a
+student to their mark. `identifier` is None when no identifier column
+could be located in the sheet; callers must treat that as "no reliable
+student identity available," never invent a placeholder.
 """
 
 import logging
@@ -135,6 +146,7 @@ def process_marks(content: bytes, filename: str) -> Dict[str, Any]:
                     "student_marks": student_marks_data,                 # NEW — per-student marks for attainment
                     "question_hierarchy": parsed.get("question_hierarchy", {}),  # additive
                     "validation": validation,                            # additive
+                    "students": parsed.get("students", []),              # additive — per-row identity
                 }
 
                 logger.info(
