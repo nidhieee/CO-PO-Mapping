@@ -1,0 +1,134 @@
+{
+    "parsed_data": {
+        "questions": [
+            {
+                "question_no": "Q1(a)(i)",
+                "text": "What is the cardinality of set A = {(1, 1), (2, 3), (3, 2), (2, 3), (1, 1)}?",
+                "marks": 0.5,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO1"
+                ]
+            },
+            {
+                "question_no": "Q1(a)(ii)",
+                "text": "Describe the set A = {1, 4, 9, 16, 25} in set builder notation",
+                "marks": 0.5,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO1"
+                ]
+            },
+            {
+                "question_no": "Q1(a)(iii)",
+                "text": "Given f(x) = x − 1, g(x) = x^2. What is f ◦g(x)?",
+                "marks": 0.5,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO1"
+                ]
+            },
+            {
+                "question_no": "Q1(a)(iv)",
+                "text": "What is the negation of the proposition “Today is Monday”?",
+                "marks": 0.5,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO2"
+                ]
+            },
+            {
+                "question_no": "Q1(b)(i)",
+                "text": "Show that if A and B are sets then A − B = A ∩ ¯B",
+                "marks": 1.0,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO1"
+                ]
+            },
+            {
+                "question_no": "Q2(a)",
+                "text": "Out of 350 candidates who appeared for an exam, 150 failed in calculus and 105 in physics. 35 failed in both. How many students passed in both subjects?",
+                "marks": 1.5,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO1"
+                ]
+            },
+            {
+                "question_no": "Q2(b)",
+                "text": "A, B and C are sets intersecting each other. Draw the venn diagram for (A ∩ B) ∪ C",
+                "marks": 1.5,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO1"
+                ]
+            },
+            {
+                "question_no": "Q3(a)",
+                "text": "Given set A = {a, b, c} and the matrices, MR1 = \n\n[0 1 0]\n[1 1 1]\n[1 0 0]\n\nMR2 = \n\n[0 1 0]\n[0 1 1]\n[1 1 1]\n\nFind R1 ◦ R2",
+                "marks": 1.5,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO1"
+                ]
+            },
+            {
+                "question_no": "Q3(b)",
+                "text": "Let R be a relation on set of integers Z such that xRy if x = y or x = −y. Determine if R is an equivalence relation.",
+                "marks": 1.5,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO1"
+                ]
+            },
+            {
+                "question_no": "Q4(a)",
+                "text": "Construct truth table for (p ∨ q) ∧ r",
+                "marks": 1.5,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO2"
+                ]
+            },
+            {
+                "question_no": "Q4(b)",
+                "text": "Let q and r be propositions: \nq = You miss the final examination\nr = You pass the course\nExpress the proposition q → ¬r in English",
+                "marks": 1.5,
+                "section": null,
+                "is_compulsory": true,
+                "choice_group": null,
+                "co_ids": [
+                    "CO2"
+                ]
+            }
+        ]
+    },
+    "validation": {
+        "valid": true,
+        "score": 100,
+        "errors": [],
+        "questions_needing_co_tagging": 0,
+        "total_questions": 11
+    }
+}

@@ -1,6 +1,8 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException
+import logging
+
+from fastapi import FastAPI, Request, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from typing import Optional
 from io import BytesIO
 import os
@@ -8,17 +10,72 @@ import subprocess
 import time
 
 import requests
+from sqlalchemy import text
 
+from database import engine
 from modules.cp.cp_service import process_cp
 from modules.qp.qp_service import process_qp
 from modules.marks.marks_service import process_marks
 from modules.attainment.attainment_service import run_attainment
+from routes import api_router
+from services.errors import (
+    AIExtractionError,
+    CalculationFailureError,
+    ConflictError,
+    NotFoundError,
+    OwnershipMismatchError,
+    ParsingFailureError,
+    ServiceError,
+    UnsupportedFileTypeError,
+)
 
 OUTPUT_DIR = "output"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 REPORT_PATH = os.path.join(OUTPUT_DIR, "Attainment_Report.xlsx")
 
+logger = logging.getLogger("attainx.api")
+
 app = FastAPI(title="Document Extraction API")
+
+app.include_router(api_router, prefix="/api/v1")
+
+
+# ── Service-layer error -> HTTP response mapping ────────────────────
+# Every persistence-layer route (routes/*.py) raises a services.errors.
+# ServiceError subclass instead of an HTTPException directly, so the
+# mapping to a status code and a consistent {"error": {...}} body lives
+# in exactly one place. No handler here ever includes a stack trace or a
+# raw database/library exception message in the response.
+
+_SERVICE_ERROR_STATUS = {
+    NotFoundError: 404,
+    ConflictError: 409,
+    OwnershipMismatchError: 409,
+    UnsupportedFileTypeError: 415,
+    ParsingFailureError: 422,
+    AIExtractionError: 502,
+    CalculationFailureError: 422,
+}
+
+
+@app.exception_handler(ServiceError)
+async def service_error_handler(request: Request, exc: ServiceError) -> JSONResponse:
+    status_code = _SERVICE_ERROR_STATUS.get(type(exc), 400)
+    if status_code >= 500:
+        logger.error("%s on %s: %s", type(exc).__name__, request.url.path, exc.message)
+    return JSONResponse(
+        status_code=status_code,
+        content={"error": {"type": type(exc).__name__, "message": exc.message}},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled error on %s", request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"error": {"type": "InternalError", "message": "An unexpected error occurred."}},
+    )
 
 OLLAMA_URL = "http://127.0.0.1:11434/api/tags"
 OLLAMA_START_TIMEOUT_SECONDS = 30
@@ -71,6 +128,20 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.get("/health/db")
+async def health_db():
+    """
+    Minimal database connectivity check. Verifies the database is
+    reachable without exposing connection details or secrets.
+    """
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        return {"database": "ok"}
+    except Exception:
+        raise HTTPException(status_code=503, detail="Database unavailable")
+
 
 @app.post("/extract")
 async def extract_documents(

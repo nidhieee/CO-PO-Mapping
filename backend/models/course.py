@@ -1,0 +1,78 @@
+"""Course and Class.
+
+A Course is the subject itself (e.g. "Discrete Mathematics"). A Class is
+one specific academic cohort/offering of that Course — e.g.
+"DS / 2026 / B.Tech CE-A" — and academic_year is part of a Class's
+identity, so the same Course run in two different years is two separate
+Class rows, each with its own Course Policy, students, assessments,
+marks, and attainment history. Nothing is ever shared or overwritten
+across Class rows.
+"""
+
+from sqlalchemy import Column, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship
+
+from database import Base
+from models.base import TimestampMixin, UUIDPKMixin
+
+
+class Course(Base, UUIDPKMixin, TimestampMixin):
+    __tablename__ = "courses"
+
+    code = Column(String, nullable=False)
+    name = Column(String, nullable=False)
+    abbreviation = Column(String, nullable=True)
+    department = Column(String, nullable=True)
+    program = Column(String, nullable=True)
+    credits = Column(Numeric, nullable=True)
+
+    # Deleting a Course must not silently destroy its Classes — a Class's FK
+    # is ON DELETE RESTRICT, so the DB rejects the delete while any Class
+    # still references this Course.
+    classes = relationship("Class", back_populates="course")
+
+    __table_args__ = (
+        UniqueConstraint("code", name="uq_courses_code"),
+    )
+
+
+class Class(Base, UUIDPKMixin, TimestampMixin):
+    __tablename__ = "classes"
+
+    course_id = Column(
+        UUID(as_uuid=True), ForeignKey("courses.id", ondelete="RESTRICT"), nullable=False
+    )
+    academic_year = Column(String, nullable=False)
+    class_name = Column(String, nullable=False)
+    division = Column(String, nullable=True)
+    branch = Column(String, nullable=True)
+    semester = Column(String, nullable=True)
+    year_of_study = Column(Integer, nullable=True)
+    strength = Column(Integer, nullable=True)
+
+    course = relationship("Course", back_populates="classes")
+
+    # All of these children hold RESTRICT FKs back to this Class (see each
+    # model's own FK definition) — deleting a Class while any Course Policy,
+    # Student, Assessment, or Document still references it is rejected by
+    # the database rather than silently cascading away academic history.
+    course_policies = relationship("CoursePolicy", back_populates="class_")
+    students = relationship("Student", back_populates="class_")
+    assessments = relationship("Assessment", back_populates="class_")
+    documents = relationship("Document", back_populates="class_")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "course_id", "academic_year", "class_name", name="uq_classes_course_year_name"
+        ),
+        # (id, academic_year) is a redundant-looking unique constraint —
+        # `id` is already unique via the PK — but Postgres requires the
+        # FK's referenced column set to exactly match an existing unique
+        # constraint/index. course_policies.(class_id, academic_year)
+        # below composite-FKs against this exact tuple, which is what
+        # forces a CoursePolicy's academic_year to equal its own Class's
+        # academic_year at the database level.
+        UniqueConstraint("id", "academic_year", name="uq_classes_id_academic_year"),
+        Index("ix_classes_academic_year", "academic_year"),
+    )

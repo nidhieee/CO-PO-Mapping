@@ -18,6 +18,8 @@ from typing import List, Dict, Any, Tuple
 from modules.marks.marks_normalizer import (
     is_question_label,
     is_sub_part_label,
+    is_identifier_label,
+    is_name_label,
     merge_n_row_headers
 )
 
@@ -139,16 +141,66 @@ def _resolve_question_columns(df: pd.DataFrame, header_indices: List[int]) -> Li
             
     return columns
 
+def _resolve_identity_columns(df: pd.DataFrame, header_indices: List[int]) -> Dict[str, Any]:
+    """
+    Locate the student-identifier and student-name columns, if present, by
+    scanning the same header row(s) used for question-column detection.
+
+    These columns are already excluded from `column_map` (they match
+    `_REJECT_PATTERNS` in marks_normalizer, not the question-label
+    pattern) — this only *labels* which column index holds each one, so
+    callers can read the per-row identity value alongside each row's
+    marks. Returns col_index=None for either when no matching header cell
+    is found (e.g. a sheet identifies students only by row order); callers
+    must treat that as "no reliable student identity available" rather
+    than inventing one.
+    """
+    if not header_indices:
+        return {"identifier_col": None, "identifier_header": None, "name_col": None, "name_header": None}
+
+    header_block = df.iloc[header_indices]
+    identifier_col = None
+    identifier_header = None
+    name_col = None
+    name_header = None
+
+    num_cols = df.shape[1]
+    for col_idx in range(num_cols):
+        for row_idx in header_indices:
+            val = df.iat[row_idx, col_idx]
+            if pd.isna(val):
+                continue
+            text = str(val).strip()
+            if identifier_col is None and is_identifier_label(text):
+                identifier_col = col_idx
+                identifier_header = text
+            if name_col is None and is_name_label(text):
+                name_col = col_idx
+                name_header = text
+
+    return {
+        "identifier_col": identifier_col,
+        "identifier_header": identifier_header,
+        "name_col": name_col,
+        "name_header": name_header,
+    }
+
+
 def extract_marks_sheet(content: bytes, sheet_name: str) -> Dict[str, Any]:
     try:
         df = pd.read_excel(BytesIO(content), sheet_name=sheet_name, header=None)
-        
+
         if df.empty:
             logger.warning("Sheet '%s' is empty.", sheet_name)
-            return {"column_map": [], "data_rows": [], "header_rows_used": [], "data_start_row": 0, "is_ambiguous": True, "total_rows": 0}
+            return {
+                "column_map": [], "data_rows": [], "header_rows_used": [], "data_start_row": 0,
+                "is_ambiguous": True, "total_rows": 0,
+                "identifier_col": None, "identifier_header": None, "name_col": None, "name_header": None,
+            }
 
         header_indices, data_start, is_ambiguous = detect_header_rows(df)
         column_map = _resolve_question_columns(df, header_indices)
+        identity_columns = _resolve_identity_columns(df, header_indices)
 
         # Extract data rows, replacing NaNs with None for parser compatibility
         data_df = df.iloc[data_start:]
@@ -172,6 +224,7 @@ def extract_marks_sheet(content: bytes, sheet_name: str) -> Dict[str, Any]:
             "data_start_row": data_start,
             "is_ambiguous": is_ambiguous,
             "total_rows": len(data_rows),
+            **identity_columns,
         }
 
     except Exception as e:

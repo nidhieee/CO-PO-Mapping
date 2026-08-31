@@ -1,0 +1,141 @@
+{
+    "metadata": {
+        "course_name": "Discrete Mathematics",
+        "course_abbreviation": "",
+        "course_code": "702BS0C047",
+        "department": "Mukesh Patel School of Technology Management & Engineering",
+        "program": "B Tech All Program (except EXTC, Data Science, Civil, Mechatronics, Mechanical, and CSE(DS) 311 (VT)], MBA Tech All Program (except Mechanical, Data Science)",
+        "semester": "",
+        "credits": "3",
+        "academic_year": "2025-26",
+        "regulation": ""
+    },
+    "course_outcomes": [
+        {
+            "id": "CO1",
+            "description": "Understand fundamental concepts of discrete mathematics, including set theory, relations, functions, logic, and proof techniques. (K2)."
+        },
+        {
+            "id": "CO2",
+            "description": "Apply mathematical logic, predicate calculus, and proof techniques, including mathematical induction, to establish the validity of statements and theorems. (K3)."
+        },
+        {
+            "id": "CO3",
+            "description": "Analyze problems involving combinatorics, recurrence relations, generating functions, and the pigeonhole principle to model discrete structures. (K4)."
+        },
+        {
+            "id": "CO4",
+            "description": "Interpret graphs and trees, including their properties, coloring, connectivity, and spanning trees, and apply algorithms like Kruskal’s and Prim’s to solve network-related problems. (K3, K4)"
+        },
+        {
+            "id": "CO5",
+            "description": "Formulate concepts from abstract algebra, including groups, rings, and fields, to construct mathematical models and solve real-world problems. (K5)"
+        }
+    ],
+    "program_outcomes": [
+        {
+            "id": "PO1",
+            "description": "Apply knowledge of mathematics, natural science, computing, engineering fundamentals and an engineering specialization to develop to the solution of complex engineering problems."
+        },
+        {
+            "id": "PO2",
+            "description": "Identify, formulate, review research literature and analyze complex engineering problems reaching substantiated conclusions with consideration for sustainable development."
+        },
+        {
+            "id": "PO3",
+            "description": "Design creative solutions for complex engineering problems and design/develop systems/components/processes to meet identified needs with consideration for the public health and safety, whole-life cost, net zero carbon, culture, society and environment as required."
+        },
+        {
+            "id": "PO4",
+            "description": "Conduct investigations of complex engineering problems using research-based knowledge including design of experiments, modelling, analysis & interpretation of data to provide valid conclusion."
+        },
+        {
+            "id": "PO5",
+            "description": "Create, select and apply appropriate techniques, resources and modern engineering & IT tools, including prediction and modelling recognizing their limitations to solve complex engineering problems."
+        },
+        {
+            "id": "PO6",
+            "description": "Analyze and evaluate societal and environmental aspects while solving complex engineering problems for its impact on sustainability with reference to economy, health, safety, legal framework, culture and environment."
+        },
+        {
+            "id": "PO7",
+            "description": "Apply ethical principles and commit to professional ethics, human values, diversity and inclusion; adhere to national & international laws."
+        },
+        {
+            "id": "PO8",
+            "description": "Function effectively as an individual, and as a member or leader in diverse/multi-disciplinary teams."
+        },
+        {
+            "id": "PO9",
+            "description": "Communicate effectively and inclusively within the engineering community and society at large, such as being able to comprehend and write effective reports and design documentation, make effective presentations considering cultural, language, and learning differences."
+        },
+        {
+            "id": "PO10",
+            "description": "Apply knowledge and understanding of engineering management principles and economic decision-making and apply these to one’s own work, as a member and leader in a team, and to manage projects and in multidisciplinary environments."
+        },
+        {
+            "id": "PO11",
+            "description": "Recognize the need for, and have the preparation and ability for i)Independent and life-long learning ii) Adaptability to new and emerging technologies and iii) Critical thinking in the broadest context of technological change."
+        }
+    ],
+    "program_specific_outcomes": [],
+    "co_po_mapping": {
+        "CO1": {
+            "PO1": 3,
+            "PO2": 2
+        },
+        "CO2": {
+            "PO1": 3,
+            "PO2": 2
+        },
+        "CO3": {
+            "PO1": 3,
+            "PO2": 3
+        },
+        "CO4": {
+            "PO1": 3,
+            "PO2": 3
+        },
+        "CO5": {
+            "PO1": 3,
+            "PO2": 3
+        }
+    },
+    "assessment_scheme": [
+        {
+            "assessment_type": "Class Test-1",
+            "weightage": "10 marks",
+            "rules": ""
+        },
+        {
+            "assessment_type": "Class Test-2",
+            "weightage": "10 marks",
+            "rules": ""
+        },
+        {
+            "assessment_type": "Tutorial Class Participation",
+            "weightage": "10 marks",
+            "rules": "Assessment of the tutorial problems will be carried out based on parameters like timely completion of problems, originality in the work, involvement of the student, regularity, discipline etc. during the session. One-week duration will be given for submission of tutorial from the day of conduction. Late submissions will not be accepted."
+        },
+        {
+            "assessment_type": "Presentation based on Application",
+            "weightage": "10 marks",
+            "rules": "Students will identify a topic relevant to the course, get the topic approved from the faculty. Assessment will be based on the presentation and techniques used to solve the problem, reference from where the data is taken, originality and uniqueness of the solution."
+        },
+        {
+            "assessment_type": "Class Participation",
+            "weightage": "10 marks",
+            "rules": "The faculty will ask some questions in class/tutorial session based on the content being taught. The question could be asked to a chosen student or a student group (which is formed at the beginning of the semester). One mark can be given to the correct answer. The idea is to encourage students to pay attention in class and actively participate. These marks will be added in ICA class participation component."
+        },
+        {
+            "assessment_type": "Internal Continuous Assessment (ICA)",
+            "weightage": "50 marks",
+            "rules": ""
+        },
+        {
+            "assessment_type": "Term End Examination (TEE)",
+            "weightage": "50 marks",
+            "rules": ""
+        }
+    ]
+}

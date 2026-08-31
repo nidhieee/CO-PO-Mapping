@@ -58,21 +58,25 @@ def _build_qp_question_lookup(qp_parsed: dict) -> Dict[str, dict]:
     Build a normalized lookup from QP parsed data.
 
     Returns: {
-        "q1(a)": {"co": "CO2", "max_marks": 5.0, "raw_q_no": "Q1(a)"},
+        "q1(a)": {"co_ids": ["CO2"], "max_marks": 5.0, "raw_q_no": "Q1(a)"},
         ...
     }
 
-    Skips questions with missing CO or zero/negative marks.
+    Skips questions with no tagged CO(s) or zero/negative marks. A
+    question may carry more than one CO id (qp_schema.QuestionRecord.co_ids
+    is a list — the QP pipeline supports multi-CO tagging), so co_ids is
+    kept as a list all the way through to CO aggregation instead of being
+    collapsed to a single value.
     """
     questions = qp_parsed.get("questions", [])
     lookup: Dict[str, dict] = {}
 
     for q in questions:
         raw_q_no = q.get("question_no", "")
-        co = q.get("co", "")
+        co_ids = q.get("co_ids", []) or []
         max_marks = q.get("marks", 0) or 0
 
-        if not raw_q_no or not co or max_marks <= 0:
+        if not raw_q_no or not co_ids or max_marks <= 0:
             continue
 
         norm_key = _normalize_question_id(raw_q_no)
@@ -80,7 +84,7 @@ def _build_qp_question_lookup(qp_parsed: dict) -> Dict[str, dict]:
             continue
 
         lookup[norm_key] = {
-            "co": co,
+            "co_ids": list(co_ids),
             "max_marks": float(max_marks),
             "raw_q_no": raw_q_no,
         }
@@ -199,41 +203,41 @@ def _resolve_questions_against_marks(
                     "question_no": q["raw_q_no"],
                     "source_type": "exact",
                     "original_questions": [q["raw_q_no"]],
-                    "co": q["co"],
+                    "co_ids": q["co_ids"],
                     "max_marks": q["max_marks"],
                     "marks_column": norm_key,
                     "student_marks": marks_lookup[norm_key]
                 })
-                
+
         # Case B/C: No exact matches, but parent marks exist
         elif len(unmatched) == len(q_list) and parent_norm in marks_lookup:
-            cos = {q["co"] for q in q_list}
-            if len(cos) == 1:
-                # Case B: Same CO, safe to collapse
-                co = cos.pop()
+            co_id_sets = {tuple(sorted(q["co_ids"])) for q in q_list}
+            if len(co_id_sets) == 1:
+                # Case B: Same CO set, safe to collapse
+                co_ids = list(co_id_sets.pop())
                 total_marks = sum(q["max_marks"] for q in q_list)
-                
+
                 # Try to derive a nice parent label (e.g. Q1 instead of q1)
                 parent_raw = q_list[0]["raw_q_no"].split('(')[0].strip()
                 if not parent_raw:
                     parent_raw = parent_norm.upper()
-                    
+
                 resolved.append({
                     "question_no": parent_raw,
                     "source_type": "parent_collapsed",
                     "original_questions": [q["raw_q_no"] for q in q_list],
-                    "co": co,
+                    "co_ids": co_ids,
                     "max_marks": total_marks,
                     "marks_column": parent_norm,
                     "student_marks": marks_lookup[parent_norm]
                 })
             else:
-                # Case C: Mixed COs, unsafe to collapse
+                # Case C: Mixed CO sets, unsafe to collapse
                 warnings.append(
                     f"Parent question '{parent_norm}' has only aggregate marks but its subquestions "
-                    f"map to multiple COs ({cos}). Skipped due to insufficient granularity."
+                    f"map to different CO sets ({co_id_sets}). Skipped due to insufficient granularity."
                 )
-                
+
         # Case D / Mixed: Neither full exact nor safe parent
         else:
             if parent_norm in marks_lookup and len(exact_matches) > 0:
@@ -241,14 +245,14 @@ def _resolve_questions_against_marks(
                     f"Parent question '{parent_norm}' has both exact subquestion marks and aggregate parent marks. "
                     f"Using exact matches and skipping unresolved subquestions to avoid double counting."
                 )
-            
+
             for q in exact_matches:
                 norm_key = _normalize_question_id(q["raw_q_no"])
                 resolved.append({
                     "question_no": q["raw_q_no"],
                     "source_type": "exact",
                     "original_questions": [q["raw_q_no"]],
-                    "co": q["co"],
+                    "co_ids": q["co_ids"],
                     "max_marks": q["max_marks"],
                     "marks_column": norm_key,
                     "student_marks": marks_lookup[norm_key]
@@ -292,7 +296,7 @@ def _compute_question_attainment(
             "question_no": r_q["question_no"],
             "resolution_type": r_q["source_type"],
             "original_questions": r_q["original_questions"],
-            "co": r_q["co"],
+            "co_ids": r_q["co_ids"],
             "max_marks": max_marks,
             "threshold_marks": round(threshold, 2),
             "students_above_threshold": students_above,
@@ -314,20 +318,25 @@ def _compute_co_attainment_from_questions(question_attainment: List[dict]) -> Li
     Weight = max_marks of each question.
     CO_attainment = Σ(q_attainment_pct × q_max_marks) / Σ(q_max_marks)
 
+    A question tagged with more than one CO contributes its full
+    (attainment_pct, max_marks) weight to every CO it is tagged with —
+    the question's marks aren't split across COs, since the threshold
+    result reflects evidence for each mapped outcome independently.
+
     Returns sorted list by CO number.
     """
     co_data: Dict[str, dict] = {}
 
     for q in question_attainment:
-        co = q["co"]
         max_marks = q["max_marks"]
         att_pct = q["attainment_pct"]
 
-        if co not in co_data:
-            co_data[co] = {"weighted_sum": 0.0, "weight_total": 0.0}
+        for co in q["co_ids"]:
+            if co not in co_data:
+                co_data[co] = {"weighted_sum": 0.0, "weight_total": 0.0}
 
-        co_data[co]["weighted_sum"] += att_pct * max_marks
-        co_data[co]["weight_total"] += max_marks
+            co_data[co]["weighted_sum"] += att_pct * max_marks
+            co_data[co]["weight_total"] += max_marks
 
     results: List[dict] = []
     for co, data in co_data.items():
@@ -468,7 +477,6 @@ def run_attainment(
     # ── Step 8: Generate Report ──────────────────────────────────
     report_bytes = generate_report(
         cp_parsed=cp_parsed,
-        marks_content=marks_content,
         co_attainment=co_attainment,
         question_attainment=question_attainment,
     )

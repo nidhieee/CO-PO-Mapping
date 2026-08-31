@@ -1,0 +1,46 @@
+"""SQLAlchemy models for AttainX's persistent database schema.
+
+Importing this package (rather than individual model modules) guarantees
+every table is registered on `database.Base.metadata` — this is what
+`alembic/env.py` imports so `--autogenerate` and migrations see the full
+schema.
+
+No table is created and no query is run by importing this package; it
+only declares the ORM mappings.
+"""
+
+from models.assessment import Assessment, Question, QuestionCOMapping
+from models.attainment import AttainmentCalculation, COAttainment, QuestionAttainment
+from models.course import Class, Course
+from models.course_policy import (
+    COPOMapping,
+    CourseOutcome,
+    CoursePolicy,
+    ProgramOutcome,
+    ProgramSpecificOutcome,
+)
+from models.document import Document
+from models.marks import MarksUpload, StudentMark
+from models.report import Report
+from models.student import Student
+
+__all__ = [
+    "Assessment",
+    "AttainmentCalculation",
+    "Class",
+    "COAttainment",
+    "COPOMapping",
+    "Course",
+    "CourseOutcome",
+    "CoursePolicy",
+    "Document",
+    "MarksUpload",
+    "ProgramOutcome",
+    "ProgramSpecificOutcome",
+    "Question",
+    "QuestionAttainment",
+    "QuestionCOMapping",
+    "Report",
+    "Student",
+    "StudentMark",
+]

@@ -5,3 +5,6 @@ PyMuPDF
 pdfplumber
 pandas
 openpyxl
+sqlalchemy
+psycopg[binary]
+alembic

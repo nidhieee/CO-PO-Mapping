@@ -68,6 +68,42 @@ _ROMAN_PART_PATTERN = re.compile(
     re.IGNORECASE
 )
 
+# Header labels that identify the student-identifier column (institutional
+# ID: roll number, SAP ID, enrollment number, etc.) and the student-name
+# column, respectively. Both patterns are already excluded from
+# `_REJECT_PATTERNS` matching as question columns; these are additive,
+# narrower patterns used only to locate and label those specific columns
+# so their per-row values can be carried through as student identity
+# (needed for database persistence — see marks_extractor.extract_marks_sheet
+# and marks_parser.parse_marks).
+_IDENTIFIER_LABEL_PATTERN = re.compile(
+    r'(SAP\s*ID|Roll[\s.]*(No|Number)?|Reg(istration)?[\s.]*(No|Number)?|'
+    r'Enroll(ment)?[\s.]*(No|Number)?|Student[\s.]*ID|^ID$)',
+    re.IGNORECASE,
+)
+_NAME_LABEL_PATTERN = re.compile(
+    r'(Student[\s.]*Name|^Name$)',
+    re.IGNORECASE,
+)
+
+
+def is_identifier_label(text: str) -> bool:
+    """True for header cells that name the student-identifier column
+    (e.g. "SAP ID", "Roll No", "Enrollment Number")."""
+    if text is None:
+        return False
+    text = str(text).strip()
+    return bool(text) and bool(_IDENTIFIER_LABEL_PATTERN.search(text))
+
+
+def is_name_label(text: str) -> bool:
+    """True for header cells that name the student-name column
+    (e.g. "Name", "Student Name")."""
+    if text is None:
+        return False
+    text = str(text).strip()
+    return bool(text) and bool(_NAME_LABEL_PATTERN.search(text))
+
 
 # ══════════════════════════════════════════════════════════════════
 # QUESTION LABEL DETECTION
