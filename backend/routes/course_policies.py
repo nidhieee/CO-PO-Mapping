@@ -10,6 +10,7 @@ from database import get_db
 from schemas.course_policy import CoursePolicyRead, CoursePolicySummary, CoursePolicyUploadResult
 from services import course_policy_service
 from services.errors import AIExtractionError, UnsupportedFileTypeError
+from services.file_utils import read_upload_limited
 
 router = APIRouter(tags=["Course Policies"])
 
@@ -31,7 +32,7 @@ async def upload_course_policy(
     if not file.filename.lower().endswith(".pdf"):
         raise UnsupportedFileTypeError("Only PDF files are accepted for a Course Policy.")
 
-    content = await file.read()
+    content = await read_upload_limited(file)
     try:
         policy, validation = course_policy_service.process_and_persist_course_policy(
             db, class_id=class_id, content=content, filename=file.filename,

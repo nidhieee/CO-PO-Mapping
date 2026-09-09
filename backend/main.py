@@ -1,10 +1,11 @@
 import logging
 
-from fastapi import FastAPI, Request, UploadFile, File, HTTPException
+from fastapi import Depends, FastAPI, Header, Request, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from typing import Optional
 from io import BytesIO
+from pathlib import Path
 import os
 import subprocess
 import time
@@ -25,11 +26,15 @@ from services.errors import (
     NotFoundError,
     OwnershipMismatchError,
     ParsingFailureError,
+    PayloadTooLargeError,
+    ReportGenerationError,
     ServiceError,
     UnsupportedFileTypeError,
 )
+from services.file_utils import read_upload_limited
 
-OUTPUT_DIR = "output"
+BACKEND_DIR = Path(__file__).resolve().parent
+OUTPUT_DIR = str(BACKEND_DIR / "output")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 REPORT_PATH = os.path.join(OUTPUT_DIR, "Attainment_Report.xlsx")
 
@@ -37,7 +42,19 @@ logger = logging.getLogger("attainx.api")
 
 app = FastAPI(title="Document Extraction API")
 
-app.include_router(api_router, prefix="/api/v1")
+# Optional API-key gate for the persistent-domain API (/api/v1/*). Unset by
+# default so local development behaves exactly as before; set API_KEY in
+# backend/.env before ever exposing this beyond localhost, and every
+# /api/v1 request must then send a matching X-API-Key header.
+API_KEY = os.environ.get("API_KEY")
+
+
+async def require_api_key(x_api_key: Optional[str] = Header(default=None)) -> None:
+    if API_KEY and x_api_key != API_KEY:
+        raise HTTPException(status_code=401, detail="Missing or invalid API key.")
+
+
+app.include_router(api_router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
 
 
 # ── Service-layer error -> HTTP response mapping ────────────────────
@@ -55,6 +72,8 @@ _SERVICE_ERROR_STATUS = {
     ParsingFailureError: 422,
     AIExtractionError: 502,
     CalculationFailureError: 422,
+    ReportGenerationError: 500,
+    PayloadTooLargeError: 413,
 }
 
 
@@ -111,7 +130,9 @@ def ensure_ollama_running() -> None:
         time.sleep(1)
 
     raise RuntimeError(
-        "Ollama did not become ready within the timeout. Start it manually or check the installation."
+        "Ollama did not become ready within the timeout. Start it manually with "
+        "`ollama serve`, make sure the model is pulled (`ollama pull qwen2.5:7b`), "
+        "and check that OLLAMA_MODELS in backend/.env points to a valid models directory."
     )
 
 
@@ -124,7 +145,10 @@ def startup_event() -> None:
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    allow_credentials=True,
+    # No cookie/session-based auth is used anywhere in this API (only the
+    # optional X-API-Key header, which doesn't require credentialed CORS) —
+    # allow_credentials=True here would be misleading, not protective.
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -167,11 +191,11 @@ async def extract_documents(
     }
 
     if cp_file:
-        content = await cp_file.read()
+        content = await read_upload_limited(cp_file)
         response_data["cp_data"] = process_cp(content, cp_file.filename)
 
     if qp_file:
-        content = await qp_file.read()
+        content = await read_upload_limited(qp_file)
         validated_cos = []
         if cp_file:
             cp_result = response_data.get("cp_data") or {}
@@ -184,7 +208,7 @@ async def extract_documents(
         response_data["qp_data"] = process_qp(content, qp_file.filename, validated_cos=validated_cos)
 
     if marks_file:
-        content = await marks_file.read()
+        content = await read_upload_limited(marks_file)
         response_data["marks_data"] = process_marks(content, marks_file.filename)
 
     return response_data
@@ -207,9 +231,9 @@ async def find_attainment(
     if not (marks_file.filename.lower().endswith('.xlsx') or marks_file.filename.lower().endswith('.xls')):
         raise HTTPException(status_code=400, detail="Only Excel (.xlsx or .xls) files are allowed for Student Marks.")
 
-    cp_content = await cp_file.read()
-    qp_content = await qp_file.read()
-    marks_content = await marks_file.read()
+    cp_content = await read_upload_limited(cp_file)
+    qp_content = await read_upload_limited(qp_file)
+    marks_content = await read_upload_limited(marks_file)
 
     result = run_attainment(
         cp_content=cp_content,

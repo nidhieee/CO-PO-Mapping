@@ -35,8 +35,6 @@ student identity available," never invent a placeholder.
 """
 
 import logging
-import pandas as pd
-from io import BytesIO
 from typing import Dict, Any, Optional, List
 
 from modules.marks.marks_extractor import extract_marks_sheet, get_sheet_names
@@ -111,6 +109,10 @@ def process_marks(content: bytes, filename: str) -> Dict[str, Any]:
                     output[sheet_name] = {
                         "questions": [],
                         "error": extracted["error"],
+                        "validation": {
+                            "valid": False, "score": 0, "confidence": 0,
+                            "errors": [extracted["error"]], "warnings": [],
+                        },
                     }
                     continue
 
@@ -162,6 +164,10 @@ def process_marks(content: bytes, filename: str) -> Dict[str, Any]:
                 output[sheet_name] = {
                     "questions": [],
                     "error": str(sheet_error),
+                    "validation": {
+                        "valid": False, "score": 0, "confidence": 0,
+                        "errors": [str(sheet_error)], "warnings": [],
+                    },
                 }
 
         return {
@@ -176,58 +182,3 @@ def process_marks(content: bytes, filename: str) -> Dict[str, Any]:
             "status": "error",
             "message": str(e),
         }
-
-
-# ══════════════════════════════════════════════════════════════════
-# EXISTING — Attainment helper functions (unchanged)
-# ══════════════════════════════════════════════════════════════════
-
-def calculate_question_attainment(
-    marks_df,
-    question_info
-):
-
-    result = []
-
-    for question, info in question_info.items():
-
-        if question not in marks_df.columns:
-            continue
-
-        avg_marks = pd.to_numeric(
-            marks_df[question],
-            errors="coerce"
-        ).mean()
-
-        attainment = (
-            avg_marks /
-            info["max_marks"]
-        ) * 100
-
-        result.append({
-            "question": question,
-            "co": info["co"],
-            "avg_marks": round(avg_marks, 2),
-            "max_marks": info["max_marks"],
-            "attainment": round(attainment, 2)
-        })
-
-    return pd.DataFrame(result)
-
-
-def calculate_co_attainment(
-    question_attainment_df
-):
-
-    return (
-        question_attainment_df
-        .groupby("co")["attainment"]
-        .mean()
-        .reset_index()
-        .rename(
-            columns={
-                "attainment":
-                "co_attainment"
-            }
-        )
-    )

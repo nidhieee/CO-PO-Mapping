@@ -1,8 +1,12 @@
 import json
+import os
+import time
+
 import requests
 
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 MODEL_NAME = "qwen2.5:7b"
+OLLAMA_NUM_CTX = int(os.environ.get("OLLAMA_NUM_CTX", "16384"))
 
 
 def generate_json(prompt: str, schema: dict | None = None) -> dict:
@@ -50,7 +54,7 @@ def generate_json(prompt: str, schema: dict | None = None) -> dict:
             # table). Safe to raise now that OLLAMA_KV_CACHE_TYPE=q8_0 roughly
             # halves KV cache memory vs the default f16, freeing VRAM headroom
             # on the 4GB card this runs on.
-            "num_ctx": 16384
+            "num_ctx": OLLAMA_NUM_CTX
         }
     }
 
@@ -60,16 +64,24 @@ def generate_json(prompt: str, schema: dict | None = None) -> dict:
     else:
         payload["format"] = schema
 
-    try:
-        response = requests.post(
-            OLLAMA_URL,
-            json=payload,
-            timeout=300
-        )
-    except requests.exceptions.ConnectionError as exc:
-        raise RuntimeError(
-            "Could not reach Ollama at 127.0.0.1:11434 — is `ollama serve` running?"
-        ) from exc
+    # One retry on a transient connection/timeout failure before giving up —
+    # a single Ollama hiccup shouldn't fail the whole upload.
+    response = None
+    for attempt in range(2):
+        try:
+            response = requests.post(
+                OLLAMA_URL,
+                json=payload,
+                timeout=300
+            )
+            break
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as exc:
+            if attempt == 0:
+                time.sleep(2)
+                continue
+            raise RuntimeError(
+                "Could not reach Ollama at 127.0.0.1:11434 — is `ollama serve` running?"
+            ) from exc
 
     if not response.ok:
         print("\n========== OLLAMA ERROR RESPONSE ==========\n")

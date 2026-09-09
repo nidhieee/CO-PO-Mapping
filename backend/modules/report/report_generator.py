@@ -59,6 +59,8 @@ from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import quote_sheetname
 from openpyxl.chart import BarChart, Reference
 
+from services.file_utils import normalize_strength
+
 
 # ══════════════════════════════════════════════════════════════════
 # Style constants
@@ -106,17 +108,14 @@ def _cell(ws, row, col, value=None, font=NORMAL_FONT, fill=None, align=CENTER, b
     return c
 
 
+_STRENGTH_INT_TO_FILL = {1: LOW_FILL, 2: MED_FILL, 3: HIGH_FILL}
+
+
 def _strength_fill(value):
-    if value is None:
+    strength = normalize_strength(value)
+    if strength is None:
         return None
-    v = str(value).strip().upper()
-    if v == "H":
-        return HIGH_FILL
-    if v == "M":
-        return MED_FILL
-    if v == "L":
-        return LOW_FILL
-    return None
+    return _STRENGTH_INT_TO_FILL[strength]
 
 
 # ══════════════════════════════════════════════════════════════════

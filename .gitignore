@@ -23,3 +23,6 @@ frontend/.next/
 qp_cap/
 test_cp/
 test_qp/
+
+# Debug LLM output dumped by the modules/cp and modules/qp test scripts
+*_ai_output.json
