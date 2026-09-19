@@ -16,6 +16,7 @@ import { Plus } from "lucide-react";
 import { useSearch } from "@/hooks/useSearch";
 import type { Course } from "@/types/dashboard";
 import { useData } from "@/components/providers/DataProvider";
+import { DashboardLoader } from "@/components/dashboard/DashboardLoader";
 import { cn } from "@/lib/utils";
 import "./dashboard.css";
 
@@ -32,9 +33,9 @@ const poppins = Poppins({
 
 export default function DashboardPage() {
   const greeting = useGreeting();
-  const { teacherProfile, courses, stats, addCourse, updateCourse, deleteCourse } = useData();
+  const { teacherProfile, courses, stats, loading, error, addCourse, updateCourse, deleteCourse } = useData();
   const { query, setQuery, filteredCourses } = useSearch(courses);
-  
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
   const [courseToDelete, setCourseToDelete] = useState<Course | null>(null);
@@ -52,30 +53,22 @@ export default function DashboardPage() {
     };
   }, []);
 
-  const handleAddOrUpdateCourse = (courseData: { course_name: string; course_code: string }) => {
+  const handleAddOrUpdateCourse = async (courseData: { course_name: string; course_code: string }) => {
     if (editingCourse) {
-      updateCourse({
-        ...editingCourse,
-        course_name: courseData.course_name,
-        course_code: courseData.course_code
-      });
+      await updateCourse(editingCourse.course_slug, courseData);
     } else {
-      const newCourse: Course = {
-        course_slug: courseData.course_name.toLowerCase().replace(/\s+/g, '-') + '-' + Date.now(),
-        course_name: courseData.course_name,
-        course_code: courseData.course_code,
-        semester: "Current Semester",
-        number_of_classes: 0,
-        last_updated: new Date().toISOString().split('T')[0],
-      };
-      addCourse(newCourse);
+      await addCourse(courseData);
     }
   };
 
-  const handleDeleteCourse = (courseSlug: string) => {
-    deleteCourse(courseSlug);
+  const handleDeleteCourse = async (courseSlug: string) => {
+    await deleteCourse(courseSlug);
     setCourseToDelete(null);
   };
+
+  if (loading) {
+    return <DashboardLoader />;
+  }
 
   return (
     <div className={cn(
@@ -84,6 +77,11 @@ export default function DashboardPage() {
       poppins.variable
     )}>
       <div className="w-full space-y-6 sm:space-y-8">
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
         {/* Header */}
         <section className="mb-8">
           <PageHeader 
@@ -155,7 +153,7 @@ export default function DashboardPage() {
         onClose={() => setCourseToDelete(null)}
         onConfirm={() => {
           if (courseToDelete) {
-            handleDeleteCourse(courseToDelete.course_slug);
+            return handleDeleteCourse(courseToDelete.course_slug);
           }
         }}
         title="Delete Course"

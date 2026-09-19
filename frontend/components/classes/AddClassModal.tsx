@@ -8,11 +8,12 @@ import { ModalCloseButton } from "@/components/shared/ModalCloseButton";
 import FileUpload from "@/components/shared/FileUpload";
 import type { ClassEntry } from "@/types/classes";
 import { useData } from "@/components/providers/DataProvider";
+import { ApiError } from "@/services/apiClient";
 
 interface AddClassModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAdd: (newClass: ClassEntry) => void;
+  onAdd: (newClass: ClassEntry, policyFile?: File | null) => Promise<void>;
   courseSlug: string;
   initialData?: ClassEntry | null;
 }
@@ -118,11 +119,9 @@ export function AddClassModal({
 
     setSubmitting(true);
 
-    // Simulate network delay
-    await new Promise((r) => setTimeout(r, 600));
-
     const newClass: ClassEntry = {
-      ...initialData,
+      id: initialData?.id ?? "",
+      course_id: initialData?.course_id ?? courseSlug,
       class_name: className.trim(),
       class_slug: initialData ? initialData.class_slug : generateSlug(className.trim(), academicYear),
       division,
@@ -131,10 +130,18 @@ export function AddClassModal({
       student_strength: Number(strength),
       academic_year: academicYear,
       last_updated: new Date().toISOString().split("T")[0],
-    } as ClassEntry;
+    };
 
-    onAdd(newClass);
-    handleClose();
+    try {
+      await onAdd(newClass, policyFile);
+      handleClose();
+    } catch (err) {
+      setSubmitting(false);
+      setErrors((prev) => ({
+        ...prev,
+        submit: err instanceof ApiError ? err.message : "Something went wrong. Please try again.",
+      }));
+    }
   };
 
   if (!isOpen) return null;
@@ -392,6 +399,10 @@ export function AddClassModal({
                 <p className="mt-1 text-xs text-red-500">{errors.policyFile}</p>
                 )}
               </div>
+            )}
+
+            {errors.submit && (
+              <p className="text-xs text-red-500 font-medium">{errors.submit}</p>
             )}
 
             {/* Actions */}

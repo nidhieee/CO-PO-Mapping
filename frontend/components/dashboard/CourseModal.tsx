@@ -6,12 +6,13 @@ import { Input } from "@/components/shared/Input";
 import { ModalCloseButton } from "@/components/shared/ModalCloseButton";
 import { Loader2 } from "lucide-react";
 import { useData } from "@/components/providers/DataProvider";
+import { ApiError } from "@/services/apiClient";
 import type { Course } from "@/types/dashboard";
 
 interface CourseModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: { course_name: string; course_code: string }) => void;
+  onSubmit: (data: { course_name: string; course_code: string }) => Promise<void>;
   initialData?: Course | null;
 }
 
@@ -55,12 +56,14 @@ export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseMo
     }
 
     setSubmitting(true);
-    // Simulate network delay
-    await new Promise((r) => setTimeout(r, 600));
-
-    onSubmit({ course_name: courseName.trim(), course_code: courseId.trim() });
-    setSubmitting(false);
-    onClose();
+    try {
+      await onSubmit({ course_name: courseName.trim(), course_code: courseId.trim() });
+      setSubmitting(false);
+      onClose();
+    } catch (err) {
+      setSubmitting(false);
+      setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+    }
   };
 
   return (

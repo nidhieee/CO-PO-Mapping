@@ -11,24 +11,17 @@ import {
   ResponsiveContainer
 } from "recharts";
 
-const coData = [
-  { name: "CO1", attainment: 82 },
-  { name: "CO2", attainment: 76 },
-  { name: "CO3", attainment: 89 },
-  { name: "CO4", attainment: 94 },
-  { name: "CO5", attainment: 72 },
-];
+export interface AttainmentChartPoint {
+  name: string;
+  attainment: number;
+}
 
-const questionData = [
-  { name: "Q1", attainment: 95 },
-  { name: "Q2", attainment: 88 },
-  { name: "Q3", attainment: 75 },
-  { name: "Q4", attainment: 82 },
-  { name: "Q5", attainment: 68 },
-  { name: "Q6", attainment: 91 },
-];
+interface WorkspaceChartsSectionProps {
+  coData: AttainmentChartPoint[];
+  questionData: AttainmentChartPoint[];
+}
 
-export function WorkspaceChartsSection() {
+export function WorkspaceChartsSection({ coData, questionData }: WorkspaceChartsSectionProps) {
   return (
     <div className="mt-8">
       <h2 className="text-xl font-bold text-foreground font-heading mb-6">Analytics</h2>
