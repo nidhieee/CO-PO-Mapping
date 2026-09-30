@@ -4,12 +4,13 @@ import { Input } from "@/components/shared/Input";
 import { FormEvent, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { CustomSelect } from "@/components/shared/CustomSelect";
+import { ApiError } from "@/services/apiClient";
 import type { Assessment } from "./AssessmentGrid";
 
 interface AddAssessmentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAdd: (assessment: any) => void;
+  onAdd: (assessment: Assessment) => Promise<void>;
   assessments: Assessment[];
 }
 
@@ -25,6 +26,10 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
     const name = formData.get('name') as string;
     const type = formData.get('type') as string;
     const marks = Number(formData.get('marks'));
+    const date = formData.get('date') as string;
+    // "description" has no corresponding backend field (AssessmentCreate
+    // has no description column) — collected in the form but intentionally
+    // not sent anywhere; see docs/frontend code needed.md.
 
     const isDuplicate = assessments.some(
       a => a.name.trim().toLowerCase() === name.trim().toLowerCase()
@@ -36,30 +41,35 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
     }
 
     setSubmitting(true);
-    await new Promise(r => setTimeout(r, 600));
-
-    onAdd({
-      id: `a${Date.now()}`,
-      name: name.trim(),
-      type: type,
-      totalMarks: marks,
-      coAttainment: 0,
-      studentCount: 0,
-      lastUpdated: new Date().toISOString().split("T")[0]
-    });
-    setSubmitting(false);
-    onClose();
+    try {
+      await onAdd({
+        id: "",
+        class_id: "",
+        name: name.trim(),
+        type: type,
+        totalMarks: marks,
+        coAttainment: 0,
+        studentCount: 0,
+        lastUpdated: new Date().toISOString().split("T")[0],
+        date: date || null,
+      });
+      setSubmitting(false);
+      onClose();
+    } catch (err) {
+      setSubmitting(false);
+      setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+    }
   };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Add New Assessment" className="w-[min(90vw,600px)]">
       <form onSubmit={handleSubmit} className="space-y-4">
-        <Input 
-          label="Assessment Name" 
-          id="name" 
-          name="name" 
-          required 
-          placeholder="e.g. Midterm Exam" 
+        <Input
+          label="Assessment Name"
+          id="name"
+          name="name"
+          required
+          placeholder="e.g. Midterm Exam"
           onChange={() => setError("")}
         />
         {error && <p className="text-xs text-red-500 font-medium -mt-2">{error}</p>}
@@ -86,7 +96,7 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
             ]}
           />
         </div>
-        
+
         <Input label="Total Marks" id="marks" name="marks" type="number" required min="1" placeholder="100" />
 
         <Input label="Assessment Date" id="date" name="date" type="date" required />

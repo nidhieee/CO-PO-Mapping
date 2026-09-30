@@ -56,10 +56,13 @@ def list_assessments_for_class(db: Session, class_id: UUID) -> list[Assessment]:
 
 
 def update_assessment(db: Session, assessment_id: UUID, **fields) -> Assessment:
+    """`fields` should only contain keys the caller actually intends to
+    change (e.g. from `AssessmentUpdate.model_dump(exclude_unset=True)`) —
+    every value provided is applied as-is, including an explicit `None`, so
+    a client can intentionally clear an optional field."""
     assessment = get_assessment(db, assessment_id)
     for key, value in fields.items():
-        if value is not None:
-            setattr(assessment, key, value)
+        setattr(assessment, key, value)
     db.flush()
     return assessment
 

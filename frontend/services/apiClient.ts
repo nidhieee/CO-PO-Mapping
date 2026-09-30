@@ -1,0 +1,104 @@
+/**
+ * Core fetch wrapper for the FastAPI backend (`backend/main.py`, mounted at
+ * `/api/v1`). Every domain service module (courses.ts, classes.ts, ...)
+ * builds on the helpers here rather than calling `fetch` directly.
+ */
+
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
+const API_KEY = process.env.NEXT_PUBLIC_API_KEY;
+
+export class ApiError extends Error {
+  status: number;
+  type: string;
+
+  constructor(status: number, type: string, message: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.type = type;
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  return API_KEY ? { "X-API-Key": API_KEY } : {};
+}
+
+async function parseErrorResponse(response: Response): Promise<ApiError> {
+  let type = "HTTPError";
+  let message = `Request failed with status ${response.status}`;
+  try {
+    const body = await response.json();
+    if (body?.error?.message) {
+      message = body.error.message;
+      type = body.error.type || type;
+    } else if (body?.detail) {
+      // FastAPI's default HTTPException shape (used by main.py's require_api_key
+      // and the legacy stateless routes), distinct from services.errors.ServiceError's
+      // {"error": {...}} shape.
+      message = typeof body.detail === "string" ? body.detail : message;
+    }
+  } catch {
+    // Response body wasn't JSON — keep the generic message.
+  }
+  return new ApiError(response.status, type, message);
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      ...authHeaders(),
+      ...(init.headers || {}),
+    },
+  });
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  return (await response.json()) as T;
+}
+
+export function apiGet<T>(path: string): Promise<T> {
+  return request<T>(path, { method: "GET" });
+}
+
+export function apiPost<T>(path: string, body?: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+}
+
+export function apiPatch<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export function apiDelete(path: string): Promise<void> {
+  return request<void>(path, { method: "DELETE" });
+}
+
+export function apiUpload<T>(path: string, file: File, fileFieldName = "file"): Promise<T> {
+  const formData = new FormData();
+  formData.append(fileFieldName, file);
+  return request<T>(path, { method: "POST", body: formData });
+}
+
+/** Fetches a binary response (e.g. a generated .xlsx report) as a Blob,
+ * carrying auth headers a plain `<a href>` download link couldn't attach. */
+export async function apiGetBlob(path: string): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}${path}`, { headers: authHeaders() });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return response.blob();
+}

@@ -50,3 +50,12 @@ class AIExtractionError(ServiceError):
 class CalculationFailureError(ServiceError):
     """Attainment could not be computed from the available persisted
     data (e.g. no questions matched any marks columns)."""
+
+
+class ReportGenerationError(ServiceError):
+    """A generated report's workbook could not be written to disk (e.g.
+    disk full, permission denied)."""
+
+
+class PayloadTooLargeError(ServiceError):
+    """An uploaded file exceeds the maximum accepted size."""

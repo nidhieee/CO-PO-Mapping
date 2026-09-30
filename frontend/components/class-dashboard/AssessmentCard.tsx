@@ -28,8 +28,10 @@ export function AssessmentCard({
   courseSlug,
   classSlug 
 }: AssessmentCardProps) {
-  const slug = assessment.name.toLowerCase().replace(/\s+/g, '-');
-  const assessmentUrl = `/${courseSlug}/${classSlug}/${slug}`;
+  // Uses the assessment's real id (not a name-derived slug) so the URL
+  // stays stable across renames and never collides with another
+  // assessment — see the plan's "Key architectural decision" note.
+  const assessmentUrl = `/${courseSlug}/${classSlug}/${assessment.id}`;
 
   return (
     <Card 

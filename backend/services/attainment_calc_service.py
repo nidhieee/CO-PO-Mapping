@@ -49,7 +49,7 @@ from modules.attainment.attainment_service import (
     _compute_co_attainment_from_questions,
     _compute_question_attainment,
     _extract_marks_by_question,
-    _normalize_question_id,
+    normalize_question_id,
     _resolve_questions_against_marks,
 )
 from services.assessment_service import get_assessment
@@ -75,7 +75,7 @@ def run_and_persist_attainment(
     if not questions:
         raise CalculationFailureError("This Assessment has no persisted Questions to calculate against.")
 
-    question_by_norm_id = {_normalize_question_id(q.question_no): q for q in questions}
+    question_by_norm_id = {normalize_question_id(q.question_no): q for q in questions}
     co_by_code: dict[str, CourseOutcome] = {}
     qp_questions = []
     for q in questions:
@@ -137,7 +137,7 @@ def run_and_persist_attainment(
 
     for qa in question_attainment:
         anchor_question_no = qa["original_questions"][0]
-        anchor_question = question_by_norm_id.get(_normalize_question_id(anchor_question_no))
+        anchor_question = question_by_norm_id.get(normalize_question_id(anchor_question_no))
         if anchor_question is None:
             continue
         for co_code in qa["co_ids"]:
