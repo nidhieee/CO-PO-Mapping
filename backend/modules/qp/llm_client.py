@@ -4,8 +4,11 @@ import requests
 # Duplicated from modules/cp/llm_client.py by explicit decision - qp and cp
 # each keep their own copy rather than sharing one via a common module.
 
-OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
-MODEL_NAME = "qwen2.5:7b"
+import os
+
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip('/')
+OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/chat"
+MODEL_NAME = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
 
 
 def generate_json(prompt: str, schema: dict | None = None) -> dict:

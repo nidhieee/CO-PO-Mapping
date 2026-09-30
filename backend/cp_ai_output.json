@@ -1,0 +1,136 @@
+{
+    "metadata": {
+        "course_name": "Software Quality Assurance",
+        "course_abbreviation": "",
+        "course_code": "702IT0E022",
+        "department": "Information Technology",
+        "program": "B Tech/MBA Tech(IT, Computer Engineering), B Tech (AI and ML, Computer Science)",
+        "semester": "",
+        "credits": "3",
+        "academic_year": "2025-26",
+        "regulation": ""
+    },
+    "course_outcomes": [
+        {
+            "id": "CO1",
+            "description": "Classify the various software quality factors"
+        },
+        {
+            "id": "CO2",
+            "description": "Describe and comprehend SQA architecture and its components"
+        },
+        {
+            "id": "CO3",
+            "description": "Identify the different software defects and techniques used for defects removal"
+        },
+        {
+            "id": "CO4",
+            "description": "Evaluate on the basis of Software quality metrics and the standards"
+        }
+    ],
+    "program_outcomes": [
+        {
+            "id": "PO1",
+            "description": "An ability to apply knowledge of mathematics, science, and engineering for problem solving."
+        },
+        {
+            "id": "PO2",
+            "description": "An ability to research, design and conduct experiments, as well as to analyze and interpret data."
+        },
+        {
+            "id": "PO3",
+            "description": "An ability to design, implement, and evaluate a computer-based system, process, component, or program to meet desired needs."
+        },
+        {
+            "id": "PO4",
+            "description": "An ability to function effectively in teams to accomplish a common goal."
+        },
+        {
+            "id": "PO5",
+            "description": "An ability to identify, formulate and provide effective IT solution for engineering problems."
+        },
+        {
+            "id": "PO6",
+            "description": "An understanding of professional, legal, security and social issues and responsibilities"
+        },
+        {
+            "id": "PO7",
+            "description": "An ability to communicate effectively with a range of audiences."
+        },
+        {
+            "id": "PO8",
+            "description": "The broad education necessary to understand the impact of engineering solutions in a global, economic, environmental, and societal context."
+        },
+        {
+            "id": "PO9",
+            "description": "Recognition of the need for and an ability to engage in continuing professional development and self-learning."
+        },
+        {
+            "id": "PO10",
+            "description": "An ability to apply ethical principles in development of IT solutions."
+        },
+        {
+            "id": "PO11",
+            "description": "An ability to use the techniques, skills, and modern engineering tools necessary for developing effective IT solutions."
+        },
+        {
+            "id": "PO12",
+            "description": "An ability to identify and analyze user needs and take them into account in the selection, creation/integration, evaluation and administration of IT-based solutions."
+        }
+    ],
+    "program_specific_outcomes": [],
+    "co_po_mapping": {
+        "CO1": {
+            "PO6": 1
+        },
+        "CO2": {
+            "PO11": 1,
+            "PSO1": 2
+        },
+        "CO3": {
+            "PO5": 2
+        },
+        "CO4": {
+            "PO3": 2,
+            "PO11": 1,
+            "PO12": 2
+        }
+    },
+    "assessment_scheme": [
+        {
+            "assessment_type": "Class test 1 and 2",
+            "weightage": "20 Marks",
+            "rules": "Two class tests will be conducted as per the academic calendar. It may be conducted online/ offline for 10 marks each"
+        },
+        {
+            "assessment_type": "Lab performance evaluation",
+            "weightage": "10 marks",
+            "rules": "Continuous assessment for laboratory experiments will be conducted. There are 10 practicals, each carrying weightage of 10 marks. At the end of the course, an average of total marks will be taken to obtain marks out of 10. Discussion of your work with your peers is allowed. However, each student is expected to submit his/her original work. Submissions which are very similar will be marked zero. Assessment of the lab work will be carried out based on parameters like timely completion of lab work file, understanding of the experiment performed, originality in the work, involvement of the student, regularity, discipline etc. during the session. There is a 30% penalty on late submission."
+        },
+        {
+            "assessment_type": "Mini Project",
+            "weightage": "10 marks",
+            "rules": "Students need to prepare a review paper in group of 2-3 in which they must explore various latest trends/ real life scenarios of Software Quality Assurance."
+        },
+        {
+            "assessment_type": "Class Participation",
+            "weightage": "5 marks",
+            "rules": "The faculty will ask some questions in every class based on the content being taught. The question could be asked to a chosen student or a student group (which is formed at the beginning of the semester). One mark can be given to the correct answer. The idea is to encourage students to pay attention in class and actively participate. These marks will be added in ICA class participation component. Class Assignments and group discussion will be held during the theory session. Assessment will be based on the Project Breakup and Rubrics given in Point 14."
+        },
+        {
+            "assessment_type": "Case Study Presentation",
+            "weightage": "5 marks",
+            "rules": "Student must present Real Life examples of SQA standards implementations. They can consider standards like ISO 9001, ISO 9000- 3, CMM and CMMI, Boot strap methodology, ISO/IEC 15504 model, ISO/IEC 27001 IEEE STD 12207, IEEE STD 1012, IEEE STD 1028."
+        },
+        {
+            "assessment_type": "ICA (Internal Continuous Assessment)",
+            "weightage": "50 Marks",
+            "rules": ""
+        },
+        {
+            "assessment_type": "TEE (Term End Examination)",
+            "weightage": "100 marks",
+            "rules": ""
+        }
+    ]
+}

@@ -77,22 +77,35 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
         content={"error": {"type": "InternalError", "message": "An unexpected error occurred."}},
     )
 
-OLLAMA_URL = "http://127.0.0.1:11434/api/tags"
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip('/')
+OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/tags"
 OLLAMA_START_TIMEOUT_SECONDS = 30
 
+def _verify_model_exists(tags_data: dict) -> None:
+    model_name = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
+    models = [m.get("name") for m in tags_data.get("models", [])]
+    has_model = any(m == model_name or m.startswith(model_name + ":") for m in models)
+    if not has_model:
+        raise RuntimeError(f"Model '{model_name}' not found in local Ollama. Please run: ollama pull {model_name}")
 
 def ensure_ollama_running() -> None:
     """Start Ollama if needed and fail fast if it cannot become ready."""
     try:
         response = requests.get(OLLAMA_URL, timeout=5)
         if response.ok:
+            _verify_model_exists(response.json())
             return
     except requests.RequestException:
         pass
 
     try:
+        ollama_env = os.environ.copy()
+        if "OLLAMA_MODELS" in os.environ:
+            ollama_env["OLLAMA_MODELS"] = os.environ["OLLAMA_MODELS"]
+
         subprocess.Popen(
             ["ollama", "serve"],
+            env=ollama_env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
@@ -105,6 +118,7 @@ def ensure_ollama_running() -> None:
         try:
             response = requests.get(OLLAMA_URL, timeout=2)
             if response.ok:
+                _verify_model_exists(response.json())
                 return
         except requests.RequestException:
             pass
