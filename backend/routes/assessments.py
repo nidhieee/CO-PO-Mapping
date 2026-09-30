@@ -45,7 +45,7 @@ def get_assessment(assessment_id: UUID, db: Session = Depends(get_db)) -> Assess
     summary="Update an assessment", description="Partially updates an Assessment's fields.",
 )
 def update_assessment(assessment_id: UUID, body: AssessmentUpdate, db: Session = Depends(get_db)) -> AssessmentRead:
-    assessment = assessment_service.update_assessment(db, assessment_id, **body.model_dump())
+    assessment = assessment_service.update_assessment(db, assessment_id, **body.model_dump(exclude_unset=True))
     db.commit()
     db.refresh(assessment)
     return assessment

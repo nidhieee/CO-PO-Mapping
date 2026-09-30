@@ -1,20 +1,29 @@
 "use client";
 
-import { use, useState, useEffect } from "react";
+import { use, useState } from "react";
 import { useData } from "@/components/providers/DataProvider";
 import { Skeleton } from "@/components/shared/Skeleton";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { AssessmentInfo } from "@/components/assessment-workspace/AssessmentInfo";
-import { UploadSection } from "@/components/assessment-workspace/UploadSection";
 import { DownloadSection } from "@/components/assessment-workspace/DownloadSection";
 import { StatisticsSection } from "@/components/assessment-workspace/StatisticsSection";
 import { WorkspaceChartsSection } from "@/components/assessment-workspace/WorkspaceChartsSection";
-import { WorkspaceTablesSection } from "@/components/assessment-workspace/WorkspaceTablesSection";
+import { WorkspaceTablesSection, type COSummaryRow, type QuestionSummaryRow } from "@/components/assessment-workspace/WorkspaceTablesSection";
 import { MidtermAssessmentTemplate } from "@/components/assessment-workspace/templates/MidtermAssessmentTemplate";
 import { QuizAssessmentTemplate } from "@/components/assessment-workspace/templates/QuizAssessmentTemplate";
 import { MarksOnlyAssessmentTemplate } from "@/components/assessment-workspace/templates/MarksOnlyAssessmentTemplate";
 import { Button } from "@/components/shared/Button";
 import { Loader2 } from "lucide-react";
+
+import * as classesApi from "@/services/classes";
+import * as questionsApi from "@/services/questions";
+import * as marksUploadsApi from "@/services/marksUploads";
+import * as attainmentApi from "@/services/attainment";
+import * as coursePoliciesApi from "@/services/coursePolicies";
+import { ApiError } from "@/services/apiClient";
+import type { AttainmentCalculationRead } from "@/services/attainment";
+
+const MARKS_ONLY_TYPES = ["Project", "Research", "Presentation", "Tutorial", "Practical", "Class Participation"];
 
 export default function AssessmentWorkspacePage({
   params,
@@ -22,33 +31,36 @@ export default function AssessmentWorkspacePage({
   params: Promise<{ courseSlug: string; classSlug: string; assessmentSlug: string }>;
 }) {
   const resolvedParams = use(params);
-  const { courses, classes, assessments: globalAssessments } = useData();
+  const { courses, classes, assessments: globalAssessments, loading: dataLoading } = useData();
 
-  const [loading, setLoading] = useState(true);
   const [generationStatus, setGenerationStatus] = useState<"waiting" | "processing" | "completed">("waiting");
-  
+  const [generationError, setGenerationError] = useState<string | null>(null);
+
   const [qpFile, setQpFile] = useState<File | null>(null);
   const [marksFile, setMarksFile] = useState<File | null>(null);
   const [isMappingSaved, setIsMappingSaved] = useState(false);
   const [showToast, setShowToast] = useState(false);
 
+  // Populated once a real attainment calculation has run — see handleGenerate.
+  const [attainmentCalc, setAttainmentCalc] = useState<AttainmentCalculationRead | null>(null);
+  const [coursePolicyId, setCoursePolicyId] = useState<string | null>(null);
+  const [coCodeById, setCoCodeById] = useState<Record<string, string>>({});
+  const [questionNoById, setQuestionNoById] = useState<Record<string, string>>({});
+
   const courseInfo = courses.find((c) => c.course_slug === resolvedParams.courseSlug);
   const classInfo = classes[resolvedParams.courseSlug]?.classes.find((c) => c.class_slug === resolvedParams.classSlug);
   const assessments = globalAssessments[resolvedParams.classSlug] || [];
-  
-  // Find assessment by generated slug or fallback to id
-  const assessment = assessments.find(a => 
-    a.name.toLowerCase().replace(/\s+/g, '-') === resolvedParams.assessmentSlug || 
-    a.id === resolvedParams.assessmentSlug
-  );
 
-  // Format slugs into readable names
+  // Uses the real backend id (see AssessmentCard's link) — no name-slug
+  // fallback needed since every link into this page now uses the id.
+  const assessment = assessments.find((a) => a.id === resolvedParams.assessmentSlug);
+
   const courseName = courseInfo?.course_name || resolvedParams.courseSlug
     .split('-')
     .filter(word => word !== '')
     .map(word => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
-    
+
   const className = classInfo?.class_name || resolvedParams.classSlug
     .split('-')
     .filter(word => word !== '')
@@ -56,39 +68,100 @@ export default function AssessmentWorkspacePage({
     .join(' ');
 
   const assessmentName = assessment?.name || resolvedParams.assessmentSlug;
-
-  // Simulate network loading
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setLoading(false);
-    }, 800);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const handleGenerate = () => {
-    setGenerationStatus("processing");
-    // Simulate generation taking some time
-    setTimeout(() => {
-      setGenerationStatus("completed");
-      setShowToast(true);
-      setTimeout(() => setShowToast(false), 3000);
-    }, 1500);
-  };
-
-  const isCompleted = generationStatus === "completed";
   const assessmentType = assessment?.type || "Mid-Term";
 
-  const isMarksOnly = ["Project", "Research", "Presentation", "Tutorial", "Practical", "Class Participation"].includes(assessmentType);
+  const isMarksOnly = MARKS_ONLY_TYPES.includes(assessmentType);
   const isQuiz = assessmentType === "Quiz";
   const isMidterm = !isMarksOnly && !isQuiz;
 
-  const canGenerate = isMarksOnly 
-    ? marksFile !== null 
-    : isQuiz 
-      ? qpFile !== null && marksFile !== null && isMappingSaved 
+  const canGenerate = isMarksOnly
+    ? marksFile !== null
+    : isQuiz
+      ? qpFile !== null && marksFile !== null && isMappingSaved
       : qpFile !== null && marksFile !== null;
 
-  if (loading) {
+  const isCompleted = generationStatus === "completed";
+
+  const handleGenerate = async () => {
+    if (!assessment || !classInfo) return;
+    setGenerationStatus("processing");
+    setGenerationError(null);
+    try {
+      // The workspace has no Course Policy picker — resolve the class's
+      // most recently uploaded one (the list endpoint already returns
+      // most-recent-first).
+      const policies = await classesApi.listCoursePoliciesForClass(classInfo.id);
+      const latestPolicy = policies[0];
+      if (!latestPolicy) {
+        throw new Error(
+          "No Course Policy has been uploaded for this class yet — upload one from the class's Add/Edit Class form before generating attainment."
+        );
+      }
+
+      // Marks-only assessment types (Project, Research, ...) have no
+      // Question Paper in this UI at all, so no Questions get persisted for
+      // them — whether/how attainment should be computed for that case is
+      // genuinely undefined (see docs/backend code needed.md). We still
+      // attempt the real calculation below and surface whatever the
+      // backend's own validation says, rather than guessing a rule.
+      if (!isMarksOnly && qpFile) {
+        await questionsApi.uploadQuestions(assessment.id, latestPolicy.id, qpFile);
+      }
+
+      if (!marksFile) {
+        throw new Error("A Student Marks file is required.");
+      }
+      const marksResult = await marksUploadsApi.uploadMarks(assessment.id, marksFile);
+
+      const calculation = await attainmentApi.runAttainmentCalculation(
+        assessment.id,
+        marksResult.marks_upload.id
+      );
+
+      const [fullPolicy, questions] = await Promise.all([
+        coursePoliciesApi.getCoursePolicy(latestPolicy.id),
+        questionsApi.listQuestionsForAssessment(assessment.id),
+      ]);
+
+      setCoCodeById(Object.fromEntries(fullPolicy.course_outcomes.map((co) => [co.id, co.code])));
+      setQuestionNoById(Object.fromEntries(questions.map((q) => [q.id, q.question_no])));
+      setCoursePolicyId(latestPolicy.id);
+      setAttainmentCalc(calculation);
+
+      setGenerationStatus("completed");
+      setShowToast(true);
+      setTimeout(() => setShowToast(false), 3000);
+    } catch (err) {
+      setGenerationStatus("waiting");
+      setGenerationError(
+        err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Failed to generate attainment. Please try again."
+      );
+    }
+  };
+
+  const overallAttainment = attainmentCalc ? attainmentApi.overallAttainmentPercentage(attainmentCalc) : 0;
+
+  const coRows: COSummaryRow[] = attainmentCalc
+    ? attainmentCalc.co_attainments.map((co) => ({
+        co: coCodeById[co.co_id] || co.co_id,
+        mappedQuestions: attainmentCalc.question_attainments
+          .filter((qa) => qa.co_id === co.co_id)
+          .map((qa) => questionNoById[qa.question_id] || qa.question_id)
+          .join(", "),
+        attainmentPct: co.attainment_percentage,
+      }))
+    : [];
+
+  const questionRows: QuestionSummaryRow[] = attainmentCalc
+    ? attainmentCalc.question_attainments.map((qa) => ({
+        question: questionNoById[qa.question_id] || qa.question_id,
+        co: coCodeById[qa.co_id] || qa.co_id,
+        maxMarks: qa.max_marks,
+        attainmentPct: qa.attainment_percentage,
+      }))
+    : [];
+
+  if (dataLoading) {
     return (
       <div className="w-full font-body overflow-visible">
         <div className="w-full space-y-8 animate-pulse">
@@ -109,11 +182,35 @@ export default function AssessmentWorkspacePage({
     );
   }
 
+  if (!assessment) {
+    return (
+      <div className="w-full font-body overflow-visible">
+        <div className="w-full space-y-6 sm:space-y-8">
+          <PageHeader
+            title="Assessment Not Found"
+            breadcrumbs={[
+              { label: "Dashboard", href: "/dashboard" },
+              { label: courseName, href: `/${resolvedParams.courseSlug}` },
+              { label: className, href: `/${resolvedParams.courseSlug}/${resolvedParams.classSlug}` },
+            ]}
+            backButton={{
+              href: `/${resolvedParams.courseSlug}/${resolvedParams.classSlug}`,
+              label: `Back to ${className}`,
+            }}
+          />
+          <p className="text-sm text-border">
+            The assessment <code className="font-mono text-primary">{resolvedParams.assessmentSlug}</code> could not be found.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="w-full font-body animate-in fade-in duration-500 overflow-visible">
       <div className="w-full space-y-8 relative">
-        
-        <PageHeader 
+
+        <PageHeader
           title={assessmentName}
           breadcrumbs={[
             { label: "Dashboard", href: "/dashboard" },
@@ -127,7 +224,7 @@ export default function AssessmentWorkspacePage({
           }}
         />
 
-        <AssessmentInfo 
+        <AssessmentInfo
           maxMarks={assessment?.totalMarks || 100}
           status={isCompleted ? "Completed" : "Pending"}
           lastGenerated={isCompleted ? "Just now" : "Never"}
@@ -136,16 +233,16 @@ export default function AssessmentWorkspacePage({
         />
 
         {isMidterm && (
-          <MidtermAssessmentTemplate 
+          <MidtermAssessmentTemplate
             qpFile={qpFile}
             marksFile={marksFile}
             onQpFileChange={setQpFile}
             onMarksFileChange={setMarksFile}
           />
         )}
-        
+
         {isQuiz && (
-          <QuizAssessmentTemplate 
+          <QuizAssessmentTemplate
             qpFile={qpFile}
             marksFile={marksFile}
             onQpFileChange={setQpFile}
@@ -154,9 +251,9 @@ export default function AssessmentWorkspacePage({
             onMappingSavedChange={setIsMappingSaved}
           />
         )}
-        
+
         {isMarksOnly && (
-          <MarksOnlyAssessmentTemplate 
+          <MarksOnlyAssessmentTemplate
             marksFile={marksFile}
             onMarksFileChange={setMarksFile}
           />
@@ -164,7 +261,7 @@ export default function AssessmentWorkspacePage({
 
         {/* Generate Attainment Button */}
         <div className="flex flex-col items-center mt-6">
-          <Button 
+          <Button
             variant="primary"
             size="lg"
             className={`min-w-[250px] transition-all duration-300 ${!canGenerate ? 'opacity-50 grayscale cursor-not-allowed' : ''}`}
@@ -184,29 +281,41 @@ export default function AssessmentWorkspacePage({
           </Button>
           {!canGenerate && (
             <p className="text-sm text-muted-foreground mt-3 text-center">
-              {isMarksOnly 
-                ? "Upload Student Marks before generating attainment." 
-                : isQuiz 
+              {isMarksOnly
+                ? "Upload Student Marks before generating attainment."
+                : isQuiz
                   ? "Upload both files and save CO mapping before generating attainment."
                   : "Upload both the Question Paper and Student Marks before generating attainment."}
             </p>
           )}
+          {generationError && (
+            <p className="text-sm text-red-600 font-medium mt-3 text-center max-w-lg">
+              {generationError}
+            </p>
+          )}
         </div>
 
-        <DownloadSection enabled={isCompleted} />
+        <DownloadSection
+          enabled={isCompleted}
+          calculationId={attainmentCalc?.id ?? null}
+          coursePolicyId={coursePolicyId}
+        />
 
         {isCompleted && (
           <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 space-y-8">
-            <StatisticsSection 
-              attainment={`${assessment?.coAttainment || 78}%`}
-              questions={assessment?.questionCount?.toString() || "18"}
-              students={assessment?.studentCount?.toString() || classInfo?.student_strength?.toString() || "62"}
+            <StatisticsSection
+              attainment={`${overallAttainment}%`}
+              questions={`${questionRows.length}`}
+              students={`${attainmentCalc?.question_attainments[0]?.valid_student_count ?? 0}`}
               status="Completed"
             />
-            
-            <WorkspaceTablesSection />
 
-            <WorkspaceChartsSection />
+            <WorkspaceTablesSection coRows={coRows} questionRows={questionRows} />
+
+            <WorkspaceChartsSection
+              coData={coRows.map((r) => ({ name: r.co, attainment: r.attainmentPct }))}
+              questionData={questionRows.map((r) => ({ name: r.question, attainment: r.attainmentPct }))}
+            />
           </div>
         )}
 

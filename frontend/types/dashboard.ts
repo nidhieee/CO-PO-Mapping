@@ -14,6 +14,11 @@ export interface DashboardStats {
 }
 
 export interface Course {
+  /** Backend UUID. `course_slug` below is also populated with this same
+   * value (see frontend/services and DataProvider.tsx) so existing
+   * components that route/link on `course_slug` keep working unchanged —
+   * the backend has no separate slug concept. */
+  id: string;
   course_code: string;
   course_name: string;
   course_slug: string;

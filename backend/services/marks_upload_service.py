@@ -32,12 +32,12 @@ missing mark stays NULL, a zero stays 0.
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from models import Document, MarksUpload, Question, Student, StudentMark
-from modules.attainment.attainment_service import _normalize_question_id
+from modules.attainment.attainment_service import normalize_question_id
 from modules.marks.marks_service import process_marks
 from services.assessment_service import get_assessment
 from services.errors import ConflictError, NotFoundError, ParsingFailureError
@@ -90,7 +90,7 @@ def process_and_persist_marks_upload(
         )
 
     persisted_questions = list_questions_for_assessment(db, assessment_id)
-    question_by_norm_id = {_normalize_question_id(q.question_no): q for q in persisted_questions}
+    question_by_norm_id = {normalize_question_id(q.question_no): q for q in persisted_questions}
 
     document = Document(
         class_id=assessment.class_id,
@@ -122,7 +122,7 @@ def process_and_persist_marks_upload(
         students_by_row = {s["row_index"]: s for s in sheet.get("students", [])}
 
         for entry in sheet.get("student_marks", []):
-            norm_id = _normalize_question_id(entry.get("question_id", ""))
+            norm_id = normalize_question_id(entry.get("question_id", ""))
             question = question_by_norm_id.get(norm_id)
             if question is None:
                 unmatched_columns.append(f"{sheet_name}: {entry.get('question_id')}")
@@ -181,12 +181,10 @@ def list_marks_uploads_for_assessment(db: Session, assessment_id: UUID) -> list[
 
 
 def count_students_for_upload(db: Session, marks_upload_id: UUID) -> int:
-    student_ids = db.scalars(
-        select(StudentMark.student_id)
+    return db.scalar(
+        select(func.count(func.distinct(StudentMark.student_id)))
         .where(StudentMark.marks_upload_id == marks_upload_id)
-        .distinct()
-    )
-    return len(list(student_ids))
+    ) or 0
 
 
 def delete_marks_upload(db: Session, marks_upload_id: UUID) -> None:

@@ -5,12 +5,13 @@ interface DeleteAssessmentModalProps {
   isOpen: boolean;
   onClose: () => void;
   assessment: Assessment | null;
+  onDelete: (assessmentId: string) => void | Promise<void>;
 }
 
-export function DeleteAssessmentModal({ isOpen, onClose, assessment }: DeleteAssessmentModalProps) {
-  const handleDelete = () => {
-    // Mock delete
-    onClose();
+export function DeleteAssessmentModal({ isOpen, onClose, assessment, onDelete }: DeleteAssessmentModalProps) {
+  const handleDelete = async () => {
+    if (!assessment) return;
+    await onDelete(assessment.id);
   };
 
   return (

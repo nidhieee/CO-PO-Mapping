@@ -32,7 +32,7 @@ from models import (
 from modules.cp.cp_service import process_cp
 from services.class_service import get_class
 from services.errors import NotFoundError
-from services.file_utils import guess_mime_type, sha256_hex
+from services.file_utils import guess_mime_type, normalize_strength, sha256_hex
 
 
 def process_and_persist_course_policy(
@@ -122,23 +122,32 @@ def process_and_persist_course_policy(
     db.flush()  # assign IDs before building mapping rows
 
     unmapped_targets: list[str] = []
+    invalid_strengths: list[str] = []
     co_po_mapping = cp_parsed.get("co_po_mapping") or {}
     for co_code, targets in co_po_mapping.items():
         co_row = co_by_code.get(co_code)
         if co_row is None or not isinstance(targets, dict):
             continue
-        for target_code, strength in targets.items():
+        for target_code, raw_strength in targets.items():
+            strength = normalize_strength(raw_strength)
+            if strength is None:
+                # Extraction produced a strength value that isn't 1/2/3 or
+                # H/M/L (e.g. a checkmark with no legend) — skip rather than
+                # guess; surfaced back to the caller so it's visible, not
+                # silently dropped or crashing the whole upload.
+                invalid_strengths.append(f"{co_code} -> {target_code} ({raw_strength!r})")
+                continue
             po_row = po_by_code.get(target_code)
             pso_row = pso_by_code.get(target_code)
             if po_row is not None:
                 db.add(COPOMapping(
                     course_policy_id=policy.id, co_id=co_row.id,
-                    po_id=po_row.id, pso_id=None, strength=int(strength),
+                    po_id=po_row.id, pso_id=None, strength=strength,
                 ))
             elif pso_row is not None:
                 db.add(COPOMapping(
                     course_policy_id=policy.id, co_id=co_row.id,
-                    po_id=None, pso_id=pso_row.id, strength=int(strength),
+                    po_id=None, pso_id=pso_row.id, strength=strength,
                 ))
             else:
                 # Extracted mapping references a PO/PSO code that wasn't
@@ -151,6 +160,8 @@ def process_and_persist_course_policy(
 
     if unmapped_targets:
         validation = {**validation, "unmapped_co_po_targets": unmapped_targets}
+    if invalid_strengths:
+        validation = {**validation, "invalid_co_po_strengths": invalid_strengths}
 
     db.refresh(policy)
     return policy, validation

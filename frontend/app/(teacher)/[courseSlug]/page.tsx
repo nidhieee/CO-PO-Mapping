@@ -16,6 +16,7 @@ import { useClassFilters } from "@/hooks/useClassFilters";
 import { SearchBar } from "@/components/dashboard/SearchBar";
 import type { ClassEntry } from "@/types/classes";
 import { useData } from "@/components/providers/DataProvider";
+import { ClassesLoader } from "@/components/classes/ClassesLoader";
 
 export default function CourseClassesPage({
   params,
@@ -23,7 +24,7 @@ export default function CourseClassesPage({
   params: Promise<{ courseSlug: string }>;
 }) {
   const { courseSlug } = use(params);
-  const { courses, classes, addClass, updateClass, deleteClass } = useData();
+  const { courses, classes, loading, error, addClass, updateClass, deleteClass } = useData();
 
   const courseInfo = courses.find((c) => c.course_slug === courseSlug);
   const courseData = classes[courseSlug];
@@ -51,11 +52,11 @@ export default function CourseClassesPage({
     [localClasses]
   );
 
-  const handleAddClass = (newClass: ClassEntry) => {
+  const handleAddClass = async (newClass: ClassEntry, policyFile?: File | null) => {
     if (editingClass) {
-      updateClass(courseSlug, newClass);
+      await updateClass(courseSlug, newClass);
     } else {
-      addClass(courseSlug, newClass);
+      await addClass(courseSlug, newClass, policyFile);
     }
   };
 
@@ -64,10 +65,14 @@ export default function CourseClassesPage({
     setModalOpen(true);
   };
 
-  const handleDeleteClass = (classSlug: string) => {
-    deleteClass(courseSlug, classSlug);
+  const handleDeleteClass = async (classSlug: string) => {
+    await deleteClass(courseSlug, classSlug);
     setClassToDelete(null);
   };
+
+  if (loading) {
+    return <ClassesLoader />;
+  }
 
   // Fallback if course not found
   if (!courseData && !courseInfo) {
@@ -97,6 +102,11 @@ export default function CourseClassesPage({
   return (
     <div className="w-full font-body overflow-visible">
       <div className="w-full space-y-6 sm:space-y-8">
+      {error && (
+        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
       {/* Header */}
       <section className="mb-8">
         <PageHeader 
@@ -205,7 +215,7 @@ export default function CourseClassesPage({
         onClose={() => setClassToDelete(null)}
         onConfirm={() => {
           if (classToDelete) {
-            handleDeleteClass(classToDelete.class_slug);
+            return handleDeleteClass(classToDelete.class_slug);
           }
         }}
         title="Delete Class"

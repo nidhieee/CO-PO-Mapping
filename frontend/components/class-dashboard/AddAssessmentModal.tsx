@@ -4,13 +4,17 @@ import { Input } from "@/components/shared/Input";
 import { FormEvent, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { CustomSelect } from "@/components/shared/CustomSelect";
+<<<<<<< HEAD
 import { CustomDatePicker } from "@/components/shared/CustomDatePicker";
+=======
+import { ApiError } from "@/services/apiClient";
+>>>>>>> 29967e6e4e5292c56e7a9b8a526b455e81f04c5d
 import type { Assessment } from "./AssessmentGrid";
 
 interface AddAssessmentModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAdd: (assessment: any) => void;
+  onAdd: (assessment: Assessment) => Promise<void>;
   assessments: Assessment[];
 }
 
@@ -42,6 +46,17 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (error) setError("");
+<<<<<<< HEAD
+=======
+    const formData = new FormData(e.currentTarget);
+    const name = formData.get('name') as string;
+    const type = formData.get('type') as string;
+    const marks = Number(formData.get('marks'));
+    const date = formData.get('date') as string;
+    // "description" has no corresponding backend field (AssessmentCreate
+    // has no description column) — collected in the form but intentionally
+    // not sent anywhere; see docs/frontend code needed.md.
+>>>>>>> 29967e6e4e5292c56e7a9b8a526b455e81f04c5d
 
     const isDuplicate = assessments.some(
       (a) => a.name.trim().toLowerCase() === name.trim().toLowerCase()
@@ -53,6 +68,7 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
     }
 
     setSubmitting(true);
+<<<<<<< HEAD
     await new Promise((r) => setTimeout(r, 600));
 
     onAdd({
@@ -72,11 +88,44 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
     setAssessmentType("Mid-Term");
     setAssessmentDate("");
     onClose();
+=======
+    try {
+      await onAdd({
+        id: "",
+        class_id: "",
+        name: name.trim(),
+        type: type,
+        totalMarks: marks,
+        coAttainment: 0,
+        studentCount: 0,
+        lastUpdated: new Date().toISOString().split("T")[0],
+        date: date || null,
+      });
+      setSubmitting(false);
+      onClose();
+    } catch (err) {
+      setSubmitting(false);
+      setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+    }
+>>>>>>> 29967e6e4e5292c56e7a9b8a526b455e81f04c5d
   };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Add New Assessment" className="w-[min(90vw,600px)]">
       <form onSubmit={handleSubmit} className="space-y-4">
+<<<<<<< HEAD
+=======
+        <Input
+          label="Assessment Name"
+          id="name"
+          name="name"
+          required
+          placeholder="e.g. Midterm Exam"
+          onChange={() => setError("")}
+        />
+        {error && <p className="text-xs text-red-500 font-medium -mt-2">{error}</p>}
+
+>>>>>>> 29967e6e4e5292c56e7a9b8a526b455e81f04c5d
         <div>
           <label htmlFor="add-asmt-name" className="mb-1.5 block text-sm font-medium text-foreground">
             Assessment Name <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
@@ -91,6 +140,11 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
             className="w-full rounded-lg border border-border/60 bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-border/70 transition-all duration-200 min-h-[44px] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50"
           />
         </div>
+<<<<<<< HEAD
+=======
+
+        <Input label="Total Marks" id="marks" name="marks" type="number" required min="1" placeholder="100" />
+>>>>>>> 29967e6e4e5292c56e7a9b8a526b455e81f04c5d
 
         {error && <p className="text-xs text-red-500 font-medium -mt-2">{error}</p>}
 

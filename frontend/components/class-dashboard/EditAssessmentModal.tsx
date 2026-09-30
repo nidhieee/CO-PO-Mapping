@@ -4,19 +4,31 @@ import { Input } from "@/components/shared/Input";
 import { FormEvent, useEffect, useState } from "react";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { CustomSelect } from "@/components/shared/CustomSelect";
+<<<<<<< HEAD
 import { CustomDatePicker } from "@/components/shared/CustomDatePicker";
+=======
+import { ApiError } from "@/services/apiClient";
+>>>>>>> 29967e6e4e5292c56e7a9b8a526b455e81f04c5d
 import { Assessment } from "./AssessmentGrid";
 
 interface EditAssessmentModalProps {
   isOpen: boolean;
   onClose: () => void;
   assessment: Assessment | null;
-  onEdit: (assessment: Assessment) => void;
+  onEdit: (assessment: Assessment) => Promise<void>;
   assessments: Assessment[];
 }
 
+interface EditFormData {
+  name: string;
+  type: string;
+  marks: string;
+  date: string;
+  description: string;
+}
+
 export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, assessments }: EditAssessmentModalProps) {
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<EditFormData>({
     name: "",
     type: "Mid-Term",
     marks: "",
@@ -25,9 +37,9 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  
+
   const [showConfirm, setShowConfirm] = useState(false);
-  const [pendingFormData, setPendingFormData] = useState<any>(null);
+  const [pendingFormData, setPendingFormData] = useState<EditFormData | null>(null);
 
   useEffect(() => {
     if (assessment) {
@@ -35,8 +47,11 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
         name: assessment.name,
         type: assessment.type,
         marks: assessment.totalMarks.toString(),
-        date: "2024-03-15", // Mock date
-        description: "Mock description for existing assessment",
+        date: assessment.date || "",
+        // No backend field for this (AssessmentUpdate has no description
+        // column) — kept as a local-only UI field; see docs/frontend code
+        // needed.md.
+        description: "",
       });
       setError("");
       setShowConfirm(false);
@@ -69,23 +84,27 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
     executeSave(formData, false);
   };
 
-  const executeSave = async (data: any, clearData: boolean) => {
+  const executeSave = async (data: EditFormData, clearData: boolean) => {
+    if (!assessment) return;
     setSubmitting(true);
-    await new Promise(r => setTimeout(r, 600));
-
-    if (assessment) {
-      onEdit({
+    try {
+      await onEdit({
         ...assessment,
         name: data.name.trim(),
         type: data.type,
         totalMarks: Number(data.marks),
+        date: data.date || null,
         lastUpdated: new Date().toISOString().split("T")[0],
-        ...(clearData ? { coAttainment: 0, questionCount: undefined } : {})
+        ...(clearData ? { coAttainment: 0, questionCount: undefined } : {}),
       });
+      setSubmitting(false);
+      setShowConfirm(false);
+      onClose();
+    } catch (err) {
+      setSubmitting(false);
+      setShowConfirm(false);
+      setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
     }
-    setSubmitting(false);
-    setShowConfirm(false);
-    onClose();
   };
 
   if (showConfirm) {
@@ -107,7 +126,7 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
             <Button type="button" variant="outline" onClick={() => setShowConfirm(false)} disabled={submitting}>
               Cancel
             </Button>
-            <Button type="button" variant="primary" className="bg-red-600 hover:bg-red-700 text-white border-transparent" onClick={() => executeSave(pendingFormData, true)} disabled={submitting}>
+            <Button type="button" variant="primary" className="bg-red-600 hover:bg-red-700 text-white border-transparent" onClick={() => pendingFormData && executeSave(pendingFormData, true)} disabled={submitting}>
               {submitting ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin mr-2" />
