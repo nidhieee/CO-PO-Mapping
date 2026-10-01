@@ -131,10 +131,6 @@ export function AddClassModal({
     }
 
     setSubmitting(true);
-<<<<<<< HEAD
-    await new Promise((r) => setTimeout(r, 600));
-=======
->>>>>>> 29967e6e4e5292c56e7a9b8a526b455e81f04c5d
 
     const newClass: ClassEntry = {
       id: initialData?.id ?? "",
