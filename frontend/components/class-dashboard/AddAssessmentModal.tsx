@@ -4,6 +4,7 @@ import { Input } from "@/components/shared/Input";
 import { FormEvent, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { CustomSelect } from "@/components/shared/CustomSelect";
+import { CustomDatePicker } from "@/components/shared/CustomDatePicker";
 import { ApiError } from "@/services/apiClient";
 import type { Assessment } from "./AssessmentGrid";
 
@@ -14,14 +15,35 @@ interface AddAssessmentModalProps {
   assessments: Assessment[];
 }
 
+const ASSESSMENT_TYPE_OPTIONS = [
+  { label: "Mid-Term", value: "Mid-Term" },
+  { label: "Quiz", value: "Quiz" },
+  { label: "Project", value: "Project" },
+  { label: "Research", value: "Research" },
+  { label: "Presentation", value: "Presentation" },
+  { label: "Tutorial", value: "Tutorial" },
+  { label: "Practical", value: "Practical" },
+  { label: "Class Participation", value: "Class Participation" },
+];
+
 export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddAssessmentModalProps) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [assessmentType, setAssessmentType] = useState("Mid-Term");
+  const [assessmentDate, setAssessmentDate] = useState("");
+  const [name, setName] = useState("");
+  const [marks, setMarks] = useState("");
+
+  // Button is active only when all required fields are filled
+  const isFormValid =
+    name.trim().length > 0 &&
+    marks !== "" && Number(marks) >= 1 &&
+    assessmentDate !== "";
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (error) setError("");
+
     const formData = new FormData(e.currentTarget);
     const name = formData.get('name') as string;
     const type = formData.get('type') as string;
@@ -31,8 +53,9 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
     // has no description column) — collected in the form but intentionally
     // not sent anywhere; see docs/frontend code needed.md.
 
+
     const isDuplicate = assessments.some(
-      a => a.name.trim().toLowerCase() === name.trim().toLowerCase()
+      (a) => a.name.trim().toLowerCase() === name.trim().toLowerCase()
     );
 
     if (isDuplicate) {
@@ -75,38 +98,64 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
         {error && <p className="text-xs text-red-500 font-medium -mt-2">{error}</p>}
 
         <div>
-          <label htmlFor="type" className="mb-1.5 block text-sm font-medium text-foreground">
-            Assessment Type <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
+          <label htmlFor="add-asmt-name" className="mb-1.5 block text-sm font-medium text-foreground">
+            Assessment Name <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
           </label>
-          <CustomSelect
-            id="type"
-            name="type"
+          <input
+            id="add-asmt-name"
+            type="text"
             required
-            value={assessmentType}
-            onChange={setAssessmentType}
-            options={[
-              { label: "Mid-Term", value: "Mid-Term" },
-              { label: "Quiz", value: "Quiz" },
-              { label: "Project", value: "Project" },
-              { label: "Research", value: "Research" },
-              { label: "Presentation", value: "Presentation" },
-              { label: "Tutorial", value: "Tutorial" },
-              { label: "Practical", value: "Practical" },
-              { label: "Class Participation", value: "Class Participation" },
-            ]}
+            value={name}
+            onChange={(e) => { setName(e.target.value); if (error) setError(""); }}
+            placeholder="e.g. Midterm Exam"
+            className="w-full rounded-lg border border-border/60 bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-border/70 transition-all duration-200 min-h-[44px] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50"
           />
         </div>
 
         <Input label="Total Marks" id="marks" name="marks" type="number" required min="1" placeholder="100" />
 
-        <Input label="Assessment Date" id="date" name="date" type="date" required />
+        {error && <p className="text-xs text-red-500 font-medium -mt-2">{error}</p>}
+
+        <CustomSelect
+          id="add-asmt-type"
+          label="Assessment Type"
+          required
+          value={assessmentType}
+          onChange={setAssessmentType}
+          options={ASSESSMENT_TYPE_OPTIONS}
+        />
 
         <div>
-          <label htmlFor="description" className="mb-1.5 block text-sm font-medium text-foreground">
+          <label htmlFor="add-asmt-marks" className="mb-1.5 block text-sm font-medium text-foreground">
+            Total Marks <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
+          </label>
+          <input
+            id="add-asmt-marks"
+            type="number"
+            required
+            min="1"
+            value={marks}
+            onChange={(e) => setMarks(e.target.value)}
+            placeholder="100"
+            className="w-full rounded-lg border border-border/60 bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-border/70 transition-all duration-200 min-h-[44px] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50"
+          />
+        </div>
+
+        <CustomDatePicker
+          id="add-asmt-date"
+          label="Assessment Date"
+          required
+          value={assessmentDate}
+          onChange={setAssessmentDate}
+          placeholder="Select assessment date"
+        />
+
+        <div>
+          <label htmlFor="add-asmt-desc" className="mb-1.5 block text-sm font-medium text-foreground">
             Description
           </label>
           <textarea
-            id="description"
+            id="add-asmt-desc"
             name="description"
             rows={3}
             className="w-full rounded-xl border border-border/60 bg-white px-4 py-2.5 text-sm text-foreground focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 resize-none"
@@ -118,7 +167,7 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
           <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
-          <Button type="submit" variant="primary" disabled={submitting}>
+          <Button type="submit" variant="primary" disabled={submitting || !isFormValid}>
             {submitting ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin mr-2" />

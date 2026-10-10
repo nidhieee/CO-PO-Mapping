@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Filter } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CustomSelect } from "@/components/shared/CustomSelect";
 
 interface UnifiedFiltersProps {
   yearFilter: string;
@@ -10,6 +11,20 @@ interface UnifiedFiltersProps {
   streamFilter: string;
   setStreamFilter: (val: string) => void;
 }
+
+const YEAR_OPTIONS = [
+  { value: "All Years", label: "All Years" },
+  { value: "2024-25", label: "2024-25" },
+  { value: "2023-24", label: "2023-24" },
+  { value: "2025-26", label: "2025-26" },
+];
+
+const STREAM_OPTIONS = [
+  { value: "All Streams", label: "All Streams" },
+  { value: "BTech CE", label: "BTech CE" },
+  { value: "BTech AIDS", label: "BTech AIDS" },
+  { value: "MBA Tech", label: "MBA Tech" },
+];
 
 export function UnifiedFilters({
   yearFilter,
@@ -26,11 +41,9 @@ export function UnifiedFilters({
         setOpen(false);
       }
     };
-
     const handleEscape = (e: KeyboardEvent) => {
       if (open && e.key === "Escape") setOpen(false);
     };
-
     document.addEventListener("mousedown", handleOutsideClick);
     document.addEventListener("keydown", handleEscape);
     return () => {
@@ -38,6 +51,9 @@ export function UnifiedFilters({
       document.removeEventListener("keydown", handleEscape);
     };
   }, [open]);
+
+  const hasActiveFilters =
+    yearFilter !== "All Years" || streamFilter !== "All Streams";
 
   return (
     <div className="relative" ref={menuRef}>
@@ -53,6 +69,11 @@ export function UnifiedFilters({
       >
         <Filter className="h-4 w-4" />
         Filters
+        {hasActiveFilters && (
+          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#890000] text-[9px] font-bold text-white">
+            {[yearFilter !== "All Years", streamFilter !== "All Streams"].filter(Boolean).length}
+          </span>
+        )}
       </button>
 
       {open && (
@@ -62,34 +83,25 @@ export function UnifiedFilters({
               <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-gray-500">
                 Academic Year
               </label>
-              <select
-                value={yearFilter || ""}
-                onChange={(e) => setYearFilter(e.target.value)}
-                className="w-full rounded-lg border border-[#890000]/20 bg-white px-3 py-2 text-sm text-foreground focus:border-[#890000] focus:ring-0 focus:outline-none appearance-none cursor-pointer bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23b1abab%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-10"
-              >
-                <option value="All Years">All Years</option>
-                <option value="2024-25">2024-25</option>
-                <option value="2023-24">2023-24</option>
-                <option value="2025-26">2025-26</option>
-              </select>
+              <CustomSelect
+                value={yearFilter || "All Years"}
+                onChange={setYearFilter}
+                options={YEAR_OPTIONS}
+              />
             </div>
-            
+
             <div>
               <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-gray-500">
                 Stream
               </label>
-              <select
-                value={streamFilter || ""}
-                onChange={(e) => setStreamFilter(e.target.value)}
-                className="w-full rounded-lg border border-[#890000]/20 bg-white px-3 py-2 text-sm text-foreground focus:border-[#890000] focus:ring-0 focus:outline-none appearance-none cursor-pointer bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23b1abab%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-10"
-              >
-                <option value="All Streams">All Streams</option>
-                <option value="BTech CE">BTech CE</option>
-                <option value="BTech AIDS">BTech AIDS</option>
-                <option value="MBA Tech">MBA Tech</option>
-              </select>
+              <CustomSelect
+                value={streamFilter || "All Streams"}
+                onChange={setStreamFilter}
+                options={STREAM_OPTIONS}
+              />
             </div>
           </div>
+
           <div className="mt-4 pt-4 border-t border-border/40">
             <button
               onClick={() => {

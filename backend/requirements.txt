@@ -8,3 +8,4 @@ openpyxl
 sqlalchemy
 psycopg[binary]
 alembic
+httpx

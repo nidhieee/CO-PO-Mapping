@@ -9,7 +9,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "CO-PO Mapping System — Teacher Dashboard",
+  title: "AttainX- CO-PO Mapping System",
   description:
     "AI-Based Automated Course Outcome & Program Outcome Mapping and Calculation System. Manage courses, classes, and assessments.",
 };

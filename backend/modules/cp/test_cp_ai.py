@@ -16,7 +16,7 @@ from modules.cp.cp_parser_ai import parse_cp_ai
 # CHANGE THIS TO YOUR COURSE POLICY PDF
 # =====================================================
 
-PDF_PATH = r"C:\Users\MANAV\OneDrive\Desktop\CO-PO-Mapping\test_cp\CP_Discrete Mathematocs_III_ BTech MBA Tech _AY 2025-26.pdf"
+PDF_PATH = r"C:\Users\NIDHI\Desktop\AI based automated CO-PO mapping and calculation system\test_cp\Course Policy_SQA_SemVI_AY25-26.pdf"
 
 
 def main():

@@ -4,6 +4,7 @@ import { Input } from "@/components/shared/Input";
 import { FormEvent, useEffect, useState } from "react";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { CustomSelect } from "@/components/shared/CustomSelect";
+import { CustomDatePicker } from "@/components/shared/CustomDatePicker";
 import { ApiError } from "@/services/apiClient";
 import { Assessment } from "./AssessmentGrid";
 
@@ -186,13 +187,13 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
           onChange={(e) => setFormData({...formData, marks: e.target.value})}
         />
 
-        <Input 
-          label="Assessment Date" 
-          id="edit-date" 
-          type="date" 
-          required 
+        <CustomDatePicker
+          id="edit-date"
+          label="Assessment Date"
+          required
           value={formData.date}
-          onChange={(e) => setFormData({...formData, date: e.target.value})}
+          onChange={(val) => setFormData({...formData, date: val})}
+          placeholder="Select assessment date"
         />
 
         <div>
