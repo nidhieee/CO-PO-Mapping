@@ -19,8 +19,10 @@ export function ClassCard({ classEntry, courseSlug, onEdit, onDelete }: ClassCar
     class_name,
     class_slug,
     division,
+    branch,
     semester,
     student_strength,
+    academic_year,
   } = classEntry;
 
   const handleEdit = (e: React.MouseEvent) => {
@@ -46,8 +48,11 @@ export function ClassCard({ classEntry, courseSlug, onEdit, onDelete }: ClassCar
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-2">
-          <div className="flex">
+          <div className="flex flex-wrap gap-1.5">
             <InfoBadge>Sem-{semester} | Div {division}</InfoBadge>
+            {branch && (
+              <InfoBadge>{branch}</InfoBadge>
+            )}
           </div>
           
           <CardContextMenu>

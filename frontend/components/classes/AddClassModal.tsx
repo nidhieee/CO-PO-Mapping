@@ -5,32 +5,37 @@ import { X, Plus, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/shared/Button";
 import { ModalCloseButton } from "@/components/shared/ModalCloseButton";
+import { CustomSelect } from "@/components/shared/CustomSelect";
 import FileUpload from "@/components/shared/FileUpload";
 import type { ClassEntry } from "@/types/classes";
 import { useData } from "@/components/providers/DataProvider";
+import { ApiError } from "@/services/apiClient";
 
 interface AddClassModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAdd: (newClass: ClassEntry) => void;
+  onAdd: (newClass: ClassEntry, policyFile?: File | null) => Promise<void>;
   courseSlug: string;
   initialData?: ClassEntry | null;
 }
 
-const SEMESTER_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const SEMESTER_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((s) => ({
+  value: String(s),
+  label: `Semester ${s}`,
+}));
 
 const ACADEMIC_YEAR_OPTIONS = [
-  "2024-25",
-  "2023-24",
-  "2025-26",
+  { value: "2024-25", label: "2024-25" },
+  { value: "2023-24", label: "2023-24" },
+  { value: "2025-26", label: "2025-26" },
 ];
 
-const DIVISION_OPTIONS = ["A", "B", "C", "D"];
+const DIVISION_OPTIONS = ["A", "B", "C", "D"].map((d) => ({ value: d, label: d }));
 
 const STREAM_OPTIONS = [
-  "BTech CE",
-  "BTech AIDS",
-  "MBA Tech",
+  { value: "BTech CE", label: "BTech CE" },
+  { value: "BTech AIDS", label: "BTech AIDS" },
+  { value: "MBA Tech", label: "MBA Tech" },
 ];
 
 function generateSlug(name: string, year: string): string {
@@ -47,10 +52,10 @@ export function AddClassModal({
   const { classes } = useData();
   const [className, setClassName] = useState("");
   const [strength, setStrength] = useState("");
-  const [academicYear, setAcademicYear] = useState(ACADEMIC_YEAR_OPTIONS[0]);
-  const [semester, setSemester] = useState<number>(5);
-  const [division, setDivision] = useState(DIVISION_OPTIONS[0]);
-  const [stream, setStream] = useState(STREAM_OPTIONS[0]);
+  const [academicYear, setAcademicYear] = useState(ACADEMIC_YEAR_OPTIONS[0].value);
+  const [semester, setSemester] = useState<string>("5");
+  const [division, setDivision] = useState(DIVISION_OPTIONS[0].value);
+  const [stream, setStream] = useState(STREAM_OPTIONS[0].value);
   const [policyFile, setPolicyFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -58,10 +63,10 @@ export function AddClassModal({
   const resetForm = useCallback(() => {
     setClassName("");
     setStrength("");
-    setAcademicYear(ACADEMIC_YEAR_OPTIONS[0]);
-    setSemester(5);
-    setDivision(DIVISION_OPTIONS[0]);
-    setStream(STREAM_OPTIONS[0]);
+    setAcademicYear(ACADEMIC_YEAR_OPTIONS[0].value);
+    setSemester("5");
+    setDivision(DIVISION_OPTIONS[0].value);
+    setStream(STREAM_OPTIONS[0].value);
     setPolicyFile(null);
     setErrors({});
     setSubmitting(false);
@@ -77,9 +82,13 @@ export function AddClassModal({
       setClassName(initialData.class_name);
       setStrength(initialData.student_strength.toString());
       setAcademicYear(initialData.academic_year);
-      setSemester(initialData.semester);
-      setDivision(initialData.division || DIVISION_OPTIONS[0]);
-      setStream(STREAM_OPTIONS.includes(initialData.branch) ? initialData.branch : STREAM_OPTIONS[0]);
+      setSemester(String(initialData.semester));
+      setDivision(initialData.division || DIVISION_OPTIONS[0].value);
+      setStream(
+        STREAM_OPTIONS.map((s) => s.value).includes(initialData.branch)
+          ? initialData.branch
+          : STREAM_OPTIONS[0].value
+      );
     } else if (!isOpen) {
       resetForm();
     }
@@ -98,7 +107,8 @@ export function AddClassModal({
     return Object.keys(newErrors).length === 0;
   };
 
-  const isFormValid = className.trim() && academicYear && division && stream && (initialData || policyFile);
+  const isFormValid =
+    className.trim() && academicYear && division && stream && (initialData || policyFile);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -107,34 +117,46 @@ export function AddClassModal({
     const courseData = classes[courseSlug];
     if (courseData) {
       const isDuplicate = courseData.classes.some(
-        c => c.class_name.trim().toLowerCase() === className.trim().toLowerCase() &&
-             c.class_slug !== initialData?.class_slug
+        (c) =>
+          c.class_name.trim().toLowerCase() === className.trim().toLowerCase() &&
+          c.class_slug !== initialData?.class_slug
       );
       if (isDuplicate) {
-        setErrors((prev) => ({ ...prev, className: "A class with this name already exists in this course." }));
+        setErrors((prev) => ({
+          ...prev,
+          className: "A class with this name already exists in this course.",
+        }));
         return;
       }
     }
 
     setSubmitting(true);
 
-    // Simulate network delay
-    await new Promise((r) => setTimeout(r, 600));
-
     const newClass: ClassEntry = {
-      ...initialData,
+      id: initialData?.id ?? "",
+      course_id: initialData?.course_id ?? courseSlug,
       class_name: className.trim(),
-      class_slug: initialData ? initialData.class_slug : generateSlug(className.trim(), academicYear),
+      class_slug: initialData
+        ? initialData.class_slug
+        : generateSlug(className.trim(), academicYear),
       division,
       branch: stream,
-      semester,
+      semester: Number(semester),
       student_strength: Number(strength),
       academic_year: academicYear,
       last_updated: new Date().toISOString().split("T")[0],
-    } as ClassEntry;
+    };
 
-    onAdd(newClass);
-    handleClose();
+    try {
+      await onAdd(newClass, policyFile);
+      handleClose();
+    } catch (err) {
+      setSubmitting(false);
+      setErrors((prev) => ({
+        ...prev,
+        submit: err instanceof ApiError ? err.message : "Something went wrong. Please try again.",
+      }));
+    }
   };
 
   if (!isOpen) return null;
@@ -180,7 +202,8 @@ export function AddClassModal({
                 value={className}
                 onChange={(e) => {
                   setClassName(e.target.value);
-                  if (!e.target.value.trim()) setErrors((p) => ({ ...p, className: "Class name is required." }));
+                  if (!e.target.value.trim())
+                    setErrors((p) => ({ ...p, className: "Class name is required." }));
                   else if (errors.className) setErrors((p) => ({ ...p, className: "" }));
                 }}
                 placeholder="e.g. TE-COMP-C"
@@ -198,7 +221,7 @@ export function AddClassModal({
               )}
             </div>
 
-            {/* Class Strength */}
+            {/* Class Strength — plain number input, no slider */}
             <div>
               <label
                 htmlFor="add-class-strength"
@@ -219,10 +242,9 @@ export function AddClassModal({
                 className={cn(
                   "w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-foreground placeholder:text-border/70",
                   "transition-all duration-200 min-h-[44px]",
+                  "[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
                   "focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50",
-                  errors.strength
-                    ? "border-red-400 focus:ring-red-200"
-                    : "border-border/60"
+                  errors.strength ? "border-red-400 focus:ring-red-200" : "border-border/60"
                 )}
               />
               {errors.strength && (
@@ -233,165 +255,85 @@ export function AddClassModal({
             {/* Row 1: Academic Year and Stream */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {/* Academic Year */}
-              <div>
-                <label
-                  htmlFor="add-class-year"
-                  className="mb-1.5 block text-sm font-medium text-foreground"
-                >
-                  Academic Year <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
-                </label>
-                <select
-                  id="add-class-year"
-                  value={academicYear}
-                  onChange={(e) => {
-                    setAcademicYear(e.target.value);
-                    if (errors.academicYear) setErrors((p) => ({ ...p, academicYear: "" }));
-                  }}
-                  className={cn(
-                    "w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-foreground",
-                    "transition-all duration-200 min-h-[44px] cursor-pointer appearance-none",
-                    "focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50",
-                    "bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23b1abab%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-10",
-                    errors.academicYear
-                      ? "border-red-400"
-                      : "border-border/60"
-                  )}
-                >
-                  {ACADEMIC_YEAR_OPTIONS.map((yr) => (
-                    <option key={yr} value={yr}>
-                      {yr}
-                    </option>
-                  ))}
-                </select>
-                {errors.academicYear && (
-                  <p className="mt-1 text-xs text-red-500">
-                    {errors.academicYear}
-                  </p>
-                )}
-              </div>
+              <CustomSelect
+                id="add-class-year"
+                label="Academic Year"
+                required
+                value={academicYear}
+                onChange={(val) => {
+                  setAcademicYear(val);
+                  if (errors.academicYear) setErrors((p) => ({ ...p, academicYear: "" }));
+                }}
+                options={ACADEMIC_YEAR_OPTIONS}
+                error={errors.academicYear}
+              />
 
               {/* Stream */}
-              <div>
-                <label
-                  htmlFor="add-class-stream"
-                  className="mb-1.5 block text-sm font-medium text-foreground"
-                >
-                  Stream <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
-                </label>
-                <select
-                  id="add-class-stream"
-                  value={stream}
-                  onChange={(e) => {
-                    setStream(e.target.value);
-                    if (errors.stream) setErrors((p) => ({ ...p, stream: "" }));
-                  }}
-                  className={cn(
-                    "w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-foreground",
-                    "transition-all duration-200 min-h-[44px] cursor-pointer appearance-none",
-                    "focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50",
-                    "bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23b1abab%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-10",
-                    errors.stream ? "border-red-400" : "border-border/60"
-                  )}
-                >
-                  {STREAM_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-                {errors.stream && (
-                  <p className="mt-1 text-xs text-red-500">
-                    {errors.stream}
-                  </p>
-                )}
-              </div>
+              <CustomSelect
+                id="add-class-stream"
+                label="Stream"
+                required
+                value={stream}
+                onChange={(val) => {
+                  setStream(val);
+                  if (errors.stream) setErrors((p) => ({ ...p, stream: "" }));
+                }}
+                options={STREAM_OPTIONS}
+                error={errors.stream}
+              />
             </div>
 
             {/* Row 2: Semester and Division */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {/* Semester */}
-              <div>
-                <label
-                  htmlFor="add-class-semester"
-                  className="mb-1.5 block text-sm font-medium text-foreground"
-                >
-                  Semester <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
-                </label>
-                <select
-                  id="add-class-semester"
-                  value={semester}
-                  onChange={(e) => setSemester(Number(e.target.value))}
-                  className={cn(
-                    "w-full rounded-lg border border-border/60 bg-white px-3.5 py-2.5 text-sm text-foreground",
-                    "transition-all duration-200 min-h-[44px] cursor-pointer appearance-none",
-                    "focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50",
-                    "bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23b1abab%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-10"
-                  )}
-                >
-                  {SEMESTER_OPTIONS.map((s) => (
-                    <option key={s} value={s}>
-                      Semester {s}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <CustomSelect
+                id="add-class-semester"
+                label="Semester"
+                required
+                value={semester}
+                onChange={(val) => setSemester(val)}
+                options={SEMESTER_OPTIONS}
+              />
 
               {/* Division */}
-              <div>
-                <label
-                  htmlFor="add-class-division"
-                  className="mb-1.5 block text-sm font-medium text-foreground"
-                >
-                  Division <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
-                </label>
-                <select
-                  id="add-class-division"
-                  value={division}
-                  onChange={(e) => {
-                    setDivision(e.target.value);
-                    if (errors.division) setErrors((p) => ({ ...p, division: "" }));
-                  }}
-                  className={cn(
-                    "w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-foreground",
-                    "transition-all duration-200 min-h-[44px] cursor-pointer appearance-none",
-                    "focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50",
-                    "bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2216%22%20height%3D%2216%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%23b1abab%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22m6%209%206%206%206-6%22%2F%3E%3C%2Fsvg%3E')] bg-[length:16px] bg-[right_12px_center] bg-no-repeat pr-10",
-                    errors.division ? "border-red-400" : "border-border/60"
-                  )}
-                >
-                  {DIVISION_OPTIONS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
-                {errors.division && (
-                  <p className="mt-1 text-xs text-red-500">
-                    {errors.division}
-                  </p>
-                )}
-              </div>
+              <CustomSelect
+                id="add-class-division"
+                label="Division"
+                required
+                value={division}
+                onChange={(val) => {
+                  setDivision(val);
+                  if (errors.division) setErrors((p) => ({ ...p, division: "" }));
+                }}
+                options={DIVISION_OPTIONS}
+                error={errors.division}
+              />
             </div>
 
             {/* Course Policy Upload (Only for New Classes) */}
             {!initialData && (
               <div>
                 <FileUpload
-                label="Course Policy"
-                required
-                accept=".pdf"
-                file={policyFile}
-                error={errors.policyFile}
-                onChange={(file) => {
-                  setPolicyFile(file);
-                  if (!file) setErrors((p) => ({ ...p, policyFile: "Course Policy is required." }));
-                  else if (errors.policyFile) setErrors((p) => ({ ...p, policyFile: "" }));
-                }}
-              />
-              {errors.policyFile && (
-                <p className="mt-1 text-xs text-red-500">{errors.policyFile}</p>
+                  label="Course Policy"
+                  required
+                  accept=".pdf"
+                  file={policyFile}
+                  error={errors.policyFile}
+                  onChange={(file) => {
+                    setPolicyFile(file);
+                    if (!file)
+                      setErrors((p) => ({ ...p, policyFile: "Course Policy is required." }));
+                    else if (errors.policyFile) setErrors((p) => ({ ...p, policyFile: "" }));
+                  }}
+                />
+                {errors.policyFile && (
+                  <p className="mt-1 text-xs text-red-500">{errors.policyFile}</p>
                 )}
               </div>
+            )}
+
+            {errors.submit && (
+              <p className="text-xs text-red-500 font-medium">{errors.submit}</p>
             )}
 
             {/* Actions */}

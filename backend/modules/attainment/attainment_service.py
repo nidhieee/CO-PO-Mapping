@@ -33,7 +33,7 @@ if not logger.handlers:
 # QUESTION ID NORMALIZATION
 # ══════════════════════════════════════════════════════════════════
 
-def _normalize_question_id(raw: str) -> str:
+def normalize_question_id(raw: str) -> str:
     """
     Normalize a question identifier for safe matching between QP and Marks.
 
@@ -79,7 +79,7 @@ def _build_qp_question_lookup(qp_parsed: dict) -> Dict[str, dict]:
         if not raw_q_no or not co_ids or max_marks <= 0:
             continue
 
-        norm_key = _normalize_question_id(raw_q_no)
+        norm_key = normalize_question_id(raw_q_no)
         if not norm_key:
             continue
 
@@ -126,7 +126,7 @@ def _extract_marks_by_question(marks_result: dict) -> Dict[str, List[float]]:
             if not q_id:
                 continue
 
-            norm_key = _normalize_question_id(q_id)
+            norm_key = normalize_question_id(q_id)
             if not norm_key:
                 continue
 
@@ -154,7 +154,7 @@ def _get_parent_question_id(raw: str) -> str:
     Extract parent question ID from a normalized or raw question string.
     Examples: 'q1(a)(i)' -> 'q1', 'q2(a)' -> 'q2', 'q3' -> 'q3', '1a' -> '1'
     """
-    norm = _normalize_question_id(raw)
+    norm = normalize_question_id(raw)
     m = re.match(r'^([a-z]*\d+)', norm)
     if m:
         return m.group(1)
@@ -189,7 +189,7 @@ def _resolve_questions_against_marks(
         exact_matches = []
         unmatched = []
         for q in q_list:
-            norm_key = _normalize_question_id(q["raw_q_no"])
+            norm_key = normalize_question_id(q["raw_q_no"])
             if norm_key in marks_lookup:
                 exact_matches.append(q)
             else:
@@ -198,7 +198,7 @@ def _resolve_questions_against_marks(
         # Case A: All subquestions have exact match
         if len(exact_matches) == len(q_list):
             for q in exact_matches:
-                norm_key = _normalize_question_id(q["raw_q_no"])
+                norm_key = normalize_question_id(q["raw_q_no"])
                 resolved.append({
                     "question_no": q["raw_q_no"],
                     "source_type": "exact",
@@ -247,7 +247,7 @@ def _resolve_questions_against_marks(
                 )
 
             for q in exact_matches:
-                norm_key = _normalize_question_id(q["raw_q_no"])
+                norm_key = normalize_question_id(q["raw_q_no"])
                 resolved.append({
                     "question_no": q["raw_q_no"],
                     "source_type": "exact",

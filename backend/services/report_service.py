@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from models import Document, Report
 from modules.report.report_generator import generate_report
 from services.attainment_calc_service import get_attainment_calculation
-from services.errors import NotFoundError
+from services.errors import NotFoundError, ReportGenerationError
 
 OUTPUT_DIR = os.path.join("output", "reports")
 
@@ -77,11 +77,14 @@ def generate_and_persist_report(
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     path = _report_path(report.id)
-    with open(path, "wb") as f:
-        f.write(report_bytes)
+    try:
+        with open(path, "wb") as f:
+            f.write(report_bytes)
+    except OSError as exc:
+        raise ReportGenerationError(f"Could not write report file to disk: {exc}") from exc
 
     document = Document(
-        class_id=None,
+        class_id=calculation.assessment.class_id,
         document_type="REPORT",
         file_name=f"{report.id}.xlsx",
         storage_path=path,

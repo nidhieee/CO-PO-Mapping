@@ -1,14 +1,23 @@
 # Python
 __pycache__/
 *.pyc
+backend/__pycache__/
+backend/venv/
 
 # Next.js
 frontend/node_modules/
+node_modules/
 frontend/.next/
+.next/
 
 # Environment files
 .env
 .env.local
+frontend/.env.local
+backend/.env
+
+# Output files
+backend/output/*.xlsx
 
 # OS files
 .DS_Store
@@ -20,6 +29,8 @@ frontend/.next/
 *.log
 
 # Local test files
-qp_cap/
 test_cp/
 test_qp/
+
+# Debug LLM output dumped by the modules/cp and modules/qp test scripts
+*_ai_output.json

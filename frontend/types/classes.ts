@@ -1,4 +1,9 @@
 export interface ClassEntry {
+  /** Backend UUID. `class_slug` below is also populated with this same
+   * value (see frontend/services and DataProvider.tsx) — the backend has
+   * no separate slug concept. */
+  id: string;
+  course_id: string;
   class_name: string;
   class_slug: string;
   division: string;

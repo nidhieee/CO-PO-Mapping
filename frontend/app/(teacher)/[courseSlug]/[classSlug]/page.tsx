@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState, useEffect } from "react";
+import { use } from "react";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ClassInfo } from "@/components/class-dashboard/ClassInfo";
 import { ChartsSection } from "@/components/class-dashboard/ChartsSection";
@@ -15,33 +15,32 @@ export default function ClassDashboardPage({
   params: Promise<{ courseSlug: string; classSlug: string }>;
 }) {
   const resolvedParams = use(params);
-  const { courses, classes, assessments: globalAssessments, addAssessment, updateAssessment, deleteAssessment } = useData();
-
-  const [loading, setLoading] = useState(true);
+  const {
+    courses,
+    classes,
+    assessments: globalAssessments,
+    loading,
+    error,
+    addAssessment,
+    updateAssessment,
+    deleteAssessment,
+  } = useData();
 
   const courseInfo = courses.find((c) => c.course_slug === resolvedParams.courseSlug);
   const classInfo = classes[resolvedParams.courseSlug]?.classes.find((c) => c.class_slug === resolvedParams.classSlug);
-  
+
   const assessments = globalAssessments[resolvedParams.classSlug] || [];
 
-  // Simulate network loading
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setLoading(false);
-    }, 800); // 800ms loading simulation
-    return () => clearTimeout(timer);
-  }, []);
-
-  const handleAddAssessment = (newAssessment: Assessment) => {
-    addAssessment(resolvedParams.classSlug, newAssessment);
+  const handleAddAssessment = async (newAssessment: Assessment) => {
+    await addAssessment(resolvedParams.classSlug, newAssessment);
   };
 
-  const handleEditAssessment = (updatedAssessment: Assessment) => {
-    updateAssessment(resolvedParams.classSlug, updatedAssessment);
+  const handleEditAssessment = async (updatedAssessment: Assessment) => {
+    await updateAssessment(resolvedParams.classSlug, updatedAssessment);
   };
 
-  const handleDeleteAssessment = (assessmentId: string) => {
-    deleteAssessment(resolvedParams.classSlug, assessmentId);
+  const handleDeleteAssessment = async (assessmentId: string) => {
+    await deleteAssessment(resolvedParams.classSlug, assessmentId);
   };
 
   // Format slugs into readable names
@@ -70,7 +69,12 @@ export default function ClassDashboardPage({
   return (
     <div className="w-full font-body animate-in fade-in duration-500 overflow-visible">
       <div className="w-full space-y-8">
-        <PageHeader 
+        {error && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+        <PageHeader
           title={className}
           breadcrumbs={[
             { label: "Dashboard", href: "/dashboard" },

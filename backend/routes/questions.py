@@ -11,6 +11,7 @@ from database import get_db
 from schemas.question import QuestionRead, QuestionUploadResult
 from services import question_service
 from services.errors import AIExtractionError, UnsupportedFileTypeError
+from services.file_utils import read_upload_limited
 
 router = APIRouter(tags=["Questions"])
 
@@ -42,7 +43,7 @@ async def upload_questions(
     if not file.filename.lower().endswith(".pdf"):
         raise UnsupportedFileTypeError("Only PDF files are accepted for a Question Paper.")
 
-    content = await file.read()
+    content = await read_upload_limited(file)
     try:
         questions, validation = question_service.process_and_persist_questions(
             db, assessment_id=assessment_id, course_policy_id=course_policy_id,

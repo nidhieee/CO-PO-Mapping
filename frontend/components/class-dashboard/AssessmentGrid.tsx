@@ -7,23 +7,35 @@ import { EditAssessmentModal } from "./EditAssessmentModal";
 import { DeleteAssessmentModal } from "./DeleteAssessmentModal";
 
 export interface Assessment {
+  /** Backend UUID (also used as the assessment's URL segment — see the
+   * [assessmentSlug] page's lookup). */
   id: string;
+  class_id: string;
   name: string;
   type: string;
   totalMarks: number;
+  /** No single backend field for this — see services/attainment.ts's
+   * overallAttainmentPercentage() (documented assumption: simple average
+   * of the latest calculation's per-CO attainment percentages). Stays 0
+   * ("not yet generated") on the grid until the assessment's workspace has
+   * actually run a calculation — see docs/backend code needed.md. */
   coAttainment: number;
   questionCount?: number;
   studentCount: number;
   lastUpdated?: string;
+  /** ISO date (YYYY-MM-DD), from the backend's Assessment.date. */
+  date?: string | null;
+  /** Backend Assessment.status (e.g. "CREATED"). */
+  status?: string;
 }
 
 interface AssessmentGridProps {
   assessments: Assessment[];
   courseSlug: string;
   classSlug: string;
-  onAdd: (assessment: Assessment) => void;
-  onEdit: (assessment: Assessment) => void;
-  onDelete: (assessmentId: string) => void;
+  onAdd: (assessment: Assessment) => Promise<void>;
+  onEdit: (assessment: Assessment) => Promise<void>;
+  onDelete: (assessmentId: string) => Promise<void>;
 }
 
 export function AssessmentGrid({ assessments, courseSlug, classSlug, onAdd, onEdit, onDelete }: AssessmentGridProps) {
@@ -89,13 +101,14 @@ export function AssessmentGrid({ assessments, courseSlug, classSlug, onAdd, onEd
         assessments={assessments}
       />
       
-      <DeleteAssessmentModal 
-        isOpen={isDeleteModalOpen} 
+      <DeleteAssessmentModal
+        isOpen={isDeleteModalOpen}
         onClose={() => {
           setIsDeleteModalOpen(false);
           setSelectedAssessment(null);
-        }} 
+        }}
         assessment={selectedAssessment}
+        onDelete={onDelete}
       />
     </div>
   );

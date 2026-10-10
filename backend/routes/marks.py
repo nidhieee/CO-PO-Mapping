@@ -14,6 +14,7 @@ from database import get_db
 from schemas.marks import MarksUploadRead, MarksUploadResult
 from services import marks_upload_service
 from services.errors import AIExtractionError, UnsupportedFileTypeError
+from services.file_utils import read_upload_limited
 
 router = APIRouter(tags=["Marks"])
 
@@ -43,7 +44,7 @@ async def upload_marks(
     if not (file.filename.lower().endswith(".xlsx") or file.filename.lower().endswith(".xls")):
         raise UnsupportedFileTypeError("Only .xlsx or .xls files are accepted for Student Marks.")
 
-    content = await file.read()
+    content = await read_upload_limited(file)
     marks_upload, validation = marks_upload_service.process_and_persist_marks_upload(
         db, assessment_id=assessment_id, content=content, filename=file.filename,
     )

@@ -1,8 +1,8 @@
-export const APP_NAME = "CO-PO Mapping System";
+export const APP_NAME = "AttainX";
 export const APP_DESCRIPTION =
   "AI-Based Automated Course Outcome & Program Outcome Mapping and Calculation System";
 
-export const NAV_TITLE = "CO-PO Mapping";
+export const NAV_TITLE = "AttainX";
 
 export const FOOTER_TEXT = `© ${new Date().getFullYear()} ${APP_NAME}. All rights reserved.`;
 
