@@ -1,4 +1,5 @@
 import { Modal } from "@/components/shared/Modal";
+import { FormModal } from "@/components/shared/FormModal";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
 import { FormEvent, useState } from "react";
@@ -7,6 +8,7 @@ import { CustomSelect } from "@/components/shared/CustomSelect";
 import { CustomDatePicker } from "@/components/shared/CustomDatePicker";
 import { ApiError } from "@/services/apiClient";
 import { Assessment } from "./AssessmentGrid";
+import { ASSESSMENT_TYPE_OPTIONS } from "./AddAssessmentModal";
 
 interface EditAssessmentModalProps {
   isOpen: boolean;
@@ -136,8 +138,31 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Edit Assessment" className="w-[min(90vw,600px)]">
-      <form onSubmit={handleSubmit} className="space-y-4">
+    <FormModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Edit Assessment"
+      subtitle="Update the assessment details"
+      onSubmit={handleSubmit}
+      disableClose={submitting}
+      footer={
+        <>
+          <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={submitting}>
+            {submitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                Saving Changes...
+              </>
+            ) : (
+              "Save Changes"
+            )}
+          </Button>
+        </>
+      }
+    >
         <Input 
           label="Assessment Name" 
           id="edit-name" 
@@ -160,16 +185,7 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
             required
             value={formData.type}
             onChange={(val) => setFormData({...formData, type: val})}
-            options={[
-              { label: "Mid-Term", value: "Mid-Term" },
-              { label: "Quiz", value: "Quiz" },
-              { label: "Project", value: "Project" },
-              { label: "Research", value: "Research" },
-              { label: "Presentation", value: "Presentation" },
-              { label: "Tutorial", value: "Tutorial" },
-              { label: "Practical", value: "Practical" },
-              { label: "Class Participation", value: "Class Participation" },
-            ]}
+            options={ASSESSMENT_TYPE_OPTIONS}
           />
         </div>
 
@@ -191,24 +207,6 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
           onChange={(val) => setFormData({...formData, date: val})}
           placeholder="Select assessment date"
         />
-
-
-        <div className="flex justify-end gap-3 pt-4">
-          <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={submitting}>
-            {submitting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Saving Changes...
-              </>
-            ) : (
-              "Save Changes"
-            )}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+    </FormModal>
   );
 }

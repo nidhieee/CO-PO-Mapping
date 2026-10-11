@@ -1,4 +1,8 @@
-"""Course persistence."""
+"""Course persistence.
+
+Deleting a course (with everything under it) lives in
+services/cascade_delete.py.
+"""
 
 from typing import Optional
 from uuid import UUID
@@ -16,14 +20,14 @@ def create_course(
     *,
     code: str,
     name: str,
-    abbreviation: Optional[str] = None,
+    abbreviation: str,
+    display_name: str = "full",
     department: Optional[str] = None,
-    program: Optional[str] = None,
     credits=None,
 ) -> Course:
     course = Course(
-        code=code, name=name, abbreviation=abbreviation,
-        department=department, program=program, credits=credits,
+        code=code, name=name, abbreviation=abbreviation, display_name=display_name,
+        department=department, credits=credits,
     )
     db.add(course)
     try:
@@ -41,6 +45,13 @@ def get_course(db: Session, course_id: UUID) -> Course:
     return course
 
 
+def get_course_by_slug(db: Session, slug: str) -> Course:
+    course = db.scalar(select(Course).where(Course.slug == slug))
+    if course is None:
+        raise NotFoundError(f"Course '{slug}' not found.")
+    return course
+
+
 def list_courses(db: Session) -> list[Course]:
     return list(db.scalars(select(Course).order_by(Course.name)))
 
@@ -55,16 +66,3 @@ def update_course(db: Session, course_id: UUID, **fields) -> Course:
         db.rollback()
         raise ConflictError("Update would violate a uniqueness constraint.") from exc
     return course
-
-
-def delete_course(db: Session, course_id: UUID) -> None:
-    course = get_course(db, course_id)
-    db.delete(course)
-    try:
-        db.flush()
-    except IntegrityError as exc:
-        db.rollback()
-        raise ConflictError(
-            "Cannot delete this course while it still has Classes. "
-            "Delete or reassign its Classes first."
-        ) from exc

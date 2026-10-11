@@ -68,3 +68,13 @@ def download_report(report_id: UUID, db: Session = Depends(get_db)) -> FileRespo
         path=path, filename=f"Attainment_Report_{report_id}.xlsx",
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
+
+
+@router.delete(
+    "/reports/{report_id}", status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a report",
+    description="Deletes a Report record and its workbook file on disk.",
+)
+def delete_report(report_id: UUID, db: Session = Depends(get_db)) -> None:
+    report_service.delete_report(db, report_id)
+    db.commit()

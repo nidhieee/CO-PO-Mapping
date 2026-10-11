@@ -42,6 +42,8 @@ class Assessment(Base, UUIDPKMixin, TimestampMixin):
     total_marks = Column(Numeric, nullable=True)
     date = Column(Date, nullable=True)
     status = Column(String, nullable=False)
+    # Readable URL segment, assigned and kept unique by models/slugs.py
+    slug = Column(String, nullable=False)
 
     class_ = relationship("Class", back_populates="assessments")
 
@@ -59,6 +61,7 @@ class Assessment(Base, UUIDPKMixin, TimestampMixin):
         # FK target for Question.(assessment_id, class_id), MarksUpload.
         # (assessment_id, class_id), COAttainment.(assessment_id, class_id).
         UniqueConstraint("id", "class_id", name="uq_assessments_id_class_id"),
+        UniqueConstraint("class_id", "slug", name="uq_assessments_class_slug"),
     )
 
 
@@ -98,6 +101,7 @@ class Question(Base, UUIDPKMixin, CreatedAtMixin):
         Index("ix_questions_class_id", "class_id"),
         UniqueConstraint("id", "assessment_id", name="uq_questions_id_assessment_id"),
         UniqueConstraint("id", "class_id", name="uq_questions_id_class_id"),
+        UniqueConstraint("assessment_id", "question_no", name="uq_questions_assessment_question_no"),
         ForeignKeyConstraint(
             ["assessment_id", "class_id"],
             ["assessments.id", "assessments.class_id"],

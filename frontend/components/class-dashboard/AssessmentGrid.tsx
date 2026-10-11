@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { Button } from "@/components/shared/Button";
-import { Plus } from "lucide-react";
+import { FileText, Loader2, Plus } from "lucide-react";
+import { ApiError } from "@/services/apiClient";
 import { AssessmentCard } from "./AssessmentCard";
 import { AddAssessmentModal } from "./AddAssessmentModal";
 import { EditAssessmentModal } from "./EditAssessmentModal";
 import { DeleteAssessmentModal } from "./DeleteAssessmentModal";
 
 export interface Assessment {
-  /** Backend UUID (also used as the assessment's URL segment — see the
-   * [assessmentSlug] page's lookup). */
+  /** Backend UUID — used for every API call. */
   id: string;
+  /** Readable URL segment (backend `slug`), unique within the class. */
+  slug: string;
   class_id: string;
   name: string;
   type: string;
@@ -27,6 +29,17 @@ export interface Assessment {
   date?: string | null;
   /** Backend Assessment.status (e.g. "CREATED"). */
   status?: string;
+  /** "course_policy" when the card was created from the CP's assessment scheme. */
+  source?: "manual" | "course_policy";
+  /** Scaled marks when the CP scales the component (e.g. TEE 100 → 50). */
+  scaledMarks?: number | null;
+  /** How the card was derived from the CP (scaling, split, guessed type). */
+  sourceNote?: string | null;
+}
+
+export interface CreateFromPolicyOutcome {
+  created: Assessment[];
+  warning: string | null;
 }
 
 interface AssessmentGridProps {
@@ -36,9 +49,46 @@ interface AssessmentGridProps {
   onAdd: (assessment: Assessment) => Promise<void>;
   onEdit: (assessment: Assessment) => Promise<void>;
   onDelete: (assessmentId: string) => Promise<void>;
+  /** Present when the class has a course policy: creates its assessment cards. */
+  onCreateFromPolicy?: () => Promise<CreateFromPolicyOutcome>;
 }
 
-export function AssessmentGrid({ assessments, courseSlug, classSlug, onAdd, onEdit, onDelete }: AssessmentGridProps) {
+export function AssessmentGrid({ assessments, courseSlug, classSlug, onAdd, onEdit, onDelete, onCreateFromPolicy }: AssessmentGridProps) {
+  // Offered only while the class has none of its course-policy cards yet
+  const canCreateFromPolicy =
+    Boolean(onCreateFromPolicy) && !assessments.some((a) => a.source === "course_policy");
+  const [creatingFromPolicy, setCreatingFromPolicy] = useState(false);
+  const [fromPolicyMessage, setFromPolicyMessage] = useState<{ text: string; isError: boolean } | null>(null);
+
+  const handleCreateFromPolicy = async () => {
+    if (!onCreateFromPolicy) return;
+    setCreatingFromPolicy(true);
+    setFromPolicyMessage(null);
+    try {
+      const { created, warning } = await onCreateFromPolicy();
+      if (warning) {
+        setFromPolicyMessage({ text: warning, isError: true });
+      } else if (created.length === 0) {
+        setFromPolicyMessage({
+          text: "Every assessment in the course policy already exists in this class.",
+          isError: false,
+        });
+      } else {
+        setFromPolicyMessage({
+          text: `${created.length} assessment${created.length === 1 ? "" : "s"} created from the course policy.`,
+          isError: false,
+        });
+      }
+    } catch (err) {
+      setFromPolicyMessage({
+        text: err instanceof ApiError ? err.message : "Could not create assessments from the course policy.",
+        isError: true,
+      });
+    } finally {
+      setCreatingFromPolicy(false);
+    }
+  };
+
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -59,10 +109,35 @@ export function AssessmentGrid({ assessments, courseSlug, classSlug, onAdd, onEd
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-bold text-foreground">Assessments</h2>
-        <Button onClick={() => setIsAddModalOpen(true)} className="bg-[#890000] hover:bg-[#890000]/90">
-          <Plus className="mr-2 h-4 w-4" /> Add Assessment
-        </Button>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {canCreateFromPolicy && (
+            <Button variant="secondary" onClick={handleCreateFromPolicy} disabled={creatingFromPolicy}>
+              {creatingFromPolicy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileText className="h-4 w-4" />
+              )}
+              Create assessments from course policy
+            </Button>
+          )}
+          <Button onClick={() => setIsAddModalOpen(true)} className="bg-[#890000] hover:bg-[#890000]/90">
+            <Plus className="mr-2 h-4 w-4" /> Add Assessment
+          </Button>
+        </div>
       </div>
+
+      {fromPolicyMessage && (
+        <p
+          role="status"
+          className={
+            fromPolicyMessage.isError
+              ? "rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+              : "rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          }
+        >
+          {fromPolicyMessage.text}
+        </p>
+      )}
 
       {assessments.length === 0 ? (
         <div className="text-center py-12 bg-white rounded-xl border border-border/40">

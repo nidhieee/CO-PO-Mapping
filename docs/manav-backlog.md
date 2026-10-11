@@ -7,6 +7,7 @@ Tasks owned by Manav. IDs match docs/PLAN.md. When a task is done: tick it here,
 | T0.2 | Non-blocking extraction; Ollama optional at startup | Critical | TODO | Do first |
 | QF-4 | Faster CP extraction (NEW-06, NEW-07) | High | TODO | After T0.2 |
 | QF-5 | CO-PO mapping accuracy (NEW-04, NEW-05) | High | TODO | |
+| T0.11b | Merge the two llm_client.py copies (URL, model, context configurable); replace print with logging there (S-07) | Medium | TODO | Moved from T0.11 |
 
 ## T0.2 Non-blocking extraction; Ollama optional at startup
 *Fixes B-16, B-19.*
@@ -87,3 +88,10 @@ Reversed legend (NEW-05): under the table the CP says "Mapping Levels: 1- High, 
 - Other CPs in test_cp/ are no less accurate than before.
 - Per-call timings are logged; bench_cp.py is committed.
 - docs/parsing.md updated (How it works now + Implementation timeline); QF-4 / QF-5 ticked in docs/PLAN.md with a Done-log row.
+
+## T0.11b Merge the two llm_client.py copies (URL, model, context configurable); replace print with logging there (S-07)
+- [ ] Consolidate duplicate LLM client implementations (`backend/modules/cp/llm_client.py` and `backend/modules/qp/llm_client.py`) into a unified client (e.g. `backend/services/llm_client.py` or `backend/shared/llm_client.py`)
+- [ ] Make URL (`OLLAMA_BASE_URL`), model name (`OLLAMA_MODEL`), and context window (`OLLAMA_NUM_CTX`) configurable via environment variables / configuration
+- [ ] Replace `print` with `logging.getLogger(__name__)` across the LLM client, ensuring raw LLM responses and document texts are never logged (S-07)
+- [ ] Update CP and QP parser callers to import and use the consolidated client
+

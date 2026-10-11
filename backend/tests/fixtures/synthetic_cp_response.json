@@ -1,0 +1,75 @@
+{
+  "metadata": {
+    "course_name": "Test Engineering",
+    "course_abbreviation": "TE",
+    "course_code": "CS101",
+    "department": "Computer Science",
+    "program": "B.Tech Computer Science",
+    "semester": "5",
+    "credits": "4",
+    "academic_year": "2026-27",
+    "regulation": "2024"
+  },
+  "course_outcomes": [
+    {
+      "id": "CO1",
+      "description": "Understand core algorithmic principles and complexity"
+    },
+    {
+      "id": "CO2",
+      "description": "Design efficient data structures and graph algorithms"
+    }
+  ],
+  "program_outcomes": [
+    {
+      "id": "PO1",
+      "description": "Apply engineering knowledge to complex problems"
+    },
+    {
+      "id": "PO2",
+      "description": "Analyze and formulate computing solutions"
+    }
+  ],
+  "program_specific_outcomes": [
+    {
+      "id": "PSO1",
+      "description": "Apply software engineering practices in project development"
+    }
+  ],
+  "co_po_mapping": {
+    "CO1": {
+      "PO1": 3,
+      "PSO1": 2
+    },
+    "CO2": {
+      "PO2": 2
+    }
+  },
+  "assessment_scheme": [
+    {
+      "assessment_type": "Class Test",
+      "weightage": "20 Marks",
+      "rules": "Two tests conducted for 10 marks each"
+    },
+    {
+      "assessment_type": "Mini Project",
+      "weightage": "15 Marks",
+      "rules": "Group project evaluated with a rubric"
+    },
+    {
+      "assessment_type": "Lab Exam + Viva",
+      "weightage": "5 Marks",
+      "rules": ""
+    },
+    {
+      "assessment_type": "ICA (Internal Continuous Assessment)",
+      "weightage": "50 Marks",
+      "rules": ""
+    },
+    {
+      "assessment_type": "TEE",
+      "weightage": "100 Marks (scaled down to 50)",
+      "rules": "Term End Examination"
+    }
+  ]
+}

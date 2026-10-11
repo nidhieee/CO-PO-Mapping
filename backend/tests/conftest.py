@@ -1,0 +1,305 @@
+import json
+import os
+import sys
+import uuid
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Callable, Generator, List, Optional
+from unittest.mock import patch
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+# Ensure backend root is on sys.path
+backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if backend_dir not in sys.path:
+    sys.path.insert(0, backend_dir)
+
+from database import engine as app_engine, get_db
+from main import app
+from models import Assessment, Class, Course, CourseOutcome, CoursePolicy, Question, QuestionCOMapping
+
+
+FIXTURES_DIR = Path(__file__).parent / "fixtures"
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 1. Startup & Ollama isolation (never call Ollama in tests)
+# ══════════════════════════════════════════════════════════════════════════════
+
+@pytest.fixture(autouse=True)
+def mock_ollama_startup(monkeypatch):
+    """Bypasses Ollama health check during FastAPI app startup in tests."""
+    monkeypatch.setattr("main.ensure_ollama_running", lambda: None)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 2. Fake LLM Provider
+# ══════════════════════════════════════════════════════════════════════════════
+
+class FakeLLMProvider:
+    """Mock LLM provider returning recorded synthetic fixtures for CP and QP."""
+
+    def __init__(self, cp_fixture: Optional[dict] = None, qp_fixture: Optional[dict] = None):
+        if cp_fixture is None:
+            cp_path = FIXTURES_DIR / "synthetic_cp_response.json"
+            if cp_path.exists():
+                with open(cp_path, "r", encoding="utf-8") as f:
+                    cp_fixture = json.load(f)
+            else:
+                cp_fixture = {}
+
+        if qp_fixture is None:
+            qp_path = FIXTURES_DIR / "synthetic_qp_response.json"
+            if qp_path.exists():
+                with open(qp_path, "r", encoding="utf-8") as f:
+                    qp_fixture = json.load(f)
+            else:
+                qp_fixture = {}
+
+        self.cp_fixture = cp_fixture
+        self.qp_fixture = qp_fixture
+        self.calls: list[dict] = []
+
+    def cp_generate_json(self, prompt: str, schema: Optional[dict] = None) -> dict:
+        self.calls.append({"type": "cp", "prompt": prompt, "schema": schema})
+        if schema and "properties" in schema:
+            props = schema["properties"]
+            if "metadata" in props:
+                return {"metadata": self.cp_fixture.get("metadata", {})}
+            if "course_outcomes" in props:
+                return {"course_outcomes": self.cp_fixture.get("course_outcomes", [])}
+            if "program_outcomes" in props or "program_specific_outcomes" in props:
+                return {
+                    "program_outcomes": self.cp_fixture.get("program_outcomes", []),
+                    "program_specific_outcomes": self.cp_fixture.get("program_specific_outcomes", []),
+                }
+            if "co_po_mapping" in props:
+                return {"co_po_mapping": self.cp_fixture.get("co_po_mapping", {})}
+            if "assessment_scheme" in props:
+                return {"assessment_scheme": self.cp_fixture.get("assessment_scheme", [])}
+        return self.cp_fixture
+
+    def qp_generate_json(self, prompt: str, schema: Optional[dict] = None) -> dict:
+        self.calls.append({"type": "qp", "prompt": prompt, "schema": schema})
+        return self.qp_fixture
+
+
+@pytest.fixture(autouse=True)
+def fake_llm(monkeypatch) -> FakeLLMProvider:
+    """Monkeypatches CP and QP LLM clients and parsers to return synthetic recorded responses."""
+    provider = FakeLLMProvider()
+
+    import modules.cp.llm_client
+    import modules.qp.llm_client
+    import modules.cp.cp_parser_ai
+    import modules.qp.qp_parser_ai
+
+    monkeypatch.setattr(modules.cp.llm_client, "generate_json", provider.cp_generate_json)
+    monkeypatch.setattr(modules.qp.llm_client, "generate_json", provider.qp_generate_json)
+    monkeypatch.setattr(modules.cp.cp_parser_ai, "generate_json", provider.cp_generate_json)
+    monkeypatch.setattr(modules.qp.qp_parser_ai, "generate_json", provider.qp_generate_json)
+    return provider
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 3. Transactional Database Isolation
+# ══════════════════════════════════════════════════════════════════════════════
+
+@pytest.fixture(scope="session")
+def db_engine():
+    """Returns the application engine connected to DATABASE_URL."""
+    return app_engine
+
+
+@pytest.fixture(scope="session")
+def schema_behind(db_engine) -> Optional[str]:
+    """A message when the database is not at the newest migration, else None.
+
+    The models always describe the newest schema, so tests that touch the
+    database cannot work until `alembic upgrade head` has been run.
+    """
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import text
+
+    config = Config(os.path.join(backend_dir, "alembic.ini"))
+    config.set_main_option("script_location", os.path.join(backend_dir, "alembic"))
+    head = ScriptDirectory.from_config(config).get_current_head()
+    with db_engine.connect() as connection:
+        current = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+    if current == head:
+        return None
+    return (
+        f"Database is at migration {current}, the code needs {head}. "
+        "Run `python -m alembic upgrade head` in backend/ first."
+    )
+
+
+@pytest.fixture
+def db_session(db_engine, schema_behind) -> Generator[Session, None, None]:
+    """Runs each test inside a database connection + nested savepoint.
+
+    Any commits made by the application commit the nested savepoint.
+    At test completion, the outer transaction is rolled back, leaving zero
+    rows in the test database.
+    """
+    if schema_behind:
+        pytest.fail(schema_behind, pytrace=False)
+
+    connection = db_engine.connect()
+    transaction = connection.begin()
+    session = Session(bind=connection, join_transaction_mode="create_savepoint")
+
+    # Override FastAPI dependency get_db to use this transactional session
+    def _override_get_db() -> Generator[Session, None, None]:
+        yield session
+
+    app.dependency_overrides[get_db] = _override_get_db
+
+    try:
+        yield session
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        session.close()
+        transaction.rollback()
+        connection.close()
+
+
+@pytest.fixture
+def client(db_session: Session) -> Generator[TestClient, None, None]:
+    """FastAPI TestClient wired to the transactional db_session fixture."""
+    with TestClient(app, raise_server_exceptions=False) as c:
+        yield c
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 4. Data Factories
+# ══════════════════════════════════════════════════════════════════════════════
+
+def make_course(
+    db: Session,
+    *,
+    code: Optional[str] = None,
+    name: Optional[str] = "Test Course",
+    abbreviation: Optional[str] = "TC",
+    department: Optional[str] = "Computer Science",
+    credits: float = 4.0,
+    **kwargs: Any,
+) -> Course:
+    """Factory creating and persisting a Course."""
+    course = Course(
+        code=code or f"CS_{uuid.uuid4().hex[:6].upper()}",
+        name=name,
+        abbreviation=abbreviation,
+        department=department,
+        credits=Decimal(str(credits)),
+        **kwargs,
+    )
+    db.add(course)
+    db.flush()
+    return course
+
+
+def make_class(
+    db: Session,
+    *,
+    course_id: Optional[uuid.UUID] = None,
+    class_name: str = "CE-A",
+    abbreviation: str = "A-S5",
+    academic_year: str = "2026",
+    semester: str = "5",
+    division: str = "A",
+    setup_status: str = "active",
+    **kwargs: Any,
+) -> Class:
+    """Factory creating and persisting a Class (auto-creates Course if needed)."""
+    if course_id is None:
+        course = make_course(db)
+        course_id = course.id
+
+    cls = Class(
+        course_id=course_id,
+        class_name=class_name,
+        abbreviation=abbreviation,
+        academic_year=academic_year,
+        semester=semester,
+        division=division,
+        setup_status=setup_status,
+        **kwargs,
+    )
+    db.add(cls)
+    db.flush()
+    return cls
+
+
+def make_assessment(
+    db: Session,
+    *,
+    class_id: Optional[uuid.UUID] = None,
+    name: str = "Test Assessment",
+    type: str = "EXAM",
+    status: str = "PUBLISHED",
+    total_marks: float = 20.0,
+    **kwargs: Any,
+) -> Assessment:
+    """Factory creating and persisting an Assessment (auto-creates Class if needed)."""
+    if class_id is None:
+        cls = make_class(db)
+        class_id = cls.id
+
+    assessment = Assessment(
+        class_id=class_id,
+        name=name,
+        type=type,
+        status=status,
+        total_marks=Decimal(str(total_marks)),
+        **kwargs,
+    )
+    db.add(assessment)
+    db.flush()
+    return assessment
+
+
+def make_questions(
+    db: Session,
+    *,
+    assessment_id: Optional[uuid.UUID] = None,
+    class_id: Optional[uuid.UUID] = None,
+    questions_data: Optional[List[dict]] = None,
+    **kwargs: Any,
+) -> List[Question]:
+    """Factory creating and persisting Questions for an assessment."""
+    if assessment_id is None:
+        assessment = make_assessment(db, class_id=class_id)
+        assessment_id = assessment.id
+        class_id = assessment.class_id
+    elif class_id is None:
+        assessment = db.query(Assessment).filter(Assessment.id == assessment_id).first()
+        class_id = assessment.class_id if assessment else None
+
+    if questions_data is None:
+        questions_data = [
+            {"question_no": "Q1", "max_marks": 10.0, "display_order": 0},
+            {"question_no": "Q2", "max_marks": 10.0, "display_order": 1},
+        ]
+
+    created = []
+    for item in questions_data:
+        q = Question(
+            assessment_id=assessment_id,
+            class_id=class_id,
+            question_no=item.get("question_no", f"Q{len(created)+1}"),
+            max_marks=Decimal(str(item.get("max_marks", 10.0))),
+            display_order=item.get("display_order", len(created)),
+            question_text=item.get("question_text", item.get("text", f"Question text for {item.get('question_no', '')}")),
+            is_compulsory=item.get("is_compulsory", True),
+            choice_group=item.get("choice_group"),
+        )
+        db.add(q)
+        created.append(q)
+
+    db.flush()
+    return created

@@ -12,12 +12,10 @@ export interface ReportRead {
 
 export function generateReport(
   calculationId: string,
-  coursePolicyId?: string,
-  regenerate: boolean = false
+  coursePolicyId?: string
 ): Promise<ReportRead> {
   const params = new URLSearchParams();
   if (coursePolicyId) params.set("course_policy_id", coursePolicyId);
-  if (regenerate) params.set("regenerate", "true");
   const query = params.toString() ? `?${params.toString()}` : "";
   return apiPost<ReportRead>(`/api/v1/attainment-calculations/${calculationId}/reports${query}`);
 }

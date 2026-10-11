@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from schemas.class_ import ClassCreate, ClassRead, ClassUpdate
-from services import class_service
+from schemas.common import DeleteImpact
+from services import cascade_delete, class_service
 
 router = APIRouter(tags=["Classes"])
 
@@ -32,10 +33,23 @@ def create_class(course_id: UUID, body: ClassCreate, db: Session = Depends(get_d
 
 @router.get(
     "/courses/{course_id}/classes", response_model=list[ClassRead],
-    summary="List a course's classes", description="Lists every Class for a Course, most recent academic year first.",
+    summary="List a course's classes", description="Lists Classes for a Course. Excludes draft classes by default.",
 )
-def list_classes(course_id: UUID, db: Session = Depends(get_db)) -> list[ClassRead]:
-    return class_service.list_classes_for_course(db, course_id)
+def list_classes(
+    course_id: UUID,
+    include_drafts: bool = False,
+    db: Session = Depends(get_db),
+) -> list[ClassRead]:
+    return class_service.list_classes_for_course(db, course_id, include_drafts=include_drafts)
+
+
+@router.get(
+    "/courses/{course_id}/classes/by-slug/{slug}", response_model=ClassRead,
+    summary="Get a class by its URL slug",
+    description="Resolves a Class's readable URL segment within its Course (drafts included). 404 if not found.",
+)
+def get_class_by_slug(course_id: UUID, slug: str, db: Session = Depends(get_db)) -> ClassRead:
+    return class_service.get_class_by_slug(db, course_id, slug)
 
 
 @router.get(
@@ -57,11 +71,28 @@ def update_class(class_id: UUID, body: ClassUpdate, db: Session = Depends(get_db
     return klass
 
 
+@router.get(
+    "/classes/{class_id}/delete-impact", response_model=DeleteImpact,
+    summary="Get impact of deleting a class",
+    description="Counts of everything that deleting this Class will permanently remove.",
+)
+def get_class_delete_impact(class_id: UUID, db: Session = Depends(get_db)) -> DeleteImpact:
+    return DeleteImpact(**cascade_delete.class_delete_impact(db, class_id))
+
+
 @router.delete(
     "/classes/{class_id}", status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a class",
-    description="Deletes a Class. Fails with 409 if it still has Students, Course Policies, or Assessments — remove those first.",
+    description=(
+        "Deletes a Class and everything under it — its course policy, students, assessments, "
+        "questions, marks, calculations and reports — in ONE transaction."
+    ),
 )
 def delete_class(class_id: UUID, db: Session = Depends(get_db)) -> None:
-    class_service.delete_class(db, class_id)
-    db.commit()
+    try:
+        cascade_delete.delete_class_tree(db, class_id)
+        db.commit()
+    except Exception:
+        # ONE transaction: any failure leaves every row in place
+        db.rollback()
+        raise

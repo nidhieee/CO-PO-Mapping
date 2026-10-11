@@ -51,31 +51,25 @@ Calculation  : inputs = {CP version, QuestionSet version, MarksUpload, config sn
 Report       : generated from one Calculation; stored; immutable; "regenerate" = new version
 ```
 
-**Order of phases:** Phase 0: stabilize today's flow. Phase 1: user accounts, file storage, background jobs, versioning, audit log. Phase 2: CP/QP review. Phase 3: marks template. Phase 4: calculation engine v2 and reports. Phase 5: hardening, with deployment last.
+**Order of phases:** Phase 0: stabilize today's flow. Phase 1: user accounts, file storage, background jobs, versioning, audit log. Phase 2: CP/QP review. Phase 5: hardening, with deployment last. Then the **Marks & Attainment track** (§6, deferred — DEC-30): Phase 3: marks template. Phase 4: calculation engine v2 and reports.
 
 ---
 
 ## 2. Next up (in order)
 
-1. **QF-1** Assessments not saving — DONE
-2. **QF-2** Class/course/assessment page never shows IDs or invented numbers — DONE
-3. **T0.3** Error handling and API contract (fixes NaN%)
-4. **T0.1** Reproducible environment — DONE
-5. **T0.5** Stop marks import losing data — DONE
-6. **T0.9** Retiring the legacy pipeline + fixing S-02/S-03 — DONE
-7. **T0.6** Excel report bug fixes — DONE
-8. **T0.7** Workspace page refresh / max marks / validation
-9. **T0.8** Safe class creation and cascade delete
-10. **T0.10** Database schema cleanup (triggers, constraints, migrations)
-11. **H-4** Separate dev database (OPS-01)
-12. **T0.11** Dead code removal and test harness
-13. **T0.4** Question paper versioning and deduplication
-14. **QF-3** Class-creation banner and proper loading screen
-15. **T0.12** Pre-populate assessment scheme from CP
-16. **H-2** Finish the smoke test; log anything new in §3
-17. **OPS-02** One-command dev startup
-18. **H-1** Commit the merge fix and agree a branch workflow
-*(Tasks needing CP/QP extraction to test are grouped last.)*
+1. **UX-03** Assessment modals and strict workspace upload order — DONE (2026-10-11)
+   - **T0.14** Cascading deletes; archiving removed — DONE (2026-10-11)
+   - **T0.15** Abbreviations, display choice and derived fields — DONE (2026-10-11)
+   - **UX-04** Readable URLs and the modal close button — DONE (2026-10-12)
+2. **T0.12** Pre-populate assessment scheme from CP — DONE (2026-10-11)
+3. **H-2** Finish the smoke test; log anything new in §3
+4. **OPS-02** One-command dev startup — DONE (2026-10-11)
+5. **H-1** Commit the merge fix and agree a branch workflow
+6. **Phase 1** Foundations (T1.1–T1.5)
+7. **Phase 2** Human review of CP/QP (T2.1–T2.6)
+8. **Phase 5** Hardening (T5.1–T5.4)
+
+*Deferred:* the Marks & Attainment track (§6: Phase 3, Phase 4, NEW-08, T0.5 B-06 follow-up) starts only after Phases 0, 1, 2 and 5 are done (DEC-30).
 
 **In parallel:** collect the §4 decisions (decided by the team (Nidhi, Manav)); T1.1 (login) can start once D-1 and D-2 are answered. Manav owns T0.2, QF-4, QF-5 (see docs/manav-backlog.md).
 
@@ -89,8 +83,8 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 |---|---|---|---|---|---|---|
 | B-01 | Critical | R | Marks: rows with a single letter a–h or roman numeral i–v are read as header rows (e.g. "Div" column A/B, student named "A"), so those students **silently disappear**. Test: 3 students with Div = A, A, B → only 1 imported. | [marks_extractor.py:75-81](../backend/modules/marks/marks_extractor.py#L75-L81) | T0.5 | DONE (2026-10-11) |
 | B-02 | Critical | R | Any row without a student ID rejects the **whole** upload with "Could not find a student-identifier column". Examples: "Max Marks" row, blank spacer row, a footer. Legacy flow also counts Max Marks row as a student's score. | [marks_upload_service.py:81-90](../backend/services/marks_upload_service.py#L81-L90) | T0.5 | DONE (2026-10-11) |
-| B-03 | Critical | C | Every QP upload **adds** a new question set; earlier ones are never removed. Workspace re-uploads QP on every Generate/retry. Which set's CO tags are used is undefined (ordered only by `display_order`). | [question_service.py:83-116](../backend/services/question_service.py#L83-L116), [page.tsx:108](../frontend/app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx#L108) | T0.4 | TODO |
-| B-04 | High | L | Duplicate question sets checked against different CP versions mix CO lookup rows from both, can break FK and return unhandled 500. | [attainment_calc_service.py:84](../backend/services/attainment_calc_service.py#L84), [attainment.py:162](../backend/models/attainment.py#L162) | T0.4 | TODO |
+| B-03 | Critical | C | Every QP upload **adds** a new question set; earlier ones are never removed. Workspace re-uploads QP on every Generate/retry. Which set's CO tags are used is undefined (ordered only by `display_order`). | [question_service.py:83-116](../backend/services/question_service.py#L83-L116), [page.tsx:108](../frontend/app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx#L108) | T0.4 | DONE (2026-10-11) |
+| B-04 | High | L | Duplicate question sets checked against different CP versions mix CO lookup rows from both, can break FK and return unhandled 500. | [attainment_calc_service.py:84](../backend/services/attainment_calc_service.py#L84), [attainment.py:162](../backend/models/attainment.py#L162) | T0.4 | DONE (2026-10-11) |
 | B-05 | Critical | R | Question IDs don't match between QP and marks: QP "1(a)", "Q.1", "1" never match marks "Q1(a)", "Q1". Marks columns without a leading "Q" ("1", "2(a)") aren't recognized. Two different `normalize_question_id` functions exist. | [marks_normalizer.py](../backend/modules/marks/marks_normalizer.py), [attainment_service.py:36-49](../backend/modules/attainment/attainment_service.py#L36-L49) | T0.5 | DONE (2026-10-11) |
 | B-06 | High | C | A whole-question total column (e.g. "Q1" when paper has Q1(a) and Q1(b)) is thrown away at upload. The engine has a fallback for this but it can never run in the saved-data flow. Legacy and saved-data flows give different answers. | [marks_upload_service.py:121-129](../backend/services/marks_upload_service.py#L121-L129) | T0.5 | DONE (2026-10-11) |
 | B-07 | Critical | R | FastAPI returns decimal fields as JSON strings ("66.7"), but frontend types them as numbers. `overallAttainmentPercentage` joins strings instead of adding them → **NaN%**. Every decimal field is affected. | [attainment.ts:58](../frontend/services/attainment.ts#L58) | T0.3 | DONE |
@@ -106,15 +100,15 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | B-17 | High | C | CP and QP routes catch every `Exception` and re-raise as 502 "extraction failed" including raw error text. A missing class (should be 404), ownership mismatch (409), DB integrity error all appear as extraction failures. | [course_policies.py:40-43](../backend/routes/course_policies.py#L40-L43), [questions.py:52-55](../backend/routes/questions.py#L52-L55) | T0.3 | DONE |
 | B-18 | High | R | Unexpected 500 errors go out without CORS headers, so the browser shows "Failed to fetch" instead of the error message. | [main.py:91-97](../backend/main.py#L91-L97) | T0.3 | DONE |
 | B-19 | High | C | The API refuses to start unless Ollama is running, and it launches `ollama serve` itself. If Ollama isn't ready within 30 s, even plain CRUD endpoints are down. | [main.py:103-141](../backend/main.py#L103-L141) | T0.2 | TODO |
-| B-20 | High | C | "Add class" creates the class, then uploads the CP. If extraction fails, the class exists in the DB but not in the UI, and retrying gives a 409. There's no UI to upload a CP for an existing class. | [DataProvider.tsx:295-310](../frontend/components/providers/DataProvider.tsx#L295-L310) | T0.8 | TODO |
-| B-21 | High | C | Once any data exists, deletion is impossible. No delete endpoints for questions, course policies, students, calculations or reports; DB blocks deleting parents with children, so every class/assessment with an upload returns 409. | [assessment_service.py:70-81](../backend/services/assessment_service.py#L70-L81) | T0.8 | TODO |
+| B-20 | High | C | "Add class" creates the class, then uploads the CP. If extraction fails, the class exists in the DB but not in the UI, and retrying gives a 409. There's no UI to upload a CP for an existing class. | [DataProvider.tsx:295-310](../frontend/components/providers/DataProvider.tsx#L295-L310) | T0.8 | DONE (2026-10-11) |
+| B-21 | High | C | Once any data exists, deletion is impossible. No delete endpoints for questions, course policies, students, calculations or reports; DB blocks deleting parents with children, so every class/assessment with an upload returns 409. | [assessment_service.py:70-81](../backend/services/assessment_service.py#L70-L81) | T0.8 | DONE (2026-10-11) |
 | B-22 | Medium | C | Updating a course or class ignores `null`, so optional fields can't be cleared. `AssessmentUpdate.status` accepts any string. No length, non-negative or academic-year format checks. | [course_service.py:48-52](../backend/services/course_service.py#L48-L52), [assessment.py:21](../backend/schemas/assessment.py#L21) | T0.3 | DONE |
 | B-23 | High | C | `requests` is missing from requirements. `.xls` files need `xlrd` which is neither listed nor installed (fail with "No sheets found"). No dependency versions pinned; pandas 3.0 upgrade caused B-10. | [requirements.txt](../backend/requirements.txt) | T0.1 | DONE |
 | B-24 | High | C | PDF extractors swallow every error. Encrypted, corrupt or scanned PDFs produce empty text, but the LLM is still called on it (fabrication risk). No OCR. | [cp_extractor.py:20](../backend/modules/cp/cp_extractor.py#L20), [pdf_utils.py:18](../backend/shared/pdf_utils.py#L18) | T2.6 | TODO |
 | B-25 | Medium | C | CP validator doesn't catch duplicate CO or PO codes. The DB then rejects the insert, which shows up as a 502 because of B-17. | [cp_validator.py](../backend/modules/cp/cp_validator.py) | T2.6 | TODO |
 | B-26 | High | C | Workspace page: results lost on refresh even though they're saved; "Students" shows first question's count; max marks falls back to invented 100; QP/marks validation results never shown. | [page.tsx:228](../frontend/app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx#L228), [:309](../frontend/app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx#L309) | T0.7 | TODO |
 | B-27 | Medium | C | The most recent CP is used automatically, even when it's still marked as needing review. | [page.tsx:93-94](../frontend/app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx#L93-L94) | T0.7 | TODO |
-| B-28 | Low | C | Dead/half-built code: `_resolve_question_hierarchy` never called (wrongly groups "Q10(a)" under "Q1"); `generate_nba_workbook` never called; `shared/excel_utils.py` and `shared/text_normalizer.py` unused; duplicate `llm_client.py`. | [qp_parser_ai.py:143](../backend/modules/qp/qp_parser_ai.py#L143) | T0.11 | TODO |
+| B-28 | Low | C | Dead/half-built code: `_resolve_question_hierarchy` never called (wrongly groups "Q10(a)" under "Q1"); `generate_nba_workbook` never called; `shared/excel_utils.py` and `shared/text_normalizer.py` unused; duplicate `llm_client.py`. | [qp_parser_ai.py:143](../backend/modules/qp/qp_parser_ai.py#L143) | T0.11 | DONE |
 
 ### 3b. Audit security issues (Audit of 2026-09-30)
 
@@ -143,12 +137,15 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | NEW-05 | High | The MPMC CP's legend says "1-High, 2-Medium, 3-Low" (reverse of the usual 3 = High). Raw numbers are stored, so a "Low" (3) link is treated as strong. The legend isn't read or flagged. | QF-5 | TODO |
 | NEW-06 | High | CP extraction takes ~7.5 min (5 LLM calls: 42 s, 52 s, 3 m 13 s, 48 s, 1 m 50 s). Only 11/29 model layers fit on the 4 GB GPU; every call resends the full ~7k-token CP. | QF-4 | TODO |
 | NEW-07 | Medium | (Likely) The PO regex misses "2.2.1 PO-1: …" numbering, so POs fall through to a slow LLM call (the 3 m 13 s one). | QF-4 | TODO |
-| UX-01 | Medium | No warning that class creation takes minutes; users may close the page mid-extraction. | QF-3 | TODO |
-| UX-02 | Low | Loading screen is too plain and gives no sense of progress. | QF-3 | TODO |
-| FEAT-01 | Medium | Assessment components in the CP (e.g. Class Test 1/2, Project, Lab, Lab Exam + Viva, TEE) should automatically become assessment cards with their marks. The scheme is already extracted into `course_policies.assessment_scheme` but unused. | T0.12 | TODO |
+| UX-01 | Medium | No warning that class creation takes minutes; users may close the page mid-extraction. | QF-3 / T0.8 | DONE (2026-10-11) |
+| UX-02 | Low | Loading screen is too plain and gives no sense of progress. | QF-3 / T0.8 | DONE (2026-10-11) |
+| UX-03 | Medium | Add/Edit Assessment modals clip the date picker and dropdowns; the workspace lets marks be uploaded before questions and doesn't distinguish a selected file from a saved one; a redundant "Regenerate Report" button sits next to Download. | UX-03 | DONE (2026-10-11) |
+| UX-04 | Medium | URLs show UUIDs in the address bar (unreadable, unshareable); the modal close button's background only appears on hover and flashes red. | UX-04 | DONE (2026-10-12) |
+| NEW-08 | High | Marks import counts 79 students; the DM MT-1 marks sheet (DM-final-MT1-in-format.xlsx) has 83. Investigate in the Marks & Attainment track. Also: extracted question count/IDs did not match the QP (DM MT-1). | Marks & Attainment track (§6) | TODO |
+| FEAT-01 | Medium | Assessment components in the CP (e.g. Class Test 1/2, Project, Lab, Lab Exam + Viva, TEE) should automatically become assessment cards with their marks. The scheme is already extracted into `course_policies.assessment_scheme` but unused. | T0.12 | DONE (2026-10-11) |
 | FEAT-02 | Medium | Dev seed users for testing login (see T1.1). | T1.1 | TODO |
 | OPS-01 | Medium | Development and testing currently hit the Supabase **production** branch. Create a separate dev project/branch before any real data is entered. | H-4 | TODO |
-| OPS-02 | Medium | No single command to start the dev stack; Ollama model location differs per machine | OPS-02 | TODO |
+| OPS-02 | Medium | No single command to start the dev stack; Ollama model location differs per machine | OPS-02 | DONE (2026-10-11) |
 
 ### 3d. Broken or incomplete features (Audit of 2026-09-30)
 
@@ -197,13 +194,18 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 - [x] Consolidated all docs into the 9-file structure
 - [x] Remove superseded plan/status docs
 
-**H-4 Separate dev database (OPS-01)** · Medium · S · Owner: TBD · Status: TODO
-- [ ] Create a Supabase dev project or branch; run `alembic upgrade head` on it
-- [ ] Point local `backend/.env` at dev; keep the production URL out of local env files
+**H-4 Separate dev database (OPS-01)** · Medium · S · Owner: Nidhi · Status: DROPPED (2026-10-11): no separate dev/test DB; tests roll back, data wiped with scripts/reset_data.py before the demo
+- [x] Decision DEC-26: no separate Supabase project/branch needed
+- [x] Pytest harness runs within connection-level transactional rollback (connection + savepoint rollback, leaving zero rows behind)
+- [x] `backend/scripts/reset_data.py` truncates all application tables safely before demo runs
 
-**OPS-02 One-command dev startup** · Medium · S · Owner: TBD · Status: TODO
-- [ ] Provide single-command startup script/runner for backend, frontend, and environment check
-- [ ] Handle machine-specific Ollama model paths and configurations
+**OPS-02 One-command dev startup** · Medium · S · Owner: Agent · Status: DONE (2026-10-11)
+- [x] Root `package.json` (private): `npm run dev` → `scripts/dev.mjs`, `npm run setup` → `scripts/setup.mjs` (pip install for the backend, `npm install` in `frontend/`); only dependency is `tree-kill`
+- [x] `npm run dev` starts only the backend and frontend, with preflight checks and one-line fixes (Python, `backend/.env`, `frontend/node_modules`, ports free → PID + `taskkill` command), coloured `[backend]` / `[frontend]` log prefixes, waits for backend `/docs`, and kills both process trees on Ctrl+C / terminal close / either process exiting
+- [x] Machine-specific settings in an optional gitignored root `.env.dev` (`PYTHON`, `BACKEND_PORT`, `FRONTEND_PORT`, `OLLAMA_URL`), documented in `.env.dev.example`
+- [x] Ollama is never started or stopped by the script (DEC-31); it only warns when Ollama is unreachable. Each developer's model location stays in their own `OLLAMA_MODELS`
+- [x] `frontend/next.config.ts` pins `turbopack.root` / `outputFileTracingRoot` to `frontend/` so the root `package.json` can't trigger the "React Client Manifest" error
+- **Files:** `package.json`, `package-lock.json`, `scripts/dev.mjs`, `scripts/setup.mjs`, `scripts/env.mjs`, `.env.dev.example`, `.gitignore`, `frontend/next.config.ts`, `README.md`
 - Done when: dev stack can be launched reliably with a single command.
 
 ### Quick fixes (before Phase 0)
@@ -219,10 +221,10 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 - [x] "Total Students" comes from the API (0 / empty state when no roster or marks exist) or is hidden until T3.1
 - Done when: no UUID or invented number is visible on the class page.
 
-**QF-3 Class-creation banner and loading screen (UX-01, UX-02)** · Medium · S · Owner: Nidhi · Status: TODO
-- [ ] While the CP is being extracted, show a persistent banner: creating a class takes a few minutes, keep this page open
-- [ ] Warn on tab close / navigation during extraction (`beforeunload`)
-- [ ] A proper loading screen: branded, with the expected steps (reading PDF → course details → COs → POs → mapping → assessment scheme) and elapsed time
+**QF-3 Class-creation banner and loading screen (UX-01, UX-02)** · Medium · S · Owner: Nidhi · Status: DONE (merged into T0.8)
+- [x] While the CP is being extracted, show a persistent banner: creating a class takes a few minutes, keep this page open
+- [x] Warn on tab close / navigation during extraction (`beforeunload`)
+- [x] A proper loading screen: branded, with the expected steps (reading PDF → course details → COs → POs → mapping → assessment scheme) and elapsed time
 - Note: real step-by-step progress needs background jobs (T1.3); until then show the steps as an animated sequence, not fake percentages.
 - Done when: a user can't miss that extraction is running and roughly how long it takes.
 
@@ -277,14 +279,14 @@ Details and progress: docs/manav-backlog.md
 - **Risks:** still guesswork about layout; stopgap until Phase 3 template becomes the supported path.
 - Done when: every test workbook imports correctly or fails with a message naming the cell.
 
-**T0.4 One question set per assessment** · Critical · M · Owner: TBD · Status: TODO
+**T0.4 One question set per assessment** · Critical · M · Owner: Antigravity · Status: DONE (2026-10-11)
 
 *Fixes B-03, B-04. Depends: T0.3.*
-- [ ] Second QP upload → 409 when questions already exist
-- [ ] `DELETE /assessments/{id}/questions`, blocked (with a clear reason) when marks or calculations use them
-- [ ] Workspace uploads the QP once, shows saved questions, has "Replace question paper"
-- [ ] Migration: remove duplicates safely (D-17), then `UNIQUE(assessment_id, question_no)`
-- [ ] Check T0.5's B-06 fix (it creates a parent Question row for whole-question marks columns) doesn't duplicate questions or double-count marks
+- [x] Second QP upload → 409 when questions already exist
+- [x] `DELETE /assessments/{id}/questions`, blocked (with a clear reason) when marks or calculations use them
+- [x] Workspace uploads the QP once, shows saved questions, has "Replace question paper"
+- [x] Migration: remove duplicates safely (D-17), then `UNIQUE(assessment_id, question_no)`
+- [x] Check T0.5's B-06 fix (it creates a parent Question row for whole-question marks columns) doesn't duplicate questions or double-count marks
 - **Files:** `services/question_service.py`, `routes/questions.py`, new Alembic revision, the workspace page
 - **Risks:** Supabase may already hold duplicate sets that marks refer to; migration must keep the referenced set and report conflicts, never delete blindly.
 - Done when: the database makes duplicate question numbers within an assessment impossible.
@@ -297,14 +299,27 @@ Details and progress: docs/manav-backlog.md
 - **Files:** `main.py`, `.env.example`
 - Done when: no unauthenticated route triggers LLM work or serves report files.
 
-**T0.10 Test harness and CI** · High · M · Owner: TBD · Status: TODO
+**T0.13 Atomic Course Policy replace and wipe class data** · High · M · Owner: Antigravity · Status: DONE (2026-10-11)
+
+*Enforces: a class has exactly one course policy. Uploading a new CP replaces it and wipes all dependent class data.*
+- [x] Run full extraction of new file FIRST; if extraction fails, change nothing and return the error
+- [x] On extraction success, in ONE transaction delete: reports (DB rows + files in `REPORTS_DIR`), calculations and results, marks uploads and student marks, students of the class, questions and question-CO mappings, assessments, old course policy with its COs/POs/PSOs/mappings/documents; then save new CP. Roll back everything if any step fails
+- [x] `GET /api/v1/classes/{id}/course-policy/replace-impact` returns counts `{assessments, questions, marks_uploads, student_marks, students, calculations, reports}`
+- [x] Removed CP versioning from T0.8 (version history list, "is_active", delete-old-version endpoint); kept class two-step wizard and draft logic unchanged
+- [x] UI `CoursePolicyPanel.tsx`: renamed "Upload New Version" to "Replace course policy", removed version history list; warning modal with impact counts and class name typing confirmation before upload; sequential animated progress screen with beforeunload guard; refreshes class data so assessment list and charts clear
+- [x] Tests: `backend/tests/test_t13_replace_cp.py` verifying impact counts, atomic wipe and replace, and data intact on failed extraction
+- **Files:** `services/course_policy_service.py`, `routes/course_policies.py`, `schemas/class_.py`, `frontend/services/classes.ts`, `CoursePolicyPanel.tsx`, `DataProvider.tsx`, `test_t13_replace_cp.py`
+- Done when: replacing a CP atomically wipes all class data only after a successful extraction and confirmed warning modal.
+
+**T0.10 Test harness and CI** · High · M · Owner: Agent · Status: DONE (2026-10-11)
 
 *Depends: T0.1.*
-- [ ] `backend/tests/` with pytest, Postgres test container, data factories, fake LLM provider
-- [ ] Recorded LLM responses for sample documents
-- [ ] GitHub Actions: pytest, `alembic upgrade head` + `alembic check`, `tsc`, ESLint, `next build`, conflict-marker check
-- [ ] Regression tests for B-01…B-10
-- **Files:** `backend/tests/**`, `.github/workflows/ci.yml`, `docker-compose.test.yml`
+- [x] `backend/tests/` with pytest, transactional rollback fixture (`db_session` with connection + savepoint rollback leaving 0 rows), data factories (`make_course`, `make_class`, `make_assessment`, `make_questions`), fake LLM provider (`FakeLLMProvider`)
+- [x] Recorded LLM responses for sample documents (`backend/tests/fixtures/synthetic_cp_response.json`, `synthetic_qp_response.json`)
+- [x] GitHub Actions: `.github/workflows/ci.yml` running postgres:16 service, pytest, `alembic upgrade head` + `alembic check`, `tsc`, ESLint (continue-on-error due to 4 pre-existing errors), `next build`, conflict-marker check outside prompts
+- [x] Regression tests for B-01…B-10
+- [x] Safe data reset utility: `backend/scripts/reset_data.py` (TRUNCATE ... RESTART IDENTITY CASCADE except `alembic_version`, requires typing "RESET", purges `REPORTS_DIR`)
+- **Files:** `backend/tests/conftest.py`, `backend/tests/fixtures/*`, `backend/tests/test_t10_harness.py`, `backend/scripts/reset_data.py`, `.github/workflows/ci.yml`
 - **Risks:** sample PDFs/sheets may contain real student data (gitignored); keep test fixtures synthetic or redacted.
 - Done when: CI blocks merges on failure and includes regression tests for B-01 to B-10.
 
@@ -319,42 +334,102 @@ Details and progress: docs/manav-backlog.md
 - **Risks:** the exact NBA layout isn't documented because the template file is missing (D-12).
 - Done when: the Mapping sheet matches the CP exactly for a test policy.
 
-**T0.7 Stop showing fake data** · High · M · Owner: TBD · Status: IN PROGRESS (API wiring done)
+**T0.7 Stop showing fake data** · High · M · Owner: Antigravity · Status: DONE (2026-10-11)
 
 *Fixes B-26, B-27. Depends: T0.3, T0.4.*
 - [x] Frontend uses the real API
-- [ ] Empty state on class CO/PO charts instead of hardcoded bars
-- [ ] Remove the mock Quiz "Map Questions" dialog; show real questions and CO tags read-only
-- [ ] Load latest calculation and questions on page open (results survive refresh)
-- [ ] Show QP/marks validation warnings; real student count; CP version + status; no invented max marks
+- [x] Empty state on class CO/PO charts instead of hardcoded bars
+- [x] Remove the mock Quiz "Map Questions" dialog; show real questions and CO tags read-only
+- [x] Load latest calculation and questions on page open (results survive refresh)
+- [x] Show QP/marks validation warnings; real student count; CP version + status; no invented max marks
 - **Files:** `ChartsSection.tsx`, `QuizAssessmentTemplate.tsx`, `QuestionMappingModal.tsx`, workspace page, `StatisticsSection.tsx`
 - Done when: every number on screen comes from the API, and refreshing keeps the results.
 
-**T0.8 Class, CP and delete lifecycle** · High · M · Owner: TBD · Status: TODO
+**T0.8 Class, CP and delete lifecycle** · High · M · Owner: TBD · Status: DONE (2026-10-11)
 
-*Fixes B-20, B-21. Depends: T0.3.*
-- [ ] "Add class" only creates the class (B-20)
-- [ ] Course Policy panel on the class page: upload, re-upload, status, history
-- [ ] Delete for unused CPs, calculations, reports; archive classes and assessments (B-21) — add `archived_at`; all queries must filter out archived rows
-- [ ] Confirm archiving by having the user type the assessment's name
-- **Files:** `DataProvider.tsx`, `AddClassModal.tsx`, the class page, `services/*`, `routes/*`, a migration
+*Fixes B-20, B-21, UX-01, UX-02; absorbs QF-3. Depends: T0.3.*
+- [x] Two-step "Add class" wizard: details then CP upload; class starts as 'draft' and activates upon successful CP extraction (fixes B-20)
+- [x] Loading screen with animated sequential steps, elapsed timer, beforeunload/navigation guard, retry/discard (fixes UX-01, UX-02; absorbs QF-3)
+- [x] Course Policy panel on the class page: active CP, upload new version, version history (fixes B-20)
+- [x] Delete for unused CPs, calculations, reports; 409 naming blockers; archive/unarchive for classes and assessments with data (confirm by typing name) (fixes B-21)
+- [x] Migration revision `c0e8a71d2b34`: `classes.setup_status`, `classes.archived_at`, `assessments.archived_at`; shared query helper hides draft and archived classes by default
+- **Files:** `AddClassModal.tsx`, `CoursePolicyPanel.tsx`, `DeleteConfirmationModal.tsx`, `DataProvider.tsx`, `class_service.py`, `course_policy_service.py`, `assessment_service.py`, `report_service.py`, `attainment_calc_service.py`, `c0e8a71d2b34_add_setup_status_and_archived_at.py`
 - Done when: any mistaken upload can be removed or replaced from the UI.
 
-**T0.12 Auto-create assessment cards from the CP (FEAT-01)** · Medium · M · Owner: TBD · Status: TODO · Depends: T0.8, QF-1
-- [ ] After CP extraction, create one assessment per scheme component (name, type, max marks, scaled marks if any) as editable drafts
-- [ ] Store the CP's assessment→CO table (e.g. MPMC §4.4) on each card for later use (D-6)
-- [ ] Don't create duplicates when the CP is re-uploaded; show which cards came from the CP
-- [ ] Teacher can edit or delete any auto-created card
-- Done when: uploading the MPMC CP produces Class Test 1 (10), Class Test 2 (10), Project (15), Lab (10), Lab Exam + Viva (5) and TEE (100 → 50) cards.
+**T0.12 Auto-create assessment cards from the CP (FEAT-01)** · Medium · M · Owner: Agent · Status: DONE (2026-10-11) · Depends: T0.8, QF-1
+- [x] After CP extraction, create one assessment per scheme component (name, type, max marks, scaled marks if any) as editable cards, in the same transaction as the CP save; status `CREATED`, `source = "course_policy"`
+- [ ] Store the CP's assessment→CO table (e.g. MPMC §4.4) on each card for later use (D-6) → *not done here: the CP pipeline doesn't extract this table yet; moved to the Marks & Attainment track (D-6 / T4.1)*
+- [x] Don't create duplicates when the CP is re-uploaded (a replace wipes the old cards and recreates them; the endpoint skips names that already exist); show which cards came from the CP ("From course policy" badge)
+- [x] Teacher can edit or delete any auto-created card
+- [x] Empty or unreadable scheme: nothing is created and a warning is returned ("No assessment scheme found in the course policy — add assessments manually")
+- [x] `POST /classes/{id}/assessments/from-course-policy` creates the cards for existing classes; class page shows "Create assessments from course policy" while the class has none of them
+- [x] CP extraction success screen (Add Class wizard and Replace course policy) lists the cards that were created
+- [x] Tests: `backend/tests/test_t12_auto_assessments.py`
+- **No migration:** the source flag, scaled marks and note are recorded on the policy (`course_policies.raw_extraction["auto_assessments"]`, keyed by assessment id) and exposed as read-only fields on `AssessmentRead`.
+- **Files:** `modules/cp/assessment_scheme.py`, `services/assessment_service.py`, `services/course_policy_service.py`, `routes/assessments.py`, `routes/course_policies.py`, `schemas/assessment.py`, `schemas/course_policy.py`, `AssessmentCard.tsx`, `AssessmentGrid.tsx`, `CreatedAssessmentsList.tsx`, `AddClassModal.tsx`, `CoursePolicyPanel.tsx`, `DataProvider.tsx`
+- Done when: uploading the MPMC CP produces Class Test 1 (10), Class Test 2 (10), Project (15), Lab (10), Lab Exam + Viva (5) and TEE (100 → 50) cards. *(Checked against the synthetic fixture and the saved `cp_ai_output.json` scheme; the MPMC PDF itself still needs a live run in H-2.)*
 
-**T0.11 Repo hygiene** · Low · S · Owner: TBD · Status: TODO
+**T0.11 Repo hygiene** · Low · S · Owner: Antigravity · Status: DONE (2026-10-11)
 
 *Fixes B-28. Depends: T0.10.*
-- [ ] Remove committed generated files (`backend/output/Attainment_Report.xlsx`, `frontend/tsconfig.tsbuildinfo`)
-- [ ] Delete unused `shared/*` helpers; wire up or delete `_resolve_question_hierarchy`
-- [ ] Merge the two `llm_client.py` copies (URL, model, context configurable)
-- [ ] `print` → logging; fix ESLint errors; update module docs
+- [x] Remove committed generated files (`backend/output/Attainment_Report.xlsx`, `frontend/tsconfig.tsbuildinfo`); add generated paths (`backend/output/`, `*.tsbuildinfo`, `frontend/next-env.d.ts`) to `.gitignore`
+- [x] Delete unused `shared/*` helpers (`excel_utils.py`, `text_normalizer.py`); delete unused/broken `_resolve_question_hierarchy` and its tests; comment `generate_nba_workbook` as unused until T4.4
+- [ ] Merge the two `llm_client.py` copies (URL, model, context configurable) → *(moved to Manav T0.11b)*
+- [x] `print` → logging (`logging.getLogger(__name__)`, never logging document text or student data); fix 4 ESLint `react-hooks/set-state-in-effect` errors (`CourseModal`, `StatCard`, `CustomDatePicker`, `useGreeting`); remove `continue-on-error` from CI workflow
 - Done when: lint is clean and no unused modules remain.
+
+**UX-03 Assessment modals and strict workspace upload order** · Medium · S · Owner: Nidhi · Status: DONE (2026-10-11)
+- [x] Add/Edit Assessment modals get the Add Class wizard treatment: max-height 90vh, fixed header and footer, only the body scrolls, full-viewport backdrop (shared `FormModal`)
+- [x] Date picker and dropdowns render in a portal with fixed positioning and flip upward when there is no room below, so a modal never clips them (shared `CustomSelect`, `CustomDatePicker`, `useFloatingPanel`)
+- [x] Workspace upload flow in strict order: Question Paper ("Extract questions") → Student Marks locked with "Extract questions first" until questions are saved, then "Extract marks" → "Generate Attainment" appears only after marks are saved
+- [x] A selected-but-unextracted file is labelled "Not extracted yet"; after extraction the card shows the saved state (question count / student count) with "Replace"
+- [x] Downloads & Reports: "Regenerate Report" button removed; only "Download Attainment Report" remains (backend reuses or creates the report); frontend `regenerate` argument removed (backend flag untouched)
+- **Files:** `components/shared/FormModal.tsx`, `hooks/useFloatingPanel.ts`, `CustomSelect.tsx`, `CustomDatePicker.tsx`, `FileUpload.tsx`, `AddAssessmentModal.tsx`, `EditAssessmentModal.tsx`, `UploadSection.tsx`, `DownloadSection.tsx`, `services/reports.ts`, the workspace page
+- Done when: nothing in the assessment modals is clipped and the workspace cannot be used out of order.
+
+**T0.14 Cascading deletes; archiving removed** · High · M · Owner: Agent · Status: DONE (2026-10-11)
+
+*Rule (DEC-32): Course → Class → (Course Policy, Assessments → Questions → Marks → Attainment → Reports). Deleting anything deletes everything under it, in ONE transaction, including report files on disk. No archiving. Supersedes the 409 "has data — archive it instead" behaviour of T0.8 (B-21).*
+- [x] `services/cascade_delete.py`: `delete_assessment_tree`, `delete_class_tree`, `delete_course_tree`, reusing the T0.4 / T0.13 wipe helpers. Class tree = course policy + COs/POs/PSOs/CO-PO mappings + document rows, assessments (via `delete_assessment_tree`), students and everything referencing them. Course tree = all its classes, drafts included
+- [x] `DELETE /courses/{id}`, `/classes/{id}`, `/assessments/{id}` use them (no more 409); any error rolls the whole delete back
+- [x] `GET /courses/{id}/delete-impact`, `/classes/{id}/delete-impact`, `/assessments/{id}/delete-impact` return counts of everything that will be deleted
+- [x] Archiving removed: archive/unarchive endpoints, service functions, UI paths and the `archived_at` filters and fields
+- [x] Migration `f3a9c4d7b215` (revision file only — **not run**): deletes already-archived classes/assessments with their trees and report files, then drops `classes.archived_at` and `assessments.archived_at`
+- [x] Frontend: one shared confirm modal for every delete (course, class, assessment) showing the delete-impact counts and requiring the typed name; on failure the item stays and the error is shown
+- [x] Stats come from the backend: `CourseRead.class_count` / `draft_class_count` / `student_count` and `GET /dashboard/stats` (active classes only; drafts listed under "Setup incomplete"), refetched after every create/delete; client-computed counts removed
+- [x] Tests: `backend/tests/test_t14_cascade.py` (every table checked for course / class / assessment delete, impact counts, mid-way failure rolls back, backend counts)
+- **Files:** `services/cascade_delete.py`, `services/stats_service.py`, `routes/dashboard.py`, `routes/courses.py`, `routes/classes.py`, `routes/assessments.py`, `services/*_service.py`, `models/course.py`, `models/assessment.py`, `schemas/*`, migration `f3a9c4d7b215`, `DeleteConfirmationModal.tsx`, `DataProvider.tsx`, `services/deleteImpact.ts`, `services/dashboard.ts`, dashboard / course / class pages
+- **Risks:** deletes are permanent and there is no undo; a rolled-back delete may already have removed report files from disk (they are regenerated on the next download).
+- Done when: deleting a course, class or assessment from the UI removes it and everything under it, and every count on screen matches the database.
+
+**T0.15 Abbreviations, display choice and derived fields** · Medium · M · Owner: Agent · Status: DONE (2026-10-11)
+
+*Decision: DEC-33.*
+- [x] Course: `name` = full name, `abbreviation` required (max 15), new `display_name` ('full' | 'abbreviation', default 'full'). Class: `class_name` = full name, new required `abbreviation` and `display_name`
+- [x] Create/Edit Course modal and Add Class wizard step 1 / Edit Class: "Full name", "Abbreviation" and a radio group "Show on cards: Full name / Abbreviation"
+- [x] Cards, page titles and breadcrumbs show the chosen name, with the other as subtitle/tooltip; search matches both
+- [x] `courses.program` removed (model, schemas, frontend); the report's "Program Name" uses the course policy's program, else the course's department
+- [x] `classes.year_of_study` derived from semester on create/update (1–2 → 1, 3–4 → 2, 5–6 → 3, 7–8 → 4); no longer accepted from the client
+- [x] Assessments created from the course policy (T0.12) are dated with the day the CP extraction finished
+- [x] Migration `a7d2e5b91c40` (revision file only — **not run**): adds `courses.display_name`, `classes.abbreviation`, `classes.display_name`; backfills abbreviations (course: existing value or name cut to 15; class: division + semester, e.g. "A-S3"); drops `courses.program`; backfills `year_of_study` from semester and the date of CP-sourced assessments that have none
+- [x] Tests: `backend/tests/test_t15_fields.py`; factories and affected tests updated; DB tests now stop with a clear message when the database is behind the newest migration
+- **Files:** `models/course.py`, `schemas/common.py`, `schemas/course.py`, `schemas/class_.py`, `services/course_service.py`, `services/class_service.py`, `services/assessment_service.py`, `services/report_service.py`, migration `a7d2e5b91c40`, `tests/conftest.py`, `lib/displayName.ts`, `DisplayNameChoice.tsx`, `CourseModal.tsx`, `AddClassModal.tsx`, `CourseCard.tsx`, `ClassCard.tsx`, `DataProvider.tsx`, `useSearch.ts`, `useClassFilters.ts`, dashboard / course / class / workspace pages
+- **Risks:** the backend cannot read courses or classes until the migration is applied (`python -m alembic upgrade head`); dropping `courses.program` cannot be undone.
+- Done when: every course and class has both names and shows the one the teacher picked.
+
+**UX-04 Readable URLs and the modal close button** · Medium · M · Owner: Agent · Status: DONE (2026-10-12)
+
+*Decision: DEC-34.*
+- [x] `slug` column on courses, classes and assessments: lowercase, hyphenated, from the abbreviation (fallback: name; assessments use the name), e.g. `/dm/btech-aids-a/mt-1`. Unique per parent (courses globally, classes within the course, assessments within the class), "-2", "-3" on clashes; regenerated when the abbreviation/name changes
+- [x] Slugs are assigned in one place — a session `before_flush` hook in `models/slugs.py` — so every create and rename path gets one
+- [x] Migration `b4e8f1a6d372` (revision file only — **not run**): adds the columns, backfills slugs for existing rows (oldest row keeps the plain slug), adds the unique constraints
+- [x] Lookups by slug: `GET /courses/by-slug/{slug}`, `GET /courses/{course_id}/classes/by-slug/{slug}`, `GET /classes/{class_id}/assessments/by-slug/{slug}`; everything else keeps using ids
+- [x] Frontend: every link and router push is built from slugs (`lib/routes.ts`); pages resolve slug → record with `useRouteRecords` (loaded data first, the by-slug endpoints decide for an unknown slug); unknown slug → shared "not found" state; a rename replaces the URL with the new slug; no route or link builds a URL from an id (checked with grep)
+- [x] Close (×) button (`ModalCloseButton`, used by every modal and wizard): circular background always visible and unchanged on hover; only the × rotates 90° on hover and back, 400 ms ease; no motion under `prefers-reduced-motion`. The shared `Modal` now shows it even without a title bar
+- [x] Tests: `backend/tests/test_ux04_slugs.py`
+- **Files:** `models/slugs.py`, `models/course.py`, `models/assessment.py`, `schemas/*`, `services/course_service.py`, `services/class_service.py`, `services/assessment_service.py`, `routes/courses.py`, `routes/classes.py`, `routes/assessments.py`, migration `b4e8f1a6d372`, `lib/routes.ts`, `hooks/useRouteRecords.ts`, `NotFoundState.tsx`, `ModalCloseButton.tsx`, `Modal.tsx`, `DataProvider.tsx`, cards, `AddClassModal.tsx`, dashboard / course / class / workspace pages
+- **Risks:** the backend cannot read courses, classes or assessments until the migration is applied; old UUID links and bookmarks stop working; a rename changes the URL, so a link shared before the rename shows "not found".
+- Done when: the address bar never shows a UUID.
 
 ### Phase 1 — Foundations
 
@@ -385,7 +460,7 @@ Details and progress: docs/manav-backlog.md
 
 **T1.2 Versioned artifacts and provenance** · Critical · L · Depends: T0.4, T0.10 · Status: TODO
 
-*Evidence:* no draft or approved states; RESTRICT FKs `fk_student_marks_question_assessment` and `fk_question_attainment_question_co_mapping` block editing questions and COs once used; calculations don't record which CP or QP they used.
+*Evidence:* no draft or approved states; RESTRICT FKs `fk_student_marks_question_assessment` and `fk_question_attainment_question_co_mapping` block editing questions and COs once used; calculations don't record which CP or QP they used. *Note: CP versions not needed (DEC: replace wipes class data).*
 
 - [ ] CP lifecycle columns (DRAFT / APPROVED / SUPERSEDED), partial unique index (only one APPROVED per class); `question_sets` table, unique `(set, question_no)`
 - [ ] `provenance` JSONB + `edited_by` / `edited_at` on extracted rows
@@ -460,7 +535,7 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
 
 - **T2.5 Manual entry, revisions, copy CP to other divisions** · Medium · M · Depends: T2.1, D-9 · Status: TODO
   - [ ] "Enter manually" when extraction fails or is rejected
-  - [ ] "Create revision" from an APPROVED version
+  - [ ] "Replace (see T0.13)" from an APPROVED version
   - [ ] "Copy approved CP to other divisions" of the same course and year
   - Done when: a class can always be completed even if the AI fails.
 
@@ -474,6 +549,53 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
   - [ ] Check for duplicate CO/PO codes (B-25)
   - [ ] Record a confidence score per field
   - [ ] Measure accuracy against approved documents
+
+### Phase 5 — Hardening
+
+**Design (Audit §13–14):**
+
+*Security:* check file signatures not just extensions; cap uncompressed size of `.xlsx` (inspect zip entries) and PDF page count; parse inside worker with time and memory limits; sanitize filenames; rate-limit uploads and jobs per user. Web security: CSP, HSTS, `X-Content-Type-Options`, strict production CORS origins, cookies `SameSite`. Supply chain: pinned dependencies, Dependabot, `pip-audit` and `npm audit` blocking on high severity.
+
+*Deployment:* Web app on Vercel or Node container; API container running uvicorn/gunicorn with no GPU; Worker container on GPU host next to Ollama handling one job at a time; Postgres on Supabase with point-in-time recovery; Files on Supabase Storage; Staging and production environments. CI builds images; migrations run as their own step before new version starts; Alembic migrations written to be backward-compatible (expand, then contract). Health: `/health/live`, `/health/ready` (checking DB, storage and LLM separately), queue depth and age of oldest job. Monitoring: JSON logs with request and job IDs and no document or personal text; Sentry for both frontend and backend. Metrics: extraction time and failure rate, how often reviewers correct each field, template rejection reasons, calculation failures, p95 latency.
+
+- **T5.1 Upload hardening** · Medium · M · Status: TODO
+
+  *Fixes S-04, S-05.*
+  - [ ] Check file signatures, not just extensions
+  - [ ] Cap the uncompressed size of `.xlsx` files (inspect their zip entries) and the page count of PDFs
+  - [ ] Parse inside the worker with time and memory limits; sanitize filenames
+  - [ ] Rate-limit uploads and jobs per user (e.g. `slowapi`)
+
+- **T5.2 Privacy and retention** · Medium · S · Status: TODO
+
+  *Fixes S-09.*
+  - [ ] List every personal-data field; set retention periods for source files and reports
+  - [ ] Allow export and deletion per class
+  - [ ] Never send student data to the LLM (it isn't today — keep it that way)
+  - [ ] Keep access logs; review compliance with India's DPDP Act 2023 (D-14)
+
+- **T5.3 Performance** · Low · M · Status: TODO
+  - [ ] Add pagination and indexes for new query paths
+  - [ ] Load-test 300 students × 40 questions × 10 assessments
+
+- **T5.4 Deployment and monitoring** (deliberately last) · Low · M · Status: TODO
+
+  *Fixes B-19, S-07, S-11.*
+  - [ ] Dockerfiles for the API, the worker and the web app; local Docker Compose setup
+  - [ ] Staging and production environments; migrations as a deploy step
+  - [ ] Health endpoints and JSON logs with request IDs; never document text
+  - [ ] Sentry and job metrics
+
+---
+
+## 6. Marks & Attainment track (deferred)
+
+**Started after Phases 0, 1, 2 and 5 are done.** (DEC-30) Phase 3 and Phase 4 below are moved here unchanged from §5.
+
+Also part of this track:
+
+- **NEW-08** (TODO): Marks import counts 79 students; the DM MT-1 marks sheet (DM-final-MT1-in-format.xlsx) has 83. Investigate in the Marks & Attainment track. Also: extracted question count/IDs did not match the QP (DM MT-1).
+- **T0.5 B-06 follow-up** (TODO): re-check the whole-question total column handling (parent Question rows created by the B-06 fix) against real marks sheets, so sub-part and whole-question marks are never duplicated or double-counted.
 
 ### Phase 3 — Standard marks template
 
@@ -540,12 +662,14 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
   - [ ] §10 sheets with live formulas, a question×CO matrix, settings sheet and audit sheet
   - [ ] CI recalculates in LibreOffice headless and compares with engine results
   - Done when: an auditor can change one mark in the workbook and see CO and PO values update consistently.
+  - **Target output (DEC-29):** Class-level end-of-semester workbook must follow docs/templates/NBA_Data_Collection_Template_DLD_DJ.xlsx: sheets Course Details, Mapping (POs+SOs), Assessment Tools(List), Class Test-1/Class Test-2/Lab Evaluation/Assignments/Mini Project (Details & Grades), Class Participation, CO Attainment Analysis. Exclude 'Survey Questions Mapping to COs' and 'Course feedback survey analysis'.
 
 - **T4.4 Report workflow** · Medium · M · Depends: T4.3, T1.3, T1.4 · Status: TODO
   - [ ] Report types: per-assessment attainment, class/course final, NBA data-collection workbook filled from real roster and marks data (needs template file, D-12)
   - [ ] Reports generated in background, stored, versioned, listed with download history
   - [ ] "Regenerate" creates a new version
   - Done when: reports are listed per calculation and class with who generated them and when; downloads use signed URLs.
+  - **Target output (DEC-29):** Class-level end-of-semester workbook must follow docs/templates/NBA_Data_Collection_Template_DLD_DJ.xlsx: sheets Course Details, Mapping (POs+SOs), Assessment Tools(List), Class Test-1/Class Test-2/Lab Evaluation/Assignments/Mini Project (Details & Grades), Class Participation, CO Attainment Analysis. Exclude 'Survey Questions Mapping to COs' and 'Course feedback survey analysis'.
 
 - **T4.5 Real class/course dashboards** · Medium · L · Depends: T4.2 · Status: TODO
   - [ ] `GET /classes/{id}/attainment-summary` returns CO and PO values per assessment and combined
@@ -559,45 +683,9 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
   - [ ] Show the settings, versions and warnings used; allow comparing two calculations
   - Done when: every displayed % can be traced to raw marks in three clicks or fewer.
 
-### Phase 5 — Hardening
-
-**Design (Audit §13–14):**
-
-*Security:* check file signatures not just extensions; cap uncompressed size of `.xlsx` (inspect zip entries) and PDF page count; parse inside worker with time and memory limits; sanitize filenames; rate-limit uploads and jobs per user. Web security: CSP, HSTS, `X-Content-Type-Options`, strict production CORS origins, cookies `SameSite`. Supply chain: pinned dependencies, Dependabot, `pip-audit` and `npm audit` blocking on high severity.
-
-*Deployment:* Web app on Vercel or Node container; API container running uvicorn/gunicorn with no GPU; Worker container on GPU host next to Ollama handling one job at a time; Postgres on Supabase with point-in-time recovery; Files on Supabase Storage; Staging and production environments. CI builds images; migrations run as their own step before new version starts; Alembic migrations written to be backward-compatible (expand, then contract). Health: `/health/live`, `/health/ready` (checking DB, storage and LLM separately), queue depth and age of oldest job. Monitoring: JSON logs with request and job IDs and no document or personal text; Sentry for both frontend and backend. Metrics: extraction time and failure rate, how often reviewers correct each field, template rejection reasons, calculation failures, p95 latency.
-
-- **T5.1 Upload hardening** · Medium · M · Status: TODO
-
-  *Fixes S-04, S-05.*
-  - [ ] Check file signatures, not just extensions
-  - [ ] Cap the uncompressed size of `.xlsx` files (inspect their zip entries) and the page count of PDFs
-  - [ ] Parse inside the worker with time and memory limits; sanitize filenames
-  - [ ] Rate-limit uploads and jobs per user (e.g. `slowapi`)
-
-- **T5.2 Privacy and retention** · Medium · S · Status: TODO
-
-  *Fixes S-09.*
-  - [ ] List every personal-data field; set retention periods for source files and reports
-  - [ ] Allow export and deletion per class
-  - [ ] Never send student data to the LLM (it isn't today — keep it that way)
-  - [ ] Keep access logs; review compliance with India's DPDP Act 2023 (D-14)
-
-- **T5.3 Performance** · Low · M · Status: TODO
-  - [ ] Add pagination and indexes for new query paths
-  - [ ] Load-test 300 students × 40 questions × 10 assessments
-
-- **T5.4 Deployment and monitoring** (deliberately last) · Low · M · Status: TODO
-
-  *Fixes B-19, S-07, S-11.*
-  - [ ] Dockerfiles for the API, the worker and the web app; local Docker Compose setup
-  - [ ] Staging and production environments; migrations as a deploy step
-  - [ ] Health endpoints and JSON logs with request IDs; never document text
-  - [ ] Sentry and job metrics
-
 ---
 
-## 6. Done log
+## 7. Done log
 
 Add one row per finished task or significant fix, newest at the bottom.
 
@@ -611,9 +699,21 @@ Add one row per finished task or significant fix, newest at the bottom.
 | 2026-10-10 | H-3 | Manav's tasks (T0.2, QF-4, QF-5) moved to docs/manav-backlog.md | | Nidhi |
 | 2026-10-10 | QF-1 | Fixed assessment creation (NEW-01). Removed duplicate form inputs, moved payload mapping to services/assessments.ts, fixed Pydantic date type hint shadowing, and added 422 UI error display. | | Agent |
 | 2026-10-11 | QF-2 | Fixed UUID titles/breadcrumbs and fake student counts (NEW-02, NEW-03). Course/class/assessment pages use real names and neutral fallbacks; added offline backend error banners with Retry; student count uses real listStudentsForClass count or "—" with tooltip.<br>Regression fixed: removed route param slug formatting fallback (`.split('-')`) in `frontend/app/(teacher)/[courseSlug]/[classSlug]/page.tsx` and `frontend/app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx`; now strictly shows `class_name`, "Division &lt;division&gt; · Semester &lt;semester&gt;", or neutral "Class". | | Agent |
-| 2026-10-11 | T0.3 | Fixed B-07, B-17, B-18, B-22, S-06: Decimal fields serialized as JSON numbers via JsonDecimal (fixes NaN%); re-raised ServiceError/HTTPException in routes with generic 502 returning sanitized message; HTTP middleware ensuring 500s retain CORS headers; unified error response format; model_dump(exclude_unset=True) for PATCH allowing null clears; Literal statuses/types and Field validations on request schemas. | | Agent |
+| 2026-10-11 | T0.3 | Fixed B-07, B-17, B-18, B-22, S-06: Decimal fields serialized as JSON numbers via JsonDecimal (fixes NaN%); re-raised ServiceError/HTTPException in routes with generic 502 returning sanitized message; HTTP middleware ensuring 500s retain CORS headers; unified error response format; model_dump(exclude_unset=True) for PATCH allowing null clears; Literal statuses/types and Field validations on request schemas.<br>Follow-up (2026-10-12): the validation-error handler crashed with a 500 when a custom validator raised (the exception object in the error's `ctx` is not JSON serializable); `ctx` values are now converted to strings and the "Value error, " prefix is dropped from the message, so the client gets a 422 such as "Invalid abbreviation: This field cannot be null."; regression test added to `test_t03_errors.py`. | | Agent |
 | 2026-10-11 | — | Assessment description field removed from UI and API (DB column kept, unused): removed from AddAssessmentModal, EditAssessmentModal, frontend types/services, and backend schemas; database column kept intact without migration (DEC-22). | | Agent |
 | 2026-10-11 | T0.1 | Reproducible environment (fixes B-23): pinned `requirements.txt` to installed versions with `requests` added, created `requirements-dev.txt` with pinned `pytest` and `httpx`; added `backend/.python-version` (3.13); rejected `.xls` marks uploads with 400 and clear migration message (.xlsx only, DEC-23); created root `README.md` with Windows run steps and prerequisites. | | Agent |
 | 2026-10-11 | T0.5 | Stop marks import losing data (fixes B-01, B-02, B-05, B-06, B-09, B-10): sub-part header detection requires empty student ID and >=50% sub-part labels (students named 'A' / Div A/B import); skip and report ID-less empty rows and Max Marks rows (warns on max_marks mismatch, excludes from students); reject rows with marks but no ID; shared `normalize_question_id` stripping Q/Q./spaces/dots for QP, marks, attainment; support whole-question column (B-06) as parent fallback; reject out-of-range marks with cell reference (B-09, collects all errors); blank names stay empty string never 'nan' (B-10); verified with 10 synthetic openpyxl tests. | | Agent |
 | 2026-10-11 | T0.9 | Lock down legacy endpoints and API key (fixes S-02, S-03; decides D-16): legacy routes `/extract`, `/attainment`, `/attainment/report` registered on `legacy_router` and only included when `ENABLE_LEGACY_ROUTES=true` (default off -> 404); API key check uses `hmac.compare_digest`; documented that `NEXT_PUBLIC_*` is not a security boundary; verified with test in `test_t09_legacy.py`. | | Agent |
 | 2026-10-11 | T0.6 | Fixed report generation bugs (B-08, B-14, B-15): built report from saved DB rows via `ReportContext` dataclass (program name, COs, POs, PSOs, and mappings correctly mapped to codes/strengths instead of raw AI keys); 409 OwnershipMismatchError if course policy class != calculation class; Question Attainment sheet has 1 row per question with joined COs (e.g. 'CO1, CO3'); absolute `REPORTS_DIR` directory (defaults to `<backend>/output/reports`); reuse existing report on download unless `regenerate=true` flag set; updated `DownloadSection.tsx` to reuse by default with separate regenerate option; verified with in-memory `test_t06_report.py`. | | Agent |
+| 2026-10-11 | T0.7 | Stop showing fake data (fixes B-26, B-27): replaced mock class CO/PO charts with empty state until real calculation rollups exist; removed mock Quiz "Map Questions" dialog and file gate, displaying saved questions and CO tags read-only; workspace loads questions, latest calculation, and active Course Policy on mount (survives refresh); surfaces QP and marks validation warnings (untagged questions, unmatched columns, skipped rows, max marks warnings); requires confirmation to continue when untagged questions exist; displays real evaluated student count and "—" for max marks when empty; shows Course Policy name, status, and needs-review warning banner. | | Agent |
+| 2026-10-11 | T0.8 | Safe class, CP, and delete lifecycle (fixes B-20, B-21, UX-01, UX-02; absorbs QF-3): added classes.setup_status ('draft' | 'active') and archived_at on classes and assessments via Alembic migration c0e8a71d2b34; two-step AddClassModal wizard (empty fields validated in step 1, sequential animated progress with elapsed timer and navigation guards in step 2); CP upload success activates class; direct visits to draft classes redirect to setup; CoursePolicyPanel with active status, version history, and new version upload; delete endpoints for inactive/unused CPs, calculations, and reports with 409 naming blockers; archive/unarchive for classes and assessments with data (confirm by typing name); verified with test_t08_lifecycle.py. | | Agent |
+| 2026-10-11 | T0.10 | Test harness and CI: conftest.py with transactional rollback isolation (`db_session` connection + savepoint rollback, leaving 0 rows); FakeLLMProvider returning recorded synthetic CP & QP fixtures; app startup Ollama check mocked in tests (main.py untouched); data factories (make_course, make_class, make_assessment, make_questions); backend/scripts/reset_data.py TRUNCATE script with host display, confirmation, and report purge; .github/workflows/ci.yml with postgres:16 service container, Python 3.13, Node 20 (ESLint continue-on-error due to 4 pre-existing errors), and conflict-marker check outside prompts; H-4 dropped (DEC-26). | | Agent |
+| 2026-10-11 | T0.13 | Atomic Course Policy replace and wipe class data: POST /classes/{id}/course-policy runs full extraction FIRST; on success, in ONE transaction deletes reports (DB rows + files in REPORTS_DIR), calculations and results, marks uploads and student marks, students of the class, questions and mappings, assessments, old CP + documents, then saves new CP. GET /classes/{id}/course-policy/replace-impact returns deletion counts; removed CP versioning from T0.8 (no version history, always version=1/is_active=True, removed DELETE /course-policies/{id}); CoursePolicyPanel replaced "Upload New Version" with "Replace course policy", warning modal with counts and typed class name confirmation, extraction progress screen + beforeunload guard, class reset on success; verified with test_t13_replace_cp.py. | | Agent |
+| 2026-10-11 | T0.11 | Repo hygiene (fixes B-28): untracked generated files (`backend/output/Attainment_Report.xlsx`, `frontend/tsconfig.tsbuildinfo`); updated `.gitignore` (`backend/output/`, `*.tsbuildinfo`, `frontend/next-env.d.ts`); deleted dead code (`backend/shared/excel_utils.py`, `backend/shared/text_normalizer.py`, `_resolve_question_hierarchy` and tests); annotated `generate_nba_workbook` as unused until T4.4; replaced `print` with module `logging.getLogger(__name__)` outside llm_client.py without logging document text or student data; fixed 4 `react-hooks/set-state-in-effect` ESLint errors (`CourseModal`, `StatCard`, `CustomDatePicker`, `useGreeting`); removed `continue-on-error` from ESLint in `.github/workflows/ci.yml`. | | Antigravity |
+| 2026-10-11 | T0.4 | One question set, marks upload & calculation per assessment with atomic replace (fixes B-03, B-04; checks B-06): second plain upload returns 409 Conflict for QP and marks; `POST /questions?replace=true` extracts first, then wipes questions/marks/calc/reports in one transaction; `POST /marks-uploads?replace=true` validates first, then wipes marks/calc/reports (students preserved) in one transaction; `GET .../replace-impact` endpoints return deletion counts; Generate replaces existing calculations in one transaction; results area guides teacher with 'Upload complete — click Generate to calculate attainment'; Alembic migration `e1f893d9a102` safely deduplicates questions/calculations and adds `UNIQUE(assessment_id, question_no)`; workspace UI never re-uploads QP on Generate, warning modal with typed confirmation for QP replace and confirmation for marks replace; verified with `test_t04_replace.py` (all 9 tests passed). | | Antigravity |
+| 2026-10-11 | UX-03 | Assessment modals and strict workspace upload order: Add/Edit Assessment modals use the new shared `FormModal` (max-height 90vh, fixed header/footer, scrolling body, full-viewport backdrop via portal); `CustomSelect` and `CustomDatePicker` panels are portalled with fixed positioning and flip upward (`useFloatingPanel`), so they are never clipped; workspace flow is Question Paper "Extract questions" → Student Marks (locked, "Extract questions first") "Extract marks" → "Generate Attainment" shown only after marks are saved; selected files show "Not extracted yet", saved state shows question/student count with "Replace"; removed "Regenerate Report" button and the frontend `regenerate` argument (backend flag untouched). Plan restructured: Phase 3 and Phase 4 moved to the deferred Marks & Attainment track (§6, DEC-30); NEW-08 logged; NBA template target output recorded (DEC-29). `npx tsc --noEmit` and ESLint on changed files clean. | | Agent |
+| 2026-10-11 | T0.12 | Auto-create assessment cards from the CP (FEAT-01): after a CP is saved (first upload or replace) one assessment per assessment-scheme component is created in the same transaction — name, type mapped to the allowed types (Class Test/Mid-Term/TEE → question-paper types; Project/Lab/Assignment/Viva/Participation → marks-only types; unknown → closest match, flagged in a note), raw max marks with the scaled value kept separately (e.g. TEE 100 → 50), status `CREATED`, `source = "course_policy"`. "X 1 and 2" components are split into two cards; total rows such as ICA are skipped. Empty/unreadable scheme → nothing created plus a warning. New `POST /classes/{id}/assessments/from-course-policy` for existing classes (skips existing names). Frontend: "From course policy" badge, "Create assessments from course policy" button, created-cards list on the extraction success screens; Final Exam / Assignment / Lab Exam added to the type dropdowns, Assignment and Lab Exam treated as marks-only in the workspace. No migration (metadata stored in `course_policies.raw_extraction`). Verified with `test_t12_auto_assessments.py` (47 backend tests pass), `compileall`, `tsc`, ESLint. | | Agent |
+| 2026-10-11 | OPS-02 | One-command dev startup: root `package.json` with `npm run dev` (`scripts/dev.mjs`) and `npm run setup` (`scripts/setup.mjs`), `tree-kill` as the only dependency. `npm run dev` reads optional `.env.dev`, runs preflight checks with one-line fixes (Python, `backend/.env`, `frontend/node_modules`, busy ports with PID and `taskkill` command), warns if Ollama is unreachable but never starts or stops it (DEC-31), starts uvicorn and `next dev` with coloured log prefixes, waits up to 60 s for backend `/docs`, and kills both process trees on Ctrl+C / terminal close / either process exiting. `frontend/next.config.ts` pins Turbopack's root to `frontend/`. README and setup doc gained Quick start and Troubleshooting. Verified: root `npm install`, `node --check`, preflight failure path, `tsc`, `next build`, 47 backend tests; the full start/stop cycle was not run by the agent (servers never exit). | | Agent |
+| 2026-10-11 | T0.14 | Cascading deletes; archiving removed (DEC-32): new `services/cascade_delete.py` (`delete_assessment_tree`, `delete_class_tree`, `delete_course_tree`) reusing the T0.4/T0.13 wipe helpers; `DELETE /courses/{id}`, `/classes/{id}`, `/assessments/{id}` delete the whole tree in one transaction (rows in every table, report files, document rows) and roll back fully on error; `GET …/delete-impact` returns the counts. Archive/unarchive endpoints, UI and `archived_at` filters removed; migration `f3a9c4d7b215` (not run) deletes already-archived classes/assessments with their trees and drops the columns. Frontend: one shared delete confirm modal with impact counts and typed-name confirmation. Counts now come from the backend (`CourseRead.class_count`/`draft_class_count`/`student_count`, `GET /dashboard/stats`) and are refetched after every create/delete. NEW-08 extended (question count/IDs mismatch on DM MT-1). Verified with `test_t14_cascade.py` (53 backend tests pass), `compileall`, `tsc`, ESLint. | | Agent |
+| 2026-10-11 | T0.15 | Abbreviations, display choice and derived fields (DEC-33): courses and classes have a full name plus a required abbreviation (max 15) and a `display_name` choice ('full' \| 'abbreviation'); Course modal and Add/Edit Class form gained "Full name", "Abbreviation" and "Show on cards"; cards, titles and breadcrumbs show the chosen name with the other as subtitle/tooltip; search matches both. `courses.program` removed (report "Program Name" falls back to the course's department). `classes.year_of_study` is derived from semester on create/update. Assessments created from the course policy are dated with the extraction date. Migration `a7d2e5b91c40` written, **not applied**. Verified: `compileall`, `tsc`, ESLint, 36 backend tests that need no database pass; the 39 database tests wait for the migration (they stop with "Database is at migration f3a9c4d7b215, the code needs a7d2e5b91c40"). | | Agent |
+| 2026-10-12 | UX-04 | Readable URLs (DEC-34): `slug` on courses, classes and assessments (from the abbreviation, else the name; unique per parent with -2/-3 suffixes; regenerated on rename) assigned by a `before_flush` hook in `models/slugs.py`; by-slug lookup endpoints for the three levels; frontend links and router pushes built only from slugs (`lib/routes.ts`), pages resolve slugs with `useRouteRecords`, unknown slugs show the shared not-found state, renames replace the URL. Close (×) button: background always visible and static, only the × rotates 90° over 400 ms, reduced motion respected; shared `Modal` shows it without a title bar too. Migration `b4e8f1a6d372` written, **not applied**. Verified: `compileall`, `tsc`, ESLint, 48 backend tests that need no database pass (including slug generation and suffix rules); the 47 database tests — all of `test_ux04_slugs.py`'s persisted cases included — wait for the migration. | | Agent |

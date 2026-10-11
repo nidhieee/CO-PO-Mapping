@@ -676,6 +676,7 @@ def _write_course_feedback_survey_analysis(
 # PUBLIC API
 # ══════════════════════════════════════════════════════════════════
 
+# Unused until T4.4 (NBA template compliance)
 def generate_nba_workbook(
     cp_parsed: Optional[dict] = None,
     class_test_1: Optional[dict] = None,

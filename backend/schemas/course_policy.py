@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from schemas.assessment import AssessmentRead
 from schemas.common import JsonDecimal
 
 
@@ -66,6 +67,8 @@ class CoursePolicyRead(BaseModel):
     academic_year_from_document: Optional[str]
     assessment_scheme: Optional[list[dict[str, Any]]]
     status: str
+    version: int = 1
+    is_active: bool = False
     created_at: datetime
     updated_at: datetime
     course_outcomes: list[CourseOutcomeRead] = []
@@ -83,9 +86,14 @@ class CoursePolicySummary(BaseModel):
     academic_year: str
     course_name: Optional[str]
     status: str
+    version: int = 1
+    is_active: bool = False
     created_at: datetime
 
 
 class CoursePolicyUploadResult(BaseModel):
     course_policy: CoursePolicyRead
     validation: dict[str, Any]
+    # Assessment cards created from the CP's assessment scheme (T0.12)
+    created_assessments: list[AssessmentRead] = []
+    assessment_warning: Optional[str] = None

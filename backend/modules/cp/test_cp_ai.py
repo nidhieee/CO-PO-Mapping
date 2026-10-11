@@ -1,4 +1,5 @@
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -11,6 +12,7 @@ sys.path.insert(0, str(BACKEND_ROOT))
 from modules.cp.cp_extractor import extract_cp
 from modules.cp.cp_parser_ai import parse_cp_ai
 
+logger = logging.getLogger(__name__)
 
 # =====================================================
 # CHANGE THIS TO YOUR COURSE POLICY PDF
@@ -20,7 +22,6 @@ PDF_PATH = r"C:\Users\NIDHI\Desktop\AI based automated CO-PO mapping and calcula
 
 
 def main():
-
     pdf_path = Path(PDF_PATH)
 
     if not pdf_path.exists():
@@ -28,9 +29,7 @@ def main():
             f"File not found:\n{pdf_path}"
         )
 
-    print("=" * 60)
-    print("Reading PDF...")
-    print("=" * 60)
+    logger.info("Reading PDF: %s", pdf_path.name)
 
     with open(pdf_path, "rb") as f:
         pdf_bytes = f.read()
@@ -40,31 +39,23 @@ def main():
         filename=pdf_path.name
     )
 
-    print("Text Length :", len(extracted_data["raw_text"]))
-    print("Pages       :", len(extracted_data["pages"]))
-    print("Tables      :", len(extracted_data["tables"]))
-    print()
+    logger.info(
+        "Extracted text length: %d, pages: %d, tables: %d",
+        len(extracted_data["raw_text"]),
+        len(extracted_data["pages"]),
+        len(extracted_data["tables"]),
+    )
 
-    print("=" * 60)
-    print("Running AI Parser...")
-    print("=" * 60)
-
+    logger.info("Running AI Parser...")
     result = parse_cp_ai(extracted_data)
-
-    print()
-
-    print("=" * 60)
-    print("AI OUTPUT")
-    print("=" * 60)
-
-    print(json.dumps(result, indent=4, ensure_ascii=False))
+    logger.info("AI Parsing complete. Result keys: %s", list(result.keys()) if isinstance(result, dict) else type(result))
 
     with open("cp_ai_output.json", "w", encoding="utf-8") as f:
         json.dump(result, f, indent=4, ensure_ascii=False)
 
-    print()
-    print("Saved to cp_ai_output.json")
+    logger.info("Saved output to cp_ai_output.json")
 
 
 if __name__ == "__main__":
-    main()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    main()

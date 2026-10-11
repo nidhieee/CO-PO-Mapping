@@ -13,6 +13,7 @@ export function useSearch(courses: Course[]) {
     return courses.filter(
       (course) =>
         course.course_name.toLowerCase().includes(trimmed) ||
+        course.abbreviation.toLowerCase().includes(trimmed) ||
         course.course_code.toLowerCase().includes(trimmed) ||
         course.semester.toLowerCase().includes(trimmed)
     );

@@ -69,9 +69,22 @@ def _get_or_create_student(
 
 
 def process_and_persist_marks_upload(
-    db: Session, *, assessment_id: UUID, content: bytes, filename: str
+    db: Session,
+    *,
+    assessment_id: UUID,
+    content: bytes,
+    filename: str,
+    replace: bool = False,
 ) -> tuple[MarksUpload, dict]:
     assessment = get_assessment(db, assessment_id)
+
+    existing_upload_count = db.scalar(
+        select(func.count(MarksUpload.id)).where(MarksUpload.assessment_id == assessment_id)
+    ) or 0
+    if existing_upload_count > 0 and not replace:
+        raise ConflictError(
+            "This assessment already has a marks upload. Replace it instead."
+        )
 
     marks_result = process_marks(content, filename)
     if marks_result.get("status") != "success":
@@ -124,36 +137,28 @@ def process_and_persist_marks_upload(
 
             # B-06: A marks column for a whole question (e.g. "Q1" when paper has Q1(a), Q1(b))
             # Store it so attainment calculation can use it as parent total fallback
-            if question is None:
+            max_m: float | None = None
+            q_label: str = ""
+            if question is not None:
+                max_m = float(question.max_marks)
+                q_label = question.question_no
+            else:
                 matching_children = [
                     q for q in persisted_questions
                     if normalize_question_id(_get_parent_question_id(q.question_no)) == norm_id
                 ]
                 if matching_children:
-                    parent_q = Question(
-                        assessment_id=assessment_id,
-                        class_id=assessment.class_id,
-                        question_no=entry.get("question_id") or f"Q{norm_id}",
-                        max_marks=sum(c.max_marks for c in matching_children),
-                        display_order=min(
-                            (c.display_order for c in matching_children if c.display_order is not None),
-                            default=0,
-                        ),
-                        raw_data={"is_parent_total": True, "child_questions": [c.question_no for c in matching_children]},
-                    )
-                    db.add(parent_q)
-                    db.flush()
-                    question = parent_q
-                    question_by_norm_id[norm_id] = parent_q
+                    parent_max = sum(float(c.max_marks) for c in matching_children)
+                    max_m = parent_max
+                    q_label = entry.get("question_id") or f"Q{norm_id}"
 
-            if question is None:
+            if max_m is None:
                 unmatched_columns.append(f"{sheet_name}: {entry.get('question_id')}")
                 continue
 
-            # B-09: Validate 0 <= mark <= question.max_marks
+            # B-09: Validate 0 <= mark <= max_m
             col_idx = entry.get("col_index")
             col_letter = get_column_letter(col_idx + 1) if col_idx is not None else "?"
-            max_m = float(question.max_marks)
             max_str = f"{int(max_m)}" if max_m.is_integer() else f"{max_m}"
 
             for row_idx, mark_value in enumerate(entry.get("marks", [])):
@@ -163,7 +168,6 @@ def process_and_persist_marks_upload(
                 excel_row = student_info.get("excel_row", row_idx + 1) if student_info else (row_idx + 1)
                 cell_ref = f"{col_letter}{excel_row}"
                 mark_str = f"{int(mark_value)}" if float(mark_value).is_integer() else f"{mark_value}"
-                q_label = question.question_no
 
                 if mark_value < 0:
                     range_errors.append(f"{cell_ref}: {mark_str} is below 0 for {q_label}")
@@ -173,6 +177,12 @@ def process_and_persist_marks_upload(
     # B-09: If any out-of-range marks exist, collect ALL errors and reject
     if range_errors:
         raise ParsingFailureError("; ".join(range_errors))
+
+    # On validation success, if replace=True, wipe previous marks uploads and calculations/reports
+    if replace and existing_upload_count > 0:
+        _wipe_assessment_marks_and_dependents(db, assessment_id)
+        persisted_questions = list_questions_for_assessment(db, assessment_id)
+        question_by_norm_id = {normalize_question_id(q.question_no): q for q in persisted_questions}
 
     document = Document(
         class_id=assessment.class_id,
@@ -205,6 +215,29 @@ def process_and_persist_marks_upload(
         for entry in sheet.get("student_marks", []):
             norm_id = normalize_question_id(entry.get("question_id", ""))
             question = question_by_norm_id.get(norm_id)
+            if question is None:
+                # B-06: Create parent question on the fly if it matches children
+                matching_children = [
+                    q for q in persisted_questions
+                    if normalize_question_id(_get_parent_question_id(q.question_no)) == norm_id
+                ]
+                if matching_children:
+                    parent_q = Question(
+                        assessment_id=assessment_id,
+                        class_id=assessment.class_id,
+                        question_no=entry.get("question_id") or f"Q{norm_id}",
+                        max_marks=sum(c.max_marks for c in matching_children),
+                        display_order=min(
+                            (c.display_order for c in matching_children if c.display_order is not None),
+                            default=0,
+                        ),
+                        raw_data={"is_parent_total": True, "child_questions": [c.question_no for c in matching_children]},
+                    )
+                    db.add(parent_q)
+                    db.flush()
+                    question = parent_q
+                    question_by_norm_id[norm_id] = parent_q
+
             if question is None:
                 continue
 
@@ -269,6 +302,87 @@ def count_students_for_upload(db: Session, marks_upload_id: UUID) -> int:
     ) or 0
 
 
+def get_replace_impact(db: Session, assessment_id: UUID) -> dict[str, int]:
+    """Returns counts of all marks uploads, student marks, calculations, and reports that
+    would be deleted if this assessment's marks are replaced."""
+    from models import AttainmentCalculation, Report
+
+    get_assessment(db, assessment_id)
+
+    marks_uploads = db.scalar(
+        select(func.count(MarksUpload.id)).where(MarksUpload.assessment_id == assessment_id)
+    ) or 0
+
+    student_marks = db.scalar(
+        select(func.count(StudentMark.id)).where(StudentMark.assessment_id == assessment_id)
+    ) or 0
+
+    calculations = db.scalar(
+        select(func.count(AttainmentCalculation.id)).where(AttainmentCalculation.assessment_id == assessment_id)
+    ) or 0
+
+    reports = db.scalar(
+        select(func.count(Report.id)).where(Report.assessment_id == assessment_id)
+    ) or 0
+
+    return {
+        "marks_uploads": marks_uploads,
+        "student_marks": student_marks,
+        "calculations": calculations,
+        "reports": reports,
+    }
+
+
+def _wipe_assessment_marks_and_dependents(db: Session, assessment_id: UUID) -> None:
+    """Wipes an assessment's reports (rows + files), calculations, marks uploads,
+    and student marks in a single transaction. Does NOT delete students or questions."""
+    from pathlib import Path
+    from models import AttainmentCalculation, Report
+    from services.report_service import _report_path
+
+    # 1. Reports and physical report files
+    reports = list(db.scalars(select(Report).where(Report.assessment_id == assessment_id)))
+    for rep in reports:
+        try:
+            p = Path(_report_path(rep.id))
+            if p.exists():
+                p.unlink()
+        except Exception:
+            pass
+        db.delete(rep)
+    db.flush()
+
+    # 2. Attainment calculations
+    calcs = list(db.scalars(select(AttainmentCalculation).where(AttainmentCalculation.assessment_id == assessment_id)))
+    for c in calcs:
+        db.delete(c)
+    db.flush()
+
+    # 3. Marks uploads and student marks
+    marks_uploads = list(db.scalars(select(MarksUpload).where(MarksUpload.assessment_id == assessment_id)))
+    for mu in marks_uploads:
+        db.delete(mu)
+    db.flush()
+
+    for sm in list(db.scalars(select(StudentMark).where(StudentMark.assessment_id == assessment_id))):
+        db.delete(sm)
+    db.flush()
+
+    # 4. Any synthetic parent questions created by previous marks uploads (B-06)
+    from models import Question
+    parent_qs = list(
+        db.scalars(
+            select(Question).where(
+                Question.assessment_id == assessment_id,
+                Question.raw_data["is_parent_total"].astext == "true",
+            )
+        )
+    )
+    for pq in parent_qs:
+        db.delete(pq)
+    db.flush()
+
+
 def delete_marks_upload(db: Session, marks_upload_id: UUID) -> None:
     """The replacement workflow: delete this upload (CASCADEs its own
     StudentMark rows only), then call process_and_persist_marks_upload
@@ -283,3 +397,4 @@ def delete_marks_upload(db: Session, marks_upload_id: UUID) -> None:
             "Cannot delete this marks upload while an Attainment "
             "Calculation still references it. Remove the calculation first."
         ) from exc
+

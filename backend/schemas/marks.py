@@ -35,3 +35,11 @@ class StudentMarkRead(BaseModel):
 class MarksUploadResult(BaseModel):
     marks_upload: MarksUploadRead
     validation: dict[str, Any]
+
+
+class MarksReplaceImpact(BaseModel):
+    marks_uploads: int = 0
+    student_marks: int = 0
+    calculations: int = 0
+    reports: int = 0
+

@@ -1,4 +1,4 @@
-import { Modal } from "@/components/shared/Modal";
+import { FormModal } from "@/components/shared/FormModal";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
 import { FormEvent, useState } from "react";
@@ -15,10 +15,14 @@ interface AddAssessmentModalProps {
   assessments: Assessment[];
 }
 
-const ASSESSMENT_TYPE_OPTIONS = [
+// Mirrors the backend's AssessmentType (schemas/assessment.py)
+export const ASSESSMENT_TYPE_OPTIONS = [
   { label: "Mid-Term", value: "Mid-Term" },
   { label: "Quiz", value: "Quiz" },
+  { label: "Final Exam", value: "Final Exam" },
   { label: "Project", value: "Project" },
+  { label: "Assignment", value: "Assignment" },
+  { label: "Lab Exam", value: "Lab Exam" },
   { label: "Research", value: "Research" },
   { label: "Presentation", value: "Presentation" },
   { label: "Tutorial", value: "Tutorial" },
@@ -57,6 +61,7 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
     try {
       await onAdd({
         id: "",
+        slug: "",
         class_id: "",
         name: name.trim(),
         type: assessmentType,
@@ -79,8 +84,31 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Add New Assessment" className="w-[min(90vw,600px)]">
-      <form onSubmit={handleSubmit} className="space-y-4">
+    <FormModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Add New Assessment"
+      subtitle="Enter the assessment details"
+      onSubmit={handleSubmit}
+      disableClose={submitting}
+      footer={
+        <>
+          <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={submitting || !isFormValid}>
+            {submitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                Adding...
+              </>
+            ) : (
+              "Create Assessment"
+            )}
+          </Button>
+        </>
+      }
+    >
         <Input
           label="Assessment Name"
           id="add-asmt-name"
@@ -119,23 +147,6 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
           onChange={setAssessmentDate}
           placeholder="Select assessment date"
         />
-
-        <div className="flex justify-end gap-3 pt-4">
-          <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button type="submit" variant="primary" disabled={submitting || !isFormValid}>
-            {submitting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Adding...
-              </>
-            ) : (
-              "Create Assessment"
-            )}
-          </Button>
-        </div>
-      </form>
-    </Modal>
+    </FormModal>
   );
 }

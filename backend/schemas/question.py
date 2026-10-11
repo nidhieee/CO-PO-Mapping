@@ -30,3 +30,13 @@ class QuestionRead(BaseModel):
 class QuestionUploadResult(BaseModel):
     questions: list[QuestionRead]
     validation: dict[str, Any]
+
+
+class QuestionReplaceImpact(BaseModel):
+    questions: int = 0
+    question_co_mappings: int = 0
+    marks_uploads: int = 0
+    student_marks: int = 0
+    calculations: int = 0
+    reports: int = 0
+

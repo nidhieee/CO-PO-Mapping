@@ -6,18 +6,23 @@ backend/venv/
 
 # Next.js
 frontend/node_modules/
+# Root node_modules/ (dev scripts: tree-kill) and any nested one
+/node_modules/
 node_modules/
 frontend/.next/
 .next/
 
 # Environment files
 .env
+.env.dev
 .env.local
 frontend/.env.local
 backend/.env
 
 # Output files
-backend/output/*.xlsx
+backend/output/
+*.tsbuildinfo
+frontend/next-env.d.ts
 
 # OS files
 .DS_Store

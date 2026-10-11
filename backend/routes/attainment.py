@@ -56,3 +56,13 @@ def list_attainment_calculations(assessment_id: UUID, db: Session = Depends(get_
 )
 def get_attainment_calculation(calculation_id: UUID, db: Session = Depends(get_db)) -> AttainmentCalculationRead:
     return attainment_calc_service.get_attainment_calculation(db, calculation_id)
+
+
+@router.delete(
+    "/attainment-calculations/{calculation_id}", status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete an attainment calculation",
+    description="Deletes an AttainmentCalculation and any Reports generated for it.",
+)
+def delete_attainment_calculation(calculation_id: UUID, db: Session = Depends(get_db)) -> None:
+    attainment_calc_service.delete_attainment_calculation(db, calculation_id)
+    db.commit()

@@ -31,8 +31,30 @@ export interface AssessmentRead {
   total_marks: number | null;
   date: string | null;
   status: string;
+  /** Readable URL segment, unique within the class */
+  slug: string;
   created_at: string;
   updated_at: string;
+  /** "course_policy" when created from the CP's assessment scheme (T0.12) */
+  source: "manual" | "course_policy";
+  /** Set when the scheme scales the component (e.g. TEE 100 → 50); total_marks stays raw */
+  scaled_marks: number | null;
+  source_note: string | null;
+}
+
+export interface AssessmentsFromCoursePolicyResult {
+  created: AssessmentRead[];
+  skipped_existing: string[];
+  /** Set (and nothing is created) when the policy has no readable assessment scheme */
+  warning: string | null;
+}
+
+export function createAssessmentsFromCoursePolicy(
+  classId: string
+): Promise<AssessmentsFromCoursePolicyResult> {
+  return apiPost<AssessmentsFromCoursePolicyResult>(
+    `/api/v1/classes/${classId}/assessments/from-course-policy`
+  );
 }
 
 export function listAssessmentsForClass(classId: string): Promise<AssessmentRead[]> {
@@ -47,6 +69,13 @@ export function createAssessment(classId: string, data: AssessmentInput): Promis
     date: data.date,
   };
   return apiPost<AssessmentRead>(`/api/v1/classes/${classId}/assessments`, payload);
+}
+
+/** Resolves an assessment's URL slug within its class; rejects with a 404 ApiError if unknown. */
+export function getAssessmentBySlug(classId: string, slug: string): Promise<AssessmentRead> {
+  return apiGet<AssessmentRead>(
+    `/api/v1/classes/${classId}/assessments/by-slug/${encodeURIComponent(slug)}`
+  );
 }
 
 export function getAssessment(assessmentId: string): Promise<AssessmentRead> {

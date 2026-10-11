@@ -38,12 +38,13 @@ def build_report_context_from_db(
     klass = course_policy.class_
     course = klass.course if klass else None
 
-    # Program name resolution
+    # Program name resolution: what the course policy itself says, else the
+    # course's department (courses no longer carry a program — T0.15)
     program_name = (
         course_policy.program
-        or (course.program if course else "")
         or (course_policy.raw_extraction.get("metadata", {}).get("program_name", "")
             if course_policy.raw_extraction else "")
+        or (course.department if course else "")
         or ""
     )
     course_name = (
@@ -231,4 +232,16 @@ def get_report_file_path(db: Session, report_id: UUID) -> str:
     if not os.path.exists(path):
         raise NotFoundError(f"Report {report_id}'s file is not available on disk.")
     return path
+
+
+def delete_report(db: Session, report_id: UUID) -> None:
+    report = get_report(db, report_id)
+    path = _report_path(report.id)
+    if os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    db.delete(report)
+    db.flush()
 

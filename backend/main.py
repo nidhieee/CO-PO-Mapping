@@ -103,11 +103,18 @@ async def http_exception_handler(request: Request, exc: HTTPException) -> JSONRe
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
-    errors = exc.errors()
+    # A custom validator's exception object sits in each error's "ctx" and
+    # is not JSON serializable; keep the details but as plain strings.
+    errors = [
+        {**error, "ctx": {key: str(value) for key, value in error["ctx"].items()}}
+        if isinstance(error.get("ctx"), dict) else error
+        for error in exc.errors()
+    ]
     first_error = errors[0] if errors else {}
     loc = first_error.get("loc", [])
     field_name = str(loc[-1]) if loc else None
-    msg = first_error.get("msg", "Validation error")
+    # Pydantic prefixes a validator's own message with "Value error, "
+    msg = first_error.get("msg", "Validation error").removeprefix("Value error, ")
     message = f"Invalid {field_name}: {msg}" if field_name else msg
 
     return JSONResponse(

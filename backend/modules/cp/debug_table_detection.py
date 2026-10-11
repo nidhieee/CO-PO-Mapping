@@ -15,6 +15,7 @@ It will print:
   4. The exact tables_text string that would be sent to the LLM
 """
 
+import logging
 import sys
 from pathlib import Path
 
@@ -24,10 +25,10 @@ sys.path.insert(0, str(BACKEND_ROOT))
 from modules.cp.cp_extractor import extract_cp
 from modules.cp.prompts.mapping_prompt import (
     find_co_po_tables,
-    format_tables,
     _is_co_po_matrix_table,
-    _normalize_cell,
 )
+
+logger = logging.getLogger(__name__)
 
 # Same path as test_cp_ai.py — edit if needed
 PDF_PATH = r"C:/Users/MANAV/Downloads/test_cp/Course Policy_SQA_SemVI_AY25-26.pdf"
@@ -44,30 +45,18 @@ def main():
     extracted_data = extract_cp(content=pdf_bytes, filename=pdf_path.name)
     tables = extracted_data.get("tables", [])
 
-    print("=" * 70)
-    print(f"Total table entries extracted: {len(tables)}")
-    print("=" * 70)
+    logger.info("Total table entries extracted: %d", len(tables))
 
     for entry in tables:
         page = entry.get("page")
         for t_idx, table in enumerate(entry.get("tables", []), start=1):
             is_matrix = _is_co_po_matrix_table(table)
-            print(f"\n--- Page {page}, Table {t_idx} | detected_as_matrix={is_matrix} ---")
-            for row in table:
-                normalized = [_normalize_cell(c) for c in row]
-                print(row, " -> normalized:", normalized)
+            logger.info("Page %s, Table %d | detected_as_matrix=%s, rows=%d", page, t_idx, is_matrix, len(table))
 
-    print("\n" + "=" * 70)
-    print("find_co_po_tables() RESULT")
-    print("=" * 70)
     matrix_tables = find_co_po_tables(tables)
-    print(f"Matched {len(matrix_tables)} table(s) as the CO-PO matrix.")
-
-    print("\n" + "=" * 70)
-    print("EXACT tables_text THAT WOULD BE SENT TO THE LLM")
-    print("=" * 70)
-    print(format_tables(tables))
+    logger.info("find_co_po_tables() matched %d table(s) as the CO-PO matrix.", len(matrix_tables))
 
 
 if __name__ == "__main__":
-    main()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    main()

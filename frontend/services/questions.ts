@@ -1,4 +1,4 @@
-import { apiGet, apiUpload } from "./apiClient";
+import { apiDelete, apiGet, apiUpload } from "./apiClient";
 
 export interface QuestionRead {
   id: string;
@@ -20,17 +20,40 @@ export interface QuestionUploadResult {
   validation: Record<string, unknown>;
 }
 
+export interface QuestionReplaceImpact {
+  questions: number;
+  question_co_mappings: number;
+  marks_uploads: number;
+  student_marks: number;
+  calculations: number;
+  reports: number;
+}
+
 export function uploadQuestions(
   assessmentId: string,
   coursePolicyId: string,
-  file: File
+  file: File,
+  replace: boolean = false
 ): Promise<QuestionUploadResult> {
+  const query = new URLSearchParams({
+    course_policy_id: coursePolicyId,
+    ...(replace ? { replace: "true" } : {}),
+  });
   return apiUpload(
-    `/api/v1/assessments/${assessmentId}/questions?course_policy_id=${encodeURIComponent(coursePolicyId)}`,
+    `/api/v1/assessments/${assessmentId}/questions?${query.toString()}`,
     file
   );
+}
+
+export function getQuestionReplaceImpact(assessmentId: string): Promise<QuestionReplaceImpact> {
+  return apiGet<QuestionReplaceImpact>(`/api/v1/assessments/${assessmentId}/questions/replace-impact`);
+}
+
+export function deleteQuestionsForAssessment(assessmentId: string): Promise<void> {
+  return apiDelete(`/api/v1/assessments/${assessmentId}/questions`);
 }
 
 export function listQuestionsForAssessment(assessmentId: string): Promise<QuestionRead[]> {
   return apiGet<QuestionRead[]>(`/api/v1/assessments/${assessmentId}/questions`);
 }
+

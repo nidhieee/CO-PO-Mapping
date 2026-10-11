@@ -16,17 +16,13 @@ export function DownloadSection({ enabled, calculationId, coursePolicyId }: Down
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState("");
 
-  const handleDownload = async (regenerate: boolean = false) => {
+  const handleDownload = async () => {
     if (!calculationId) return;
     setError("");
     setDownloading(true);
     try {
-      // Reuses the existing report for this calculation by default; creates/regenerates if requested (B-15)
-      const report = await reportsApi.generateReport(
-        calculationId,
-        coursePolicyId || undefined,
-        regenerate
-      );
+      // Backend reuses the existing report for this calculation, or creates it (B-15)
+      const report = await reportsApi.generateReport(calculationId, coursePolicyId || undefined);
       const blob = await reportsApi.downloadReportBlob(report.id);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -54,18 +50,9 @@ export function DownloadSection({ enabled, calculationId, coursePolicyId }: Down
 
         <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
           <Button
-            variant="outline"
-            disabled={!enabled || !calculationId || downloading}
-            onClick={() => handleDownload(true)}
-            className="w-full sm:w-auto text-xs"
-            title="Generate a fresh report file even if one was previously generated"
-          >
-            Regenerate Report
-          </Button>
-          <Button
             variant="primary"
             disabled={!enabled || !calculationId || downloading}
-            onClick={() => handleDownload(false)}
+            onClick={handleDownload}
             className="w-full sm:w-auto"
           >
             {downloading ? (

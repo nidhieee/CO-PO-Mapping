@@ -16,14 +16,6 @@ from schemas.attainment import COAttainmentRead
 from schemas.course import CourseRead
 
 
-@pytest.fixture(scope="session")
-def client():
-    # Mock ensure_ollama_running so TestClient starts up without local Ollama daemon
-    with patch("main.ensure_ollama_running", return_value=None):
-        from main import app
-        yield TestClient(app, raise_server_exceptions=False)
-
-
 def test_decimal_serialized_as_json_number():
     """Verify B-07: Decimals are serialized as JSON numbers (float), not strings."""
     co_read = COAttainmentRead(
@@ -39,9 +31,9 @@ def test_decimal_serialized_as_json_number():
         id=uuid.uuid4(),
         code="CS301",
         name="Test Course",
-        abbreviation=None,
+        abbreviation="TC",
+        slug="tc",
         department=None,
-        program=None,
         credits=Decimal("4.0"),
         created_at="2026-10-11T00:00:00Z",
         updated_at="2026-10-11T00:00:00Z",
@@ -101,3 +93,22 @@ def test_marks_upload_rejects_xls(client):
     assert response.status_code == 400
     data = response.json()
     assert data["error"]["message"] == "Old .xls format is not supported. Save the file as .xlsx and upload again."
+
+
+def test_custom_validator_error_returns_422_not_500(client, db_session):
+    """A custom validator raising ValueError (its exception object lands in the
+    error's "ctx") must still give a JSON-safe 422 with a readable message."""
+    from tests.conftest import make_class
+
+    cls = make_class(db_session, class_name="T03 Null Abbreviation")
+    response = client.patch(f"/api/v1/classes/{cls.id}", json={"abbreviation": None})
+
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["type"] == "ValidationError"
+    assert error["field"] == "abbreviation"
+    assert error["message"] == "Invalid abbreviation: This field cannot be null."
+    # Details keep the existing shape; ctx is plain strings
+    detail = error["details"][0]
+    assert detail["loc"][-1] == "abbreviation"
+    assert all(isinstance(value, str) for value in detail["ctx"].values())
