@@ -2,7 +2,6 @@ import { Modal } from "@/components/shared/Modal";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
 import { Avatar } from "@/components/shared/Avatar";
-import { ModalCloseButton } from "@/components/shared/ModalCloseButton";
 import { useData } from "@/components/providers/DataProvider";
 import { AlertTriangle, Camera, Trash2, Info, LogOut } from "lucide-react";
 import { useState, useRef } from "react";
@@ -201,13 +200,15 @@ export function AccountPanel({ isOpen, onClose }: AccountPanelProps) {
 
   return (
     <>
-      <Modal 
-        isOpen={isOpen && !showLogoutConfirm} 
-        onClose={onClose} 
-        className="w-[min(95vw,1000px)] p-0 overflow-hidden"
-        contentClassName="p-0"
+      <Modal
+        isOpen={isOpen && !showLogoutConfirm}
+        onClose={onClose}
+        title="Account"
+        subtitle="Profile and settings"
+        size="lg"
+        bodyClassName="p-0 space-y-0 overflow-hidden"
       >
-        <div className="flex h-[80vh] max-h-[750px] flex-col md:flex-row">
+        <div className="flex h-[70vh] max-h-[640px] flex-col md:flex-row">
           {/* Left Sidebar */}
           <div className="w-full md:w-[240px] bg-white border-r border-gray-100 flex flex-col overflow-y-auto shrink-0">
             {/* Header / Avatar Info */}
@@ -252,43 +253,36 @@ export function AccountPanel({ isOpen, onClose }: AccountPanelProps) {
           </div>
 
           {/* Right Content Area */}
-          <div className="flex-1 bg-white overflow-y-auto p-6 relative">
-            <div className="absolute top-6 right-6 z-10">
-              <ModalCloseButton onClick={onClose} />
-            </div>
-
+          <div className="flex-1 bg-white overflow-y-auto p-6 custom-scrollbar">
             {renderContent()}
           </div>
         </div>
       </Modal>
 
-      {/* Logout Confirmation Modal Overlay */}
-      <Modal 
-        isOpen={showLogoutConfirm} 
-        onClose={() => setShowLogoutConfirm(false)} 
+      {/* Sign-out confirmation */}
+      <Modal
+        isOpen={showLogoutConfirm}
+        onClose={() => setShowLogoutConfirm(false)}
         title="Sign Out"
-        className="z-[60]" /* Ensure it renders above if needed, though they don't overlap actively */
-      >
-        <div className="space-y-6">
-          <div className="flex gap-4 items-start">
-            <div className="p-3 bg-primary/10 text-primary rounded-full shrink-0">
-              <AlertTriangle className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="text-sm text-gray-700 leading-relaxed mt-1">
-                Are you sure you want to sign out? You will need to log back in to access your classes and assessments.
-              </p>
-            </div>
-          </div>
-          
-          <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
+        size="sm"
+        disableClose={submitting}
+        footer={
+          <>
             <Button type="button" variant="outline" onClick={() => setShowLogoutConfirm(false)} disabled={submitting}>
               Cancel
             </Button>
             <Button type="button" variant="primary" onClick={handleLogout} disabled={submitting}>
               {submitting ? "Signing out..." : "Yes, Sign Out"}
             </Button>
-          </div>
+          </>
+        }
+      >
+        <div className="flex items-start gap-3 text-sm text-gray-600">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-primary" />
+          <span>
+            Are you sure you want to sign out? You will need to log back in to access your classes
+            and assessments.
+          </span>
         </div>
       </Modal>
     </>

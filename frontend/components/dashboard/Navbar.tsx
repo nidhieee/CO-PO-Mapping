@@ -5,7 +5,8 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/shared/Avatar";
 import { LayoutContainer } from "@/components/shared/LayoutContainer";
-import { LogoIcon, MenuIcon, XIcon } from "@/components/icons";
+import { LogoIcon } from "@/components/icons";
+import { Menu, X } from "lucide-react";
 import { NAV_TITLE } from "@/constants/dashboard";
 import { useData } from "@/components/providers/DataProvider";
 import { AccountPanel } from "./AccountPanel";
@@ -56,7 +57,7 @@ export function Navbar() {
           aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
           aria-expanded={mobileMenuOpen}
         >
-          {mobileMenuOpen ? <XIcon /> : <MenuIcon />}
+          {mobileMenuOpen ? <X /> : <Menu />}
         </button>
       </LayoutContainer>
 

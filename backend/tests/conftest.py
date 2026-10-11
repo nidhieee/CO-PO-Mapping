@@ -26,13 +26,19 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 1. Startup & Ollama isolation (never call Ollama in tests)
+# 1. Ollama isolation (never call Ollama in tests)
 # ══════════════════════════════════════════════════════════════════════════════
 
 @pytest.fixture(autouse=True)
-def mock_ollama_startup(monkeypatch):
-    """Bypasses Ollama health check during FastAPI app startup in tests."""
-    monkeypatch.setattr("main.ensure_ollama_running", lambda: None)
+def llm_available(monkeypatch):
+    """Makes the "is Ollama up and does it have the model?" check answer yes,
+    so extraction tests run against the fake LLM below. Tests about Ollama
+    being down override `services.llm_health._fetch_tags` themselves."""
+    from services import llm_health
+
+    monkeypatch.setattr(
+        llm_health, "_fetch_tags", lambda: {"models": [{"name": llm_health.MODEL_NAME}]}
+    )
 
 
 # ══════════════════════════════════════════════════════════════════════════════

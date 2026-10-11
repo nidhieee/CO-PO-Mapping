@@ -13,7 +13,6 @@ const DEFAULTS = {
   PYTHON: IS_WINDOWS ? "python" : "python3",
   BACKEND_PORT: "8000",
   FRONTEND_PORT: "3000",
-  OLLAMA_URL: "http://127.0.0.1:11434",
 };
 
 /** Reads the optional root .env.dev (KEY=VALUE lines, # comments) over the defaults. */

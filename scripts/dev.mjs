@@ -2,7 +2,9 @@
 // together, prefixes their logs, and stops both when either one exits or
 // the terminal is interrupted/closed.
 //
-// It never starts or stops Ollama: start it yourself first (ollama serve).
+// It has nothing to do with Ollama: it never checks for, starts or stops it.
+// The app runs without Ollama; start it yourself (ollama serve) only when you
+// need extraction.
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -99,16 +101,6 @@ async function isReachable(url, timeoutMs) {
   }
 }
 
-async function warnIfOllamaDown() {
-  const tagsUrl = `${config.OLLAMA_URL.replace(/\/+$/, "")}/api/tags`;
-  if (await isReachable(tagsUrl, 3000)) return;
-  console.warn(
-    colour.yellow(
-      "⚠ Ollama is not running — start it first (ollama serve). Until T0.2 the backend won't start without it."
-    )
-  );
-}
-
 // ─── Processes ──────────────────────────────────────────────────────────────
 
 /** name -> { child, exited } */
@@ -182,7 +174,6 @@ async function waitForBackend() {
 // ─── Main ───────────────────────────────────────────────────────────────────
 
 await preflight();
-await warnIfOllamaDown();
 
 if (config.FRONTEND_PORT !== "3000") {
   console.warn(
@@ -221,7 +212,7 @@ if (await waitForBackend()) {
   console.log("");
   info(
     colour.yellow(
-      `⚠ Backend did not answer on ${BACKEND_URL}/docs within 60 s — check the [backend] lines above (is Ollama running?).`
+      `⚠ Backend did not answer on ${BACKEND_URL}/docs within 60 s — check the [backend] lines above.`
     )
   );
 }

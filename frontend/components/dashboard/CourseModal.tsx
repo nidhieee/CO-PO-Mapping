@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
-import { ModalCloseButton } from "@/components/shared/ModalCloseButton";
+import { Modal, ModalError } from "@/components/shared/Modal";
 import { Loader2 } from "lucide-react";
 import { DisplayNameChoice } from "@/components/shared/DisplayNameChoice";
 import { useData, type CourseFormData } from "@/components/providers/DataProvider";
@@ -77,88 +77,77 @@ function CourseModalContent({
     }
   };
 
+  const isEdit = Boolean(initialData);
+
   return (
-    <div 
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4 font-body animate-fade-in backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <div 
-        className="w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar bg-white rounded-2xl shadow-xl animate-modal-in border border-border/20"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border/10 bg-secondary-bg">
-          <h2 className="text-xl font-bold font-heading text-foreground">
-            {initialData ? "Edit Course" : "Add New Course"}
-          </h2>
-          <ModalCloseButton onClick={onClose} />
-        </div>
-        
-        <form onSubmit={handleSubmit} className="p-6">
-          <div className="space-y-4">
-            <div>
-              <Input
-                id="courseName"
-                label="Full name"
-                required
-                value={courseName}
-                onChange={(e) => {
-                  setCourseName(e.target.value);
-                  if (error) setError("");
-                }}
-                placeholder="e.g. Introduction to Computer Science"
-                className="w-full"
-              />
-            </div>
-            <div>
-              <Input
-                id="courseAbbreviation"
-                label="Abbreviation"
-                required
-                maxLength={ABBREVIATION_MAX_LENGTH}
-                value={abbreviation}
-                onChange={(e) => {
-                  setAbbreviation(e.target.value);
-                  if (error) setError("");
-                }}
-                placeholder="e.g. ICS"
-                className="w-full"
-              />
-            </div>
-            <div>
-              <Input
-                id="courseId"
-                label="Course ID"
-                required
-                value={courseId}
-                onChange={(e) => setCourseId(e.target.value)}
-                placeholder="e.g. CS101"
-                className="w-full"
-              />
-            </div>
-            <DisplayNameChoice name="course-display-name" value={displayName} onChange={setDisplayName} />
-            
-            {error && (
-              <p className="text-sm text-primary font-medium">{error}</p>
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={isEdit ? "Edit Course" : "Add Course"}
+      subtitle={isEdit ? "Update the course details" : "Enter the course details"}
+      size="md"
+      onSubmit={handleSubmit}
+      disableClose={submitting}
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" disabled={submitting}>
+            {submitting ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                {isEdit ? "Saving..." : "Adding..."}
+              </>
+            ) : isEdit ? (
+              "Save Changes"
+            ) : (
+              "Add Course"
             )}
-          </div>
-          
-          <div className="mt-8 flex items-center justify-end gap-3">
-            <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" className="bg-[#890000] hover:bg-[#700000]" disabled={submitting}>
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  {initialData ? "Saving Changes..." : "Adding..."}
-                </>
-              ) : (
-                initialData ? "Save Changes" : "Create Course"
-              )}
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+          </Button>
+        </>
+      }
+    >
+      {error && <ModalError>{error}</ModalError>}
+
+      <Input
+        id="course-name"
+        label="Full name"
+        required
+        value={courseName}
+        onChange={(e) => {
+          setCourseName(e.target.value);
+          if (error) setError("");
+        }}
+        placeholder="e.g. Introduction to Computer Science"
+      />
+
+      <Input
+        id="course-abbreviation"
+        label="Abbreviation"
+        required
+        maxLength={ABBREVIATION_MAX_LENGTH}
+        value={abbreviation}
+        onChange={(e) => {
+          setAbbreviation(e.target.value);
+          if (error) setError("");
+        }}
+        placeholder="e.g. ICS"
+      />
+
+      <Input
+        id="course-code"
+        label="Course ID"
+        required
+        value={courseId}
+        onChange={(e) => {
+          setCourseId(e.target.value);
+          if (error) setError("");
+        }}
+        placeholder="e.g. CS101"
+      />
+
+      <DisplayNameChoice name="course-display-name" value={displayName} onChange={setDisplayName} />
+    </Modal>
   );
 }

@@ -1,4 +1,4 @@
-import { SearchIcon } from "@/components/icons";
+import { Search } from "lucide-react";
 import {
   EMPTY_SEARCH_TITLE,
   EMPTY_SEARCH_DESCRIPTION,
@@ -12,7 +12,7 @@ export function EmptyState({ query }: EmptyStateProps) {
   return (
     <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border/30 bg-secondary-bg/50 px-6 py-16 text-center">
       <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-border/10">
-        <SearchIcon className="h-7 w-7 text-border" />
+        <Search className="h-7 w-7 text-border" />
       </div>
       <h3 className="text-lg font-semibold text-foreground">
         {EMPTY_SEARCH_TITLE}

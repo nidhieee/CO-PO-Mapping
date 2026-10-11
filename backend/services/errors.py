@@ -47,6 +47,12 @@ class AIExtractionError(ServiceError):
     backend is unreachable or returned an unusable response)."""
 
 
+class LLMUnavailableError(ServiceError):
+    """The local LLM (Ollama) is not running, or does not have the model
+    extraction needs. Nothing was extracted or saved; the user can start
+    Ollama and retry."""
+
+
 class CalculationFailureError(ServiceError):
     """Attainment could not be computed from the available persisted
     data (e.g. no questions matched any marks columns)."""

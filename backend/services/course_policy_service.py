@@ -42,7 +42,7 @@ from models import (
     StudentMark,
 )
 from modules.cp.cp_service import process_cp
-from services import assessment_service
+from services import assessment_service, llm_health
 from services.class_service import get_class
 from services.errors import NotFoundError
 from services.file_utils import guess_mime_type, normalize_strength, sha256_hex
@@ -194,6 +194,9 @@ def process_and_persist_course_policy(
     returned policy as `auto_assessments` / `assessment_warning`.
     """
     klass = get_class(db, class_id)
+
+    # 0. Ollama down or model missing -> 503 before anything is extracted or changed
+    llm_health.require_llm()
 
     # 1. Run full extraction FIRST. If it fails, raises exception before any DB changes.
     result = process_cp(content, filename)
