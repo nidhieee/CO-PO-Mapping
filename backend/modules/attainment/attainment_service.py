@@ -16,6 +16,7 @@ from typing import Dict, List, Tuple
 from modules.cp.cp_service import process_cp
 from modules.qp.qp_service import process_qp
 from modules.marks.marks_service import process_marks
+from modules.marks.marks_normalizer import normalize_question_id
 from modules.report.report_generator import generate_report
 
 
@@ -27,26 +28,6 @@ if not logger.handlers:
     _handler.setLevel(logging.INFO)
     _handler.setFormatter(logging.Formatter("[%(levelname)s] %(name)s: %(message)s"))
     logger.addHandler(_handler)
-
-
-# ══════════════════════════════════════════════════════════════════
-# QUESTION ID NORMALIZATION
-# ══════════════════════════════════════════════════════════════════
-
-def normalize_question_id(raw: str) -> str:
-    """
-    Normalize a question identifier for safe matching between QP and Marks.
-
-    Strips whitespace, lowercases, removes internal spaces.
-    Used only as a lookup key — original IDs are preserved in output.
-
-    Examples:  "Q1(a)" → "q1(a)"  |  "Q 1 (A)" → "q1(a)"
-    """
-    if not raw:
-        return ""
-    s = str(raw).strip().lower()
-    s = re.sub(r'\s+', '', s)
-    return s
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -154,8 +135,8 @@ def _get_parent_question_id(raw: str) -> str:
     Extract parent question ID from a normalized or raw question string.
     Examples: 'q1(a)(i)' -> 'q1', 'q2(a)' -> 'q2', 'q3' -> 'q3', '1a' -> '1'
     """
-    norm = normalize_question_id(raw)
-    m = re.match(r'^([a-z]*\d+)', norm)
+    norm = normalize_question_id(raw) or ""
+    m = re.match(r'^((?:[Qq])?\d+)', norm)
     if m:
         return m.group(1)
     return norm

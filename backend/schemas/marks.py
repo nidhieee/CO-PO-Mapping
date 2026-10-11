@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from schemas.common import JsonDecimal
+
 
 class MarksUploadRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -27,9 +29,17 @@ class StudentMarkRead(BaseModel):
     question_id: UUID
     # None = missing/absent. Never coerced to 0 — see student_marks table
     # docstring in models/marks.py.
-    marks: Optional[Decimal]
+    marks: Optional[JsonDecimal]
 
 
 class MarksUploadResult(BaseModel):
     marks_upload: MarksUploadRead
     validation: dict[str, Any]
+
+
+class MarksReplaceImpact(BaseModel):
+    marks_uploads: int = 0
+    student_marks: int = 0
+    calculations: int = 0
+    reports: int = 0
+

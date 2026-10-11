@@ -140,6 +140,7 @@ def process_marks(content: bytes, filename: str) -> Dict[str, Any]:
                 for q in parsed.get("questions", []):
                     student_marks_data.append({
                         "question_id": q["question_id"],
+                        "col_index": q.get("col_index"),
                         "marks": q.get("marks", []),
                     })
 
@@ -149,6 +150,9 @@ def process_marks(content: bytes, filename: str) -> Dict[str, Any]:
                     "question_hierarchy": parsed.get("question_hierarchy", {}),  # additive
                     "validation": validation,                            # additive
                     "students": parsed.get("students", []),              # additive — per-row identity
+                    "skipped_rows": parsed.get("skipped_rows", []),      # additive — skipped ID-less rows
+                    "rows_with_marks_no_id": parsed.get("rows_with_marks_no_id", []),
+                    "max_marks_row": parsed.get("max_marks_row"),
                 }
 
                 logger.info(

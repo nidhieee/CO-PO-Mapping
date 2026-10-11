@@ -6,6 +6,8 @@ import { CardContextMenu } from "@/components/shared/CardContextMenu";
 import { UsersIcon, EditIcon, TrashIcon } from "@/components/icons";
 import type { ClassEntry } from "@/types/classes";
 import { cn } from "@/lib/utils";
+import { classLabel } from "@/lib/displayName";
+import { classPath } from "@/lib/routes";
 
 interface ClassCardProps {
   classEntry: ClassEntry;
@@ -37,14 +39,17 @@ export function ClassCard({ classEntry, courseSlug, onEdit, onDelete }: ClassCar
     if (onDelete) onDelete(classEntry);
   };
 
+  const { primary, secondary } = classLabel(classEntry);
+
   return (
     <Card 
       className="group relative h-full flex flex-col transition-all duration-300 shadow-md hover:-translate-y-1 hover:border-[#890000]/60 hover:shadow-xl border border-transparent bg-white"
     >
       <Link
-        href={`/${courseSlug}/${class_slug}`}
+        href={classPath(courseSlug, class_slug)}
         className="flex flex-col flex-1 p-5 sm:p-6 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary rounded-xl"
         aria-label={`View class ${class_name}, Division ${division}`}
+        title={secondary || undefined}
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-2">
@@ -81,8 +86,11 @@ export function ClassCard({ classEntry, courseSlug, onEdit, onDelete }: ClassCar
 
         {/* Title */}
         <h3 className="mt-4 text-lg font-bold text-gray-800 leading-snug line-clamp-2 group-hover:text-primary transition-colors duration-300 font-heading">
-          {class_name}
+          {primary}
         </h3>
+        {secondary && (
+          <p className="mt-1 text-sm text-gray-500 line-clamp-1 font-body">{secondary}</p>
+        )}
 
         {/* Meta row */}
         <div className="mt-auto pt-5 flex items-center gap-1.5 text-sm font-medium text-gray-700 font-body">

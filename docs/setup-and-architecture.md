@@ -56,7 +56,7 @@ backend/
 └── requirements.txt      – Python dependencies (unpinned; `requests` missing — see B-23)
 ```
 
-**Service layer pattern:** every route imports only from `services/`; services call `modules/` for heavy work; no raw ORM in routes. Service errors are typed (`NotFoundError`, `ConflictError`, `OwnershipMismatchError`, `PayloadTooLargeError`, etc. — see `services/errors.py`). One central error handler in `main.py` turns each error type into the right HTTP status code.
+**Service layer pattern:** every route imports only from `services/`; services call `modules/` for heavy work; no raw ORM in routes. Service errors are typed (`NotFoundError`, `ConflictError`, `OwnershipMismatchError`, `PayloadTooLargeError`, etc. — see `services/errors.py`). Central exception handlers in `main.py` convert `ServiceError`, `HTTPException`, and Pydantic `RequestValidationError` into a unified `{"error": {"type": ..., "message": ..., "field": ...}}` response shape. An inner HTTP middleware behind `CORSMiddleware` catches unexpected server exceptions and returns a 500 JSON response with full CORS headers (fixing B-18). Routes re-raise domain/HTTP errors before generic extraction catch-alls, returning a sanitized 502 with no raw exception text (fixing B-17, S-06).
 
 **Two parallel pipelines (legacy vs. real):** `main.py` contains legacy stateless routes (`POST /extract`, `POST /attainment`, `GET /attainment/report`) that run the whole CP+QP+Marks pipeline in one request, save nothing to the database, and overwrite a single shared file. These predate the persistence layer and have no auth. The real API is `/api/v1/*`. See B-28 and T0.9.
 
@@ -100,7 +100,14 @@ frontend/
 └── package.json          – Node dependencies
 ```
 
-**Frontend routes** use UUIDs in the URL segments (DEC-03), not slugs. Dynamic routes: `/` → `/dashboard`; `/[courseSlug]/[classSlug]` → class detail; `/[courseSlug]/[classSlug]/[assessmentSlug]` → assessment workspace (note: the segment names still say "slug" for historical reasons but now hold UUIDs).
+**Frontend routes use readable slugs, never ids (UX-04, DEC-34).** Dynamic routes: `/` → `/dashboard`; `/[courseSlug]` → course page; `/[courseSlug]/[classSlug]` → class detail; `/[courseSlug]/[classSlug]/[assessmentSlug]` → assessment workspace — e.g. `/dm/btech-aids-a/mt-1`.
+- Each course, class and assessment has a `slug` from the backend (see database.md §2.3). In client state it is `course_slug` / `class_slug` / `slug`; the UUID stays in `id`.
+- **Building URLs:** only through `frontend/lib/routes.ts` (`coursePath`, `classPath`, `assessmentPath`, `resumeDraftPath`). No link or router push is built from an id.
+- **Resolving URLs:** pages call `useRouteRecords({ courseSlug, classSlug?, assessmentSlug? })` (`frontend/hooks/useRouteRecords.ts`). It finds the records in the data `DataProvider` already loaded; when a slug is not there it asks the backend's by-slug lookups — if the record exists the data is reloaded, otherwise the page shows the shared `NotFoundState`. Every API call the page makes afterwards uses the resolved record's `id`.
+- **Renames:** changing an abbreviation (or an assessment's name) changes the slug. A page showing that record replaces its URL with the new slug (`router.replace`); links copied before the rename show "not found".
+- A course slug can never be `dashboard` (or another top-level route): reserved words get a "-2" suffix.
+
+**Modal close button:** every modal and wizard uses `components/shared/ModalCloseButton.tsx`. Its circular background is always visible and does not change on hover; only the × rotates 90° on hover/focus and back (400 ms ease), and not at all under `prefers-reduced-motion`. The shared `Modal` renders it in the title bar, or in the top-right corner when there is no title.
 
 **State management:** `DataProvider.tsx` keeps `courses`, `classes` and `assessments` as `Record<UUID, …>` maps. On mount it fetches all courses, then in parallel each course's classes, then in parallel each class's assessments (N+1 load; see T4.5 for the planned dashboard endpoint). CRUD actions call the real API and merge the response back into local state.
 
@@ -123,6 +130,24 @@ frontend/
 ### 2.7 Running locally (Windows)
 
 **Prerequisites:** Python 3.11+ (pinned in `.python-version` once T0.1 is done), Node.js 18+, Ollama installed with `qwen2.5:7b` pulled, a Supabase project.
+
+**Quick start (OPS-02, DEC-31):** start Ollama (`ollama serve`), then run `npm run dev` from the repo root; run `npm run setup` once on a new machine.
+
+- The repo root has a small private `package.json` whose only dependency is `tree-kill` (run `npm install` in the root once). `npm run setup` runs `python -m pip install -r backend/requirements.txt` and `npm install` in `frontend/`.
+- `npm run dev` (`scripts/dev.mjs`) starts **only** the backend (`<PYTHON> -m uvicorn main:app --reload --port <BACKEND_PORT>` in `backend/`) and the frontend (`npm run dev` in `frontend/`). It never starts or stops Ollama.
+- Before starting it checks: Python is available, `backend/.env` exists, `frontend/node_modules` exists, and both ports are free. Each failed check prints a one-line fix (for a busy port: the PID and `taskkill /PID <pid> /T /F`) and nothing is started.
+- It then calls `<OLLAMA_URL>/api/tags`. If Ollama is unreachable it prints a yellow warning and continues. Note: until T0.2 the backend's own startup (`main.py`) still tries to launch `ollama serve` when Ollama is not reachable, and fails if it cannot (B-19).
+- Log lines are prefixed with a coloured `[backend]` / `[frontend]`. Once the backend answers on `/docs` (waits up to 60 s) both URLs are printed.
+- Ctrl+C, closing the terminal, or either process exiting kills both process trees and prints what stopped. A second Ctrl+C forces exit.
+- Optional machine-specific settings live in a gitignored root `.env.dev` (documented in `.env.dev.example`): `PYTHON` (default `python` on Windows, `python3` elsewhere), `BACKEND_PORT` (8000), `FRONTEND_PORT` (3000), `OLLAMA_URL` (`http://127.0.0.1:11434`, used only for the check). A non-default `BACKEND_PORT` is passed to the frontend as `NEXT_PUBLIC_API_BASE_URL`; a non-default `FRONTEND_PORT` is blocked by the backend's CORS list (S-11).
+- `frontend/next.config.ts` pins `turbopack.root` and `outputFileTracingRoot` to the `frontend/` folder, so the root `package.json` / lockfile cannot be mistaken for the workspace root (which causes the "React Client Manifest" error).
+
+**Troubleshooting:**
+- *Port busy:* run the `taskkill /PID <pid> /T /F` command that `npm run dev` prints; an earlier backend or frontend is usually still running.
+- *Ollama shows no models:* check `OLLAMA_MODELS`. It must point at the folder holding the models and be set for the terminal that runs `ollama serve`; pull the model (`ollama pull qwen2.5:7b`) only if it really is missing.
+- *Frontend stuck* (blank page, endless compiling, "React Client Manifest" error): stop `npm run dev`, delete `frontend/.next`, start again.
+
+The manual steps below are what the two scripts run.
 
 **Backend:**
 ```powershell
@@ -158,6 +183,25 @@ ollama serve
 
 ⚠ Note: `backend/.env` is `.gitignore`d and was never committed (the `environment-setup.md` claim that credentials were committed was verified to be inaccurate by `git log --all`).
 
+### 2.6 Running tests
+
+Tests run with `pytest` from the repository root:
+```powershell
+python -m pytest backend/tests -q
+```
+- **Database isolation:** All tests use `DATABASE_URL` via the `db_session` fixture in `backend/tests/conftest.py`. Each test runs inside a connection with a nested savepoint (`join_transaction_mode="create_savepoint"`). When the test completes, the outer transaction is rolled back, guaranteeing zero residual rows in the database.
+- **LLM isolation:** Tests do not require or call Ollama. App startup Ollama checks are bypassed in tests via `conftest.py`, and `FakeLLMProvider` intercepts CP and QP calls to return recorded synthetic JSON responses from `backend/tests/fixtures/`.
+- **Data factories:** Helper factories (`make_course`, `make_class`, `make_assessment`, `make_questions`) in `conftest.py` eliminate repetitive model boilerplate across tests.
+
+### 2.7 Resetting data
+
+To wipe all application data before a demo or clean test runs, execute:
+```powershell
+python backend/scripts/reset_data.py
+```
+- **Safety gates:** Displays the database host and current row count for every table in the public schema. Requires explicitly typing `"RESET"` to proceed; any other input safely aborts without changes.
+- **Behavior:** Executes `TRUNCATE TABLE ... RESTART IDENTITY CASCADE` on all tables except `alembic_version` (preserving table schemas, columns, migrations, and constraints). Also removes all generated report files in `REPORTS_DIR`.
+
 ## 3. Known issues
 
 - **B-16** — Upload routes block the event loop for minutes during LLM extraction. → [PLAN.md T0.2](PLAN.md)
@@ -167,7 +211,7 @@ ollama serve
 - **S-02** — API key is publicly visible in browser JavaScript. → [PLAN.md T0.9](PLAN.md)
 - **S-03** — Legacy endpoints bypass the API key entirely. → [PLAN.md T0.9](PLAN.md)
 - **S-11** — Security headers (CSP, HSTS) and production CORS origins not set. → [PLAN.md T5.4](PLAN.md)
-- **OPS-01** — Dev and testing currently hit the Supabase production branch. → [PLAN.md H-4](PLAN.md)
+- **OPS-01** — Dev and testing against Supabase: resolved by test transactional rollback (leaving zero rows) and manual reset script (DEC-26). → [PLAN.md H-4](PLAN.md)
 
 ## 4. Open questions
 
@@ -184,3 +228,10 @@ ollama serve
 | 2026-09-10 | Frontend fully wired to the real `/api/v1/*` API. `services/` directory built out with full API client layer. `frontend/.env.local` and `.env.local.example` added. | manav_work.md |
 | 2026-09-30 | Architecture reviewed in full audit. Legacy vs. real pipeline documented. `.venv` confirmed empty; dependencies confirmed unpinned. | Audit of 2026-09-30 (§2, §3) |
 | 2026-10-10 | Merge-conflict markers resolved in `qp/llm_client.py`, `EditAssessmentModal.tsx`, `AddClassModal.tsx`. | PLAN.md H-1 |
+| 2026-10-11 | Standardized API error responses across `ServiceError`, `HTTPException`, and `ValidationError`; inner HTTP middleware ensures 500 responses retain CORS headers; CP/QP routes re-raise domain errors and sanitize 502 extraction errors (B-17, B-18, S-06). | PLAN.md T0.3 |
+| 2026-10-11 | Pinned backend `requirements.txt` with `requests` added, pinned `requirements-dev.txt` (`pytest`, `httpx`), added `backend/.python-version` (3.13), created root `README.md` with Windows onboarding instructions, and rejected legacy `.xls` marks uploads with HTTP 400 (.xlsx only, DEC-23). Fixes B-23. | PLAN.md T0.1, DEC-23 |
+| 2026-10-11 | Legacy routes `/extract`, `/attainment`, `/attainment/report` disabled by default behind `ENABLE_LEGACY_ROUTES` (404); constant-time API key check using `hmac.compare_digest`; documented that `NEXT_PUBLIC_*` is public (fixes S-02, S-03; decides D-16 via DEC-24). | PLAN.md T0.9, DEC-24 |
+| 2026-10-11 | Built automated test harness and CI workflow: connection-level transactional test rollback leaving zero rows, FakeLLMProvider returning synthetic CP/QP fixtures without Ollama, data factories, reset_data.py TRUNCATE utility with confirmation and report purge, and GitHub Actions CI workflow (T0.10, DEC-26). | PLAN.md T0.10 |
+| 2026-10-11 | Repo hygiene and CI enforcement: untracked generated files (`backend/output/Attainment_Report.xlsx`, `frontend/tsconfig.tsbuildinfo`), purged dead code (`excel_utils`, `text_normalizer`, `_resolve_question_hierarchy`), added module logging replacing prints, resolved 4 ESLint errors, and removed `continue-on-error` from CI workflow (T0.11, fixes B-28). | PLAN.md T0.11, B-28 |
+| 2026-10-11 | OPS-02: one-command dev startup. Root `package.json` with `npm run dev` / `npm run setup` (`scripts/dev.mjs`, `scripts/setup.mjs`), optional root `.env.dev`, preflight checks, prefixed logs, both process trees killed on exit; Ollama is started separately (DEC-31). `next.config.ts` pins Turbopack's root to `frontend/`. Added Quick start and Troubleshooting. | PLAN.md OPS-02 |
+| 2026-10-12 | UX-04 (DEC-34): URLs use readable slugs (`/dm/btech-aids-a/mt-1`) built by `lib/routes.ts` and resolved by `useRouteRecords` plus the backend's by-slug lookups; ids no longer appear in the address bar. `ModalCloseButton` restyled (static background, rotating ×) and shown by the shared `Modal` even without a title. | PLAN.md UX-04 |

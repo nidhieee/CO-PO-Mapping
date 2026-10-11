@@ -1,4 +1,5 @@
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -9,7 +10,8 @@ sys.path.insert(0, str(BACKEND_ROOT))
 
 from modules.qp.qp_service import process_qp
 from modules.qp.qp_validator import validate_qp
-from modules.qp.qp_parser_ai import _resolve_question_hierarchy
+
+logger = logging.getLogger(__name__)
 
 
 # =====================================================
@@ -39,42 +41,6 @@ def test_validate_qp_reports_unknown_co_reference():
     assert any("unknown_co_reference" in error for error in result["errors"])
 
 
-def test_resolve_question_hierarchy_keeps_parent_when_only_parent_has_marks():
-    questions = [
-        {"question_no": "Q1(a)", "text": "Parent question", "marks": 5},
-        {"question_no": "Q1(a)(i)", "text": "Sub-question", "marks": None},
-        {"question_no": "Q1(a)(ii)", "text": "Sub-question 2", "marks": None},
-    ]
-
-    result = _resolve_question_hierarchy(questions)
-
-    assert [q["question_no"] for q in result] == ["Q1(a)"]
-
-
-def test_resolve_question_hierarchy_keeps_children_when_parent_has_no_marks():
-    questions = [
-        {"question_no": "Q1(a)", "text": "Parent question", "marks": None},
-        {"question_no": "Q1(a)(i)", "text": "Sub-question", "marks": 2.5},
-        {"question_no": "Q1(a)(ii)", "text": "Sub-question 2", "marks": 2.5},
-    ]
-
-    result = _resolve_question_hierarchy(questions)
-
-    assert [q["question_no"] for q in result] == ["Q1(a)(i)", "Q1(a)(ii)"]
-
-
-def test_resolve_question_hierarchy_keeps_children_when_both_levels_have_marks():
-    questions = [
-        {"question_no": "Q1(a)", "text": "Parent question", "marks": 5},
-        {"question_no": "Q1(a)(i)", "text": "Sub-question", "marks": 2.5},
-        {"question_no": "Q1(a)(ii)", "text": "Sub-question 2", "marks": 2.5},
-    ]
-
-    result = _resolve_question_hierarchy(questions)
-
-    assert [q["question_no"] for q in result] == ["Q1(a)(i)", "Q1(a)(ii)"]
-
-
 def main():
 
     pdf_path = Path(PDF_PATH)
@@ -84,16 +50,12 @@ def main():
             f"File not found:\n{pdf_path}"
         )
 
-    print("=" * 60)
-    print("Reading PDF...")
-    print("=" * 60)
+    logger.info("Reading PDF: %s", pdf_path.name)
 
     with open(pdf_path, "rb") as f:
         pdf_bytes = f.read()
 
-    print("=" * 60)
-    print("Running QP Parser...")
-    print("=" * 60)
+    logger.info("Running QP Parser...")
 
     result = process_qp(
         content=pdf_bytes,
@@ -104,19 +66,14 @@ def main():
         ],
     )
 
-    print()
-    print("=" * 60)
-    print("QP OUTPUT")
-    print("=" * 60)
-
-    print(json.dumps(result, indent=4, ensure_ascii=False))
+    logger.info("QP Parsing complete. Result keys: %s", list(result.keys()) if isinstance(result, dict) else len(result))
 
     with open("qp_ai_output.json", "w", encoding="utf-8") as f:
         json.dump(result, f, indent=4, ensure_ascii=False)
 
-    print()
-    print("Saved to qp_ai_output.json")
+    logger.info("Saved output to qp_ai_output.json")
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
     main()

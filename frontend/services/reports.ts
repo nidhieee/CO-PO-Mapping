@@ -10,8 +10,13 @@ export interface ReportRead {
   status: string;
 }
 
-export function generateReport(calculationId: string, coursePolicyId?: string): Promise<ReportRead> {
-  const query = coursePolicyId ? `?course_policy_id=${encodeURIComponent(coursePolicyId)}` : "";
+export function generateReport(
+  calculationId: string,
+  coursePolicyId?: string
+): Promise<ReportRead> {
+  const params = new URLSearchParams();
+  if (coursePolicyId) params.set("course_policy_id", coursePolicyId);
+  const query = params.toString() ? `?${params.toString()}` : "";
   return apiPost<ReportRead>(`/api/v1/attainment-calculations/${calculationId}/reports${query}`);
 }
 

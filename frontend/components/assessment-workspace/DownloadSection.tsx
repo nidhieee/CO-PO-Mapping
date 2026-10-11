@@ -21,6 +21,7 @@ export function DownloadSection({ enabled, calculationId, coursePolicyId }: Down
     setError("");
     setDownloading(true);
     try {
+      // Backend reuses the existing report for this calculation, or creates it (B-15)
       const report = await reportsApi.generateReport(calculationId, coursePolicyId || undefined);
       const blob = await reportsApi.downloadReportBlob(report.id);
       const url = URL.createObjectURL(blob);

@@ -22,9 +22,13 @@ class Course(Base, UUIDPKMixin, TimestampMixin):
 
     code = Column(String, nullable=False)
     name = Column(String, nullable=False)
-    abbreviation = Column(String, nullable=True)
+    # `name` is the full name; `display_name` says which of the two the UI
+    # shows on cards, titles and breadcrumbs: 'full' | 'abbreviation'.
+    abbreviation = Column(String, nullable=False)
+    display_name = Column(String, nullable=False, default="full", server_default="full")
     department = Column(String, nullable=True)
-    program = Column(String, nullable=True)
+    # Readable URL segment, assigned and kept unique by models/slugs.py
+    slug = Column(String, nullable=False)
     credits = Column(Numeric, nullable=True)
 
     # Deleting a Course must not silently destroy its Classes — a Class's FK
@@ -34,6 +38,7 @@ class Course(Base, UUIDPKMixin, TimestampMixin):
 
     __table_args__ = (
         UniqueConstraint("code", name="uq_courses_code"),
+        UniqueConstraint("slug", name="uq_courses_slug"),
     )
 
 
@@ -44,12 +49,20 @@ class Class(Base, UUIDPKMixin, TimestampMixin):
         UUID(as_uuid=True), ForeignKey("courses.id", ondelete="RESTRICT"), nullable=False
     )
     academic_year = Column(String, nullable=False)
+    # `class_name` is the full name; see Course.display_name.
     class_name = Column(String, nullable=False)
+    abbreviation = Column(String, nullable=False)
+    display_name = Column(String, nullable=False, default="full", server_default="full")
     division = Column(String, nullable=True)
     branch = Column(String, nullable=True)
     semester = Column(String, nullable=True)
+    # Derived from `semester` on every create/update (class_service), never
+    # entered by hand: semester 1-2 -> 1, 3-4 -> 2, 5-6 -> 3, 7-8 -> 4.
     year_of_study = Column(Integer, nullable=True)
     strength = Column(Integer, nullable=True)
+    setup_status = Column(String, nullable=False, default="active", server_default="active")
+    # Readable URL segment, assigned and kept unique by models/slugs.py
+    slug = Column(String, nullable=False)
 
     course = relationship("Course", back_populates="classes")
 
@@ -74,5 +87,7 @@ class Class(Base, UUIDPKMixin, TimestampMixin):
         # forces a CoursePolicy's academic_year to equal its own Class's
         # academic_year at the database level.
         UniqueConstraint("id", "academic_year", name="uq_classes_id_academic_year"),
+        UniqueConstraint("course_id", "slug", name="uq_classes_course_slug"),
         Index("ix_classes_academic_year", "academic_year"),
+        Index("ix_classes_setup_status", "setup_status"),
     )

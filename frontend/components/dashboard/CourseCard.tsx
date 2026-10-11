@@ -4,6 +4,8 @@ import { InfoBadge } from "@/components/shared/InfoBadge";
 import { CardContextMenu } from "@/components/shared/CardContextMenu";
 import { UsersIcon, EditIcon, TrashIcon } from "@/components/icons";
 import type { Course } from "@/types/dashboard";
+import { courseLabel } from "@/lib/displayName";
+import { coursePath } from "@/lib/routes";
 
 interface CourseCardProps {
   course: Course;
@@ -24,14 +26,17 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
     if (onDelete) onDelete(course);
   };
 
+  const { primary, secondary } = courseLabel(course);
+
   return (
     <Card 
       className="group relative h-full flex flex-col transition-all duration-300 shadow-md hover:-translate-y-1 hover:border-[#890000]/60 hover:shadow-xl border border-transparent bg-white"
     >
       <Link
-        href={`/${course.course_slug}`}
+        href={coursePath(course.course_slug)}
         className="flex flex-col flex-1 p-5 sm:p-6 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary rounded-xl"
         aria-label={`View course ${course.course_name} (${course.course_code})`}
+        title={secondary || undefined}
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-2">
@@ -63,8 +68,11 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
 
         {/* Title */}
         <h3 className="mt-4 text-lg font-bold text-[#1e293b] leading-snug line-clamp-2 transition-colors duration-300 font-heading group-hover:text-[#890000]">
-          {course.course_name}
+          {primary}
         </h3>
+        {secondary && (
+          <p className="mt-1 text-sm text-gray-500 line-clamp-1 font-body">{secondary}</p>
+        )}
 
         {/* Meta row */}
         <div className="mt-auto pt-5 flex items-center gap-1.5 text-sm font-medium text-gray-700 font-body">

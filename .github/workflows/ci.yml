@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+jobs:
+  check-conflicts:
+    name: Check Conflict Markers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify no conflict markers exist outside prompt files
+        run: |
+          CONFLICTS=$(grep -rnE '^(<{7}|={7}|>{7})($|[ ])' . \
+            --exclude-dir={.git,node_modules,.next,__pycache__} \
+            --exclude='*.md' \
+            | grep -v 'backend/modules/cp/prompts' \
+            | grep -v 'backend/modules/qp/prompts' || true)
+          if [ -n "$CONFLICTS" ]; then
+            echo "Error: Conflict markers found outside prompts:"
+            echo "$CONFLICTS"
+            exit 1
+          fi
+          echo "Clean: No conflict markers found."
+
+  backend:
+    name: Backend Tests & Migrations
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgrespassword
+          POSTGRES_DB: attainx_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres:postgrespassword@localhost:5432/attainx_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements-dev.txt
+      - name: Run Alembic migrations
+        working-directory: backend
+        run: |
+          alembic upgrade head
+      - name: Check Alembic schema sync
+        working-directory: backend
+        run: |
+          alembic check
+      - name: Run Pytest
+        working-directory: backend
+        run: |
+          pytest -q
+
+  frontend:
+    name: Frontend Quality & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript type-check
+        run: npx tsc --noEmit
+      - name: ESLint
+        run: npx eslint .
+      - name: Next.js build
+        run: npx next build

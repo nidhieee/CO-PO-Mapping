@@ -14,6 +14,10 @@ interface FileUploadProps {
   theme?: 'red' | 'slate';
   title?: string;
   description?: string;
+  /** Shown next to the file size, e.g. "Not extracted yet" for a file that is only selected */
+  statusLabel?: string;
+  /** Label of the button that picks a different file */
+  replaceLabel?: string;
 }
 
 export default function FileUpload({ 
@@ -26,7 +30,9 @@ export default function FileUpload({
   error,
   theme = 'red',
   title = "Click to upload or drag & drop your Course Policy (PDF) here.",
-  description = "Accepted format: PDF (.pdf)"
+  description = "Accepted format: PDF (.pdf)",
+  statusLabel,
+  replaceLabel = "Replace"
 }: FileUploadProps) {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -162,6 +168,9 @@ export default function FileUpload({
               </p>
               <p className="text-xs text-gray-500">
                 {formatSize(file.size)}
+                {statusLabel && (
+                  <span className="ml-2 font-medium text-amber-700">· {statusLabel}</span>
+                )}
               </p>
             </div>
           </div>
@@ -175,7 +184,7 @@ export default function FileUpload({
               className={cn("h-8 px-3 text-xs", currentTheme.btnText, currentTheme.btnBorder, currentTheme.btnHover)}
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Replace</span>
+              <span className="hidden sm:inline">{replaceLabel}</span>
             </Button>
             <Button
               type="button"

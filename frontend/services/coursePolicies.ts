@@ -1,4 +1,4 @@
-import { apiGet } from "./apiClient";
+import { apiDelete, apiGet } from "./apiClient";
 
 export interface CourseOutcomeRead {
   id: string;
@@ -45,6 +45,8 @@ export interface CoursePolicyRead {
   academic_year_from_document: string | null;
   assessment_scheme: Record<string, unknown>[] | null;
   status: string;
+  version: number;
+  is_active: boolean;
   created_at: string;
   updated_at: string;
   course_outcomes: CourseOutcomeRead[];
@@ -58,9 +60,15 @@ export interface CoursePolicySummary {
   academic_year: string;
   course_name: string | null;
   status: string;
+  version: number;
+  is_active: boolean;
   created_at: string;
 }
 
 export function getCoursePolicy(coursePolicyId: string): Promise<CoursePolicyRead> {
   return apiGet<CoursePolicyRead>(`/api/v1/course-policies/${coursePolicyId}`);
+}
+
+export function deleteCoursePolicy(coursePolicyId: string): Promise<void> {
+  return apiDelete(`/api/v1/course-policies/${coursePolicyId}`);
 }

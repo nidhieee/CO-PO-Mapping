@@ -32,10 +32,15 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
       message = body.error.message;
       type = body.error.type || type;
     } else if (body?.detail) {
-      // FastAPI's default HTTPException shape (used by main.py's require_api_key
-      // and the legacy stateless routes), distinct from services.errors.ServiceError's
-      // {"error": {...}} shape.
-      message = typeof body.detail === "string" ? body.detail : message;
+      // FastAPI's default HTTPException shape ...
+      if (typeof body.detail === "string") {
+        message = body.detail;
+      } else if (Array.isArray(body.detail) && body.detail.length > 0) {
+        // FastAPI validation error array (422)
+        const err = body.detail[0];
+        const field = err.loc[err.loc.length - 1];
+        message = `Invalid ${field}: ${err.msg}`;
+      }
     }
   } catch {
     // Response body wasn't JSON — keep the generic message.
@@ -44,13 +49,18 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: {
-      ...authHeaders(),
-      ...(init.headers || {}),
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers: {
+        ...authHeaders(),
+        ...(init.headers || {}),
+      },
+    });
+  } catch {
+    throw new ApiError(0, "NetworkError", "Could not reach the server. Contact the Admin");
+  }
 
   if (!response.ok) {
     throw await parseErrorResponse(response);

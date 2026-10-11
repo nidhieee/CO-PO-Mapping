@@ -1,11 +1,13 @@
 import logging
 
-from fastapi import Depends, FastAPI, Header, Request, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, Header, Request, UploadFile, File, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from typing import Optional
 from io import BytesIO
 from pathlib import Path
+import hmac
 import os
 import subprocess
 import time
@@ -50,8 +52,9 @@ API_KEY = os.environ.get("API_KEY")
 
 
 async def require_api_key(x_api_key: Optional[str] = Header(default=None)) -> None:
-    if API_KEY and x_api_key != API_KEY:
-        raise HTTPException(status_code=401, detail="Missing or invalid API key.")
+    if API_KEY:
+        if not x_api_key or not hmac.compare_digest(x_api_key, API_KEY):
+            raise HTTPException(status_code=401, detail="Missing or invalid API key.")
 
 
 app.include_router(api_router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
@@ -88,6 +91,45 @@ async def service_error_handler(request: Request, exc: ServiceError) -> JSONResp
     )
 
 
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+    message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"type": "HTTPException", "message": message}},
+        headers=exc.headers,
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    # A custom validator's exception object sits in each error's "ctx" and
+    # is not JSON serializable; keep the details but as plain strings.
+    errors = [
+        {**error, "ctx": {key: str(value) for key, value in error["ctx"].items()}}
+        if isinstance(error.get("ctx"), dict) else error
+        for error in exc.errors()
+    ]
+    first_error = errors[0] if errors else {}
+    loc = first_error.get("loc", [])
+    field_name = str(loc[-1]) if loc else None
+    # Pydantic prefixes a validator's own message with "Value error, "
+    msg = first_error.get("msg", "Validation error").removeprefix("Value error, ")
+    message = f"Invalid {field_name}: {msg}" if field_name else msg
+
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": {
+                "type": "ValidationError",
+                "message": message,
+                "field": field_name,
+                "details": errors,
+            }
+        },
+    )
+
+
 @app.exception_handler(Exception)
 async def unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("Unhandled error on %s", request.url.path)
@@ -95,6 +137,7 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
         status_code=500,
         content={"error": {"type": "InternalError", "message": "An unexpected error occurred."}},
     )
+
 
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip('/')
 OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/tags"
@@ -167,6 +210,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def catch_unhandled_exceptions_middleware(request: Request, call_next):
+    """Inner middleware behind CORSMiddleware that catches any unexpected
+    exception and returns a 500 JSONResponse. Because CORSMiddleware is
+    outermost, the resulting 500 response receives CORS headers (fixing B-18)."""
+    try:
+        return await call_next(request)
+    except Exception as exc:
+        logger.exception("Unexpected exception during request %s", request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={"error": {"type": "InternalError", "message": "An unexpected error occurred."}},
+        )
+
 @app.get("/health/db")
 async def health_db():
     """
@@ -181,7 +239,14 @@ async def health_db():
         raise HTTPException(status_code=503, detail="Database unavailable")
 
 
-@app.post("/extract")
+# ── Legacy endpoints (/extract, /attainment, /attainment/report) ────
+# Disabled by default (404) to secure the API against unauthenticated,
+# blocking LLM calls and local file serving (S-02, S-03, D-16).
+# Set ENABLE_LEGACY_ROUTES=true in backend/.env to re-enable them.
+legacy_router = APIRouter()
+
+
+@legacy_router.post("/extract")
 async def extract_documents(
     cp_file: Optional[UploadFile] = File(None),
     qp_file: Optional[UploadFile] = File(None),
@@ -228,7 +293,7 @@ async def extract_documents(
     return response_data
 
 
-@app.post("/attainment")
+@legacy_router.post("/attainment")
 async def find_attainment(
     cp_file: UploadFile = File(...),
     qp_file: UploadFile = File(...),
@@ -272,9 +337,7 @@ async def find_attainment(
     }
 
 
-from fastapi.responses import FileResponse
-
-@app.get("/attainment/report")
+@legacy_router.get("/attainment/report")
 async def download_attainment_report():
     """
     Serves the Attainment_Report.xlsx that was generated by the /attainment endpoint.
@@ -287,6 +350,10 @@ async def download_attainment_report():
         filename="Attainment_Report.xlsx",
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
+
+
+if os.environ.get("ENABLE_LEGACY_ROUTES", "").strip().lower() in ("true", "1", "yes"):
+    app.include_router(legacy_router)
 
 
 if __name__ == "__main__":

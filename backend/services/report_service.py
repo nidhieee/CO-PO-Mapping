@@ -3,47 +3,166 @@
 AttainmentCalculation and attributes the result to that specific
 calculation/assessment.
 
-Fixes the previous global-shared-file bug: main.py's old `/attainment`
-flow wrote every generated report to the single fixed path
-`output/Attainment_Report.xlsx`, so concurrent requests (or even two
-sequential different assessments) would overwrite each other and
-`/attainment/report` had no way to know which report it was serving.
-Here, the file is written to `output/reports/<report_id>.xlsx` — a path
-unique to this specific Report row — and the Report row's `id` is the
-only thing a caller needs to fetch the right file back. `storage_path`
-on the Document row holds that path today; swapping it for a real
-Supabase Storage key later is a one-line change in this module, nothing
-else needs to move.
+Reports are saved to REPORTS_DIR (defaults to <backend>/output/reports,
+absolute path). When a report for a calculation already exists, it is
+reused unless regenerate=True is requested.
 """
 
 import os
+from pathlib import Path
+from typing import Any, Optional, Union
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import Document, Report
-from modules.report.report_generator import generate_report
+from models import CoursePolicy, Document, Report
+from modules.report.report_generator import ReportContext, ReportOutcome, generate_report
 from services.attainment_calc_service import get_attainment_calculation
-from services.errors import NotFoundError, ReportGenerationError
+from services.course_policy_service import get_course_policy, get_latest_course_policy_for_class
+from services.errors import NotFoundError, OwnershipMismatchError, ReportGenerationError
 
-OUTPUT_DIR = os.path.join("output", "reports")
+_DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output" / "reports"
+OUTPUT_DIR = Path(os.environ.get("REPORTS_DIR", str(_DEFAULT_OUTPUT_DIR))).resolve()
 
 
 def _report_path(report_id: UUID) -> str:
-    return os.path.join(OUTPUT_DIR, f"{report_id}.xlsx")
+    return str(OUTPUT_DIR / f"{report_id}.xlsx")
+
+
+def build_report_context_from_db(
+    db: Session, *, course_policy: CoursePolicy
+) -> ReportContext:
+    """Builds a ReportContext dataclass from normalized DB rows (CoursePolicy,
+    Course, Class, outcomes and mappings) fixing B-08 field mismatches."""
+    klass = course_policy.class_
+    course = klass.course if klass else None
+
+    # Program name resolution: what the course policy itself says, else the
+    # course's department (courses no longer carry a program — T0.15)
+    program_name = (
+        course_policy.program
+        or (course_policy.raw_extraction.get("metadata", {}).get("program_name", "")
+            if course_policy.raw_extraction else "")
+        or (course.department if course else "")
+        or ""
+    )
+    course_name = (
+        course_policy.course_name
+        or (course.name if course else "")
+        or ""
+    )
+    course_code = (
+        course_policy.course_code
+        or (course.code if course else "")
+        or ""
+    )
+    semester = course_policy.semester or (klass.semester if klass else "") or ""
+    academic_year = course_policy.academic_year or (klass.academic_year if klass else "") or ""
+
+    cos = [
+        ReportOutcome(code=co.code, description=co.description or "")
+        for co in course_policy.course_outcomes
+    ]
+    pos = [
+        ReportOutcome(code=po.code, description=po.description or "")
+        for po in course_policy.program_outcomes
+    ]
+    psos = [
+        ReportOutcome(code=pso.code, description=pso.description or "")
+        for pso in course_policy.program_specific_outcomes
+    ]
+
+    co_po_map: dict[str, dict[str, Any]] = {}
+    for mapping in course_policy.co_po_mappings:
+        co = mapping.course_outcome
+        if not co:
+            continue
+        co_code = co.code
+        if co_code not in co_po_map:
+            co_po_map[co_code] = {}
+        if mapping.program_outcome:
+            co_po_map[co_code][mapping.program_outcome.code] = mapping.strength
+        elif mapping.program_specific_outcome:
+            co_po_map[co_code][mapping.program_specific_outcome.code] = mapping.strength
+
+    # Metadata hours from raw_extraction if available
+    raw_meta = (course_policy.raw_extraction or {}).get("metadata", {})
+    return ReportContext(
+        program_name=program_name,
+        course_name=course_name,
+        course_code=course_code,
+        semester=semester,
+        academic_year=academic_year,
+        instructor=raw_meta.get("instructor", ""),
+        theory_hours_per_week=raw_meta.get("theory_hours_per_week", ""),
+        lab_hours_per_week=raw_meta.get("lab_hours_per_week", ""),
+        tutorial_hours_per_week=raw_meta.get("tutorial_hours_per_week", ""),
+        course_outcomes=cos,
+        program_outcomes=pos,
+        program_specific_outcomes=psos,
+        student_outcomes=[],
+        co_po_mapping=co_po_map,
+        co_so_mapping={},
+        assessment_scheme=course_policy.assessment_scheme or [],
+    )
+
+
+def get_existing_report_for_calculation(db: Session, calculation_id: UUID) -> Optional[Report]:
+    """Finds an existing generated report for this calculation if available on disk."""
+    stmt = (
+        select(Report)
+        .where(Report.calculation_id == calculation_id)
+        .order_by(Report.generated_at.desc())
+    )
+    reports = db.scalars(stmt).all()
+    for report in reports:
+        path = _report_path(report.id)
+        if os.path.exists(path):
+            return report
+    return None
 
 
 def generate_and_persist_report(
-    db: Session, *, calculation_id: UUID, cp_parsed: dict | None = None
+    db: Session,
+    *,
+    calculation_id: UUID,
+    course_policy_id: UUID | None = None,
+    regenerate: bool = False,
+    context: Optional[Union[ReportContext, dict]] = None,
 ) -> tuple[Report, bytes]:
     """Generates the report for one AttainmentCalculation and persists its
-    metadata. `cp_parsed` is optional context (Course Details/Mapping
-    sheets render blank without it) — callers that have a CoursePolicy's
-    raw_extraction handy should pass it; this module doesn't fetch it
-    itself to avoid picking an arbitrary policy when a Class has more
-    than one.
-    """
+    metadata. Reuses an existing report if regenerate is False and a valid
+    report file exists on disk."""
     calculation = get_attainment_calculation(db, calculation_id)
+
+    # 1. Check reuse
+    if not regenerate:
+        existing = get_existing_report_for_calculation(db, calculation_id)
+        if existing:
+            path = _report_path(existing.id)
+            try:
+                with open(path, "rb") as f:
+                    return existing, f.read()
+            except OSError:
+                pass  # Fall through to regenerate
+
+    # 2. Validate course_policy_id ownership against the calculation's class
+    assessment_class_id = calculation.assessment.class_id
+    if course_policy_id is not None:
+        policy = get_course_policy(db, course_policy_id)
+        if policy.class_id != assessment_class_id:
+            raise OwnershipMismatchError(
+                f"Course Policy {course_policy_id} belongs to class {policy.class_id}, "
+                f"not calculation's class {assessment_class_id}."
+            )
+        if context is None:
+            context = build_report_context_from_db(db, course_policy=policy)
+    elif context is None:
+        # Check if class has a latest course policy
+        latest_policy = get_latest_course_policy_for_class(db, assessment_class_id)
+        if latest_policy:
+            context = build_report_context_from_db(db, course_policy=latest_policy)
 
     co_attainment = [
         {"co": qa.course_outcome.code if qa.course_outcome else str(qa.co_id), "attainment_pct": float(qa.attainment_percentage)}
@@ -63,7 +182,7 @@ def generate_and_persist_report(
     ]
 
     report_bytes = generate_report(
-        cp_parsed=cp_parsed, co_attainment=co_attainment, question_attainment=question_attainment,
+        cp_parsed=context, co_attainment=co_attainment, question_attainment=question_attainment,
     )
 
     report = Report(
@@ -113,3 +232,16 @@ def get_report_file_path(db: Session, report_id: UUID) -> str:
     if not os.path.exists(path):
         raise NotFoundError(f"Report {report_id}'s file is not available on disk.")
     return path
+
+
+def delete_report(db: Session, report_id: UUID) -> None:
+    report = get_report(db, report_id)
+    path = _report_path(report.id)
+    if os.path.exists(path):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    db.delete(report)
+    db.flush()
+

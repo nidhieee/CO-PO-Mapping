@@ -27,7 +27,7 @@ exists and is ready once/if the QP pipeline is extended to expose it.
 
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from models import Document, Question, QuestionCOMapping
@@ -39,15 +39,28 @@ from services.file_utils import guess_mime_type, sha256_hex
 
 
 def process_and_persist_questions(
-    db: Session, *, assessment_id: UUID, course_policy_id: UUID, content: bytes, filename: str
+    db: Session,
+    *,
+    assessment_id: UUID,
+    course_policy_id: UUID,
+    content: bytes,
+    filename: str,
+    replace: bool = False,
 ) -> tuple[list[Question], dict]:
     """Runs the existing QP pipeline against `assessment_id`, validating
     CO tags against `course_policy_id`'s COs, and persists the result.
+
+    If questions already exist for this assessment:
+      - If replace is False, raises ConflictError.
+      - If replace is True, extracts first; on success wipes old questions,
+        marks, calculations, and reports, then persists new questions.
 
     Raises OwnershipMismatchError if the Course Policy doesn't belong to
     the same Class as the Assessment — the two must describe the same
     academic context.
     """
+    from services.errors import ConflictError
+
     assessment = get_assessment(db, assessment_id)
     course_policy = get_course_policy(db, course_policy_id)
     if course_policy.class_id != assessment.class_id:
@@ -55,13 +68,26 @@ def process_and_persist_questions(
             "The Course Policy does not belong to the same Class as this Assessment."
         )
 
+    existing_count = db.scalar(
+        select(func.count(Question.id)).where(Question.assessment_id == assessment_id)
+    ) or 0
+    if existing_count > 0 and not replace:
+        raise ConflictError(
+            "This assessment already has a question paper. Replace it instead."
+        )
+
     validated_cos = [
         {"id": co.code, "description": co.description} for co in course_policy.course_outcomes
     ]
 
+    # 1. Extract/parse first. If it fails, raises exception before any changes.
     result = process_qp(content, filename, validated_cos=validated_cos)
     qp_parsed = result.get("parsed_data") or {}
     validation = result.get("validation") or {}
+
+    # 2. On extraction success, if replace=True, wipe previous questions and all dependent data
+    if replace and existing_count > 0:
+        _wipe_assessment_questions_and_dependents(db, assessment_id)
 
     document = Document(
         class_id=assessment.class_id,
@@ -123,6 +149,121 @@ def process_and_persist_questions(
     return persisted, validation
 
 
+def get_replace_impact(db: Session, assessment_id: UUID) -> dict[str, int]:
+    """Returns counts of all questions, marks, calculations, and reports that
+    would be deleted if this assessment's questions are replaced."""
+    from sqlalchemy import func
+    from models import AttainmentCalculation, MarksUpload, QuestionCOMapping, Report, StudentMark
+
+    get_assessment(db, assessment_id)
+
+    questions = db.scalar(
+        select(func.count(Question.id)).where(Question.assessment_id == assessment_id)
+    ) or 0
+
+    question_co_mappings = db.scalar(
+        select(func.count(QuestionCOMapping.id))
+        .join(Question, QuestionCOMapping.question_id == Question.id)
+        .where(Question.assessment_id == assessment_id)
+    ) or 0
+
+    marks_uploads = db.scalar(
+        select(func.count(MarksUpload.id)).where(MarksUpload.assessment_id == assessment_id)
+    ) or 0
+
+    student_marks = db.scalar(
+        select(func.count(StudentMark.id)).where(StudentMark.assessment_id == assessment_id)
+    ) or 0
+
+    calculations = db.scalar(
+        select(func.count(AttainmentCalculation.id)).where(AttainmentCalculation.assessment_id == assessment_id)
+    ) or 0
+
+    reports = db.scalar(
+        select(func.count(Report.id)).where(Report.assessment_id == assessment_id)
+    ) or 0
+
+    return {
+        "questions": questions,
+        "question_co_mappings": question_co_mappings,
+        "marks_uploads": marks_uploads,
+        "student_marks": student_marks,
+        "calculations": calculations,
+        "reports": reports,
+    }
+
+
+def _wipe_assessment_questions_and_dependents(db: Session, assessment_id: UUID) -> None:
+    """Wipes an assessment's reports (rows + files), calculations, marks uploads,
+    student marks, questions, and question-CO mappings in a single transaction."""
+    from pathlib import Path
+    from models import AttainmentCalculation, MarksUpload, Report, StudentMark
+    from services.report_service import _report_path
+
+    # 1. Reports and physical report files
+    reports = list(db.scalars(select(Report).where(Report.assessment_id == assessment_id)))
+    for rep in reports:
+        try:
+            p = Path(_report_path(rep.id))
+            if p.exists():
+                p.unlink()
+        except Exception:
+            pass
+        db.delete(rep)
+    db.flush()
+
+    # 2. Attainment calculations
+    calcs = list(db.scalars(select(AttainmentCalculation).where(AttainmentCalculation.assessment_id == assessment_id)))
+    for c in calcs:
+        db.delete(c)
+    db.flush()
+
+    # 3. Marks uploads and student marks
+    marks_uploads = list(db.scalars(select(MarksUpload).where(MarksUpload.assessment_id == assessment_id)))
+    for mu in marks_uploads:
+        db.delete(mu)
+    db.flush()
+
+    for sm in list(db.scalars(select(StudentMark).where(StudentMark.assessment_id == assessment_id))):
+        db.delete(sm)
+    db.flush()
+
+    # 4. Questions (cascades question_co_mappings)
+    questions = list(db.scalars(select(Question).where(Question.assessment_id == assessment_id)))
+    for q in questions:
+        db.delete(q)
+    db.flush()
+
+
+def delete_questions_for_assessment(db: Session, assessment_id: UUID) -> None:
+    """Explicitly deletes this assessment's questions. Blocked with ConflictError
+    if marks or calculations use them."""
+    from models import AttainmentCalculation, MarksUpload, StudentMark
+    from services.errors import ConflictError
+
+    get_assessment(db, assessment_id)
+
+    has_marks = db.scalar(
+        select(StudentMark.id).where(StudentMark.assessment_id == assessment_id).limit(1)
+    ) is not None
+    has_uploads = db.scalar(
+        select(MarksUpload.id).where(MarksUpload.assessment_id == assessment_id).limit(1)
+    ) is not None
+    if has_marks or has_uploads:
+        raise ConflictError("Cannot delete questions because Student Marks are uploaded for this assessment. Replace the question paper or delete the marks first.")
+
+    has_calcs = db.scalar(
+        select(AttainmentCalculation.id).where(AttainmentCalculation.assessment_id == assessment_id).limit(1)
+    ) is not None
+    if has_calcs:
+        raise ConflictError("Cannot delete questions because an Attainment Calculation references them. Remove the calculation first.")
+
+    questions = list(db.scalars(select(Question).where(Question.assessment_id == assessment_id)))
+    for q in questions:
+        db.delete(q)
+    db.flush()
+
+
 def list_questions_for_assessment(db: Session, assessment_id: UUID) -> list[Question]:
     get_assessment(db, assessment_id)
     return list(
@@ -133,3 +274,4 @@ def list_questions_for_assessment(db: Session, assessment_id: UUID) -> list[Ques
             .options(selectinload(Question.co_mappings).selectinload(QuestionCOMapping.course_outcome))
         )
     )
+

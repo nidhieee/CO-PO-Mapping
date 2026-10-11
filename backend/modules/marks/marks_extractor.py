@@ -10,17 +10,19 @@ HEADER DETECTION LOGIC:
     5. Resolve merged cells by forward-filling the parent header rows.
 """
 
+import re
 import logging
 import pandas as pd
 from io import BytesIO
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Tuple, Optional
 
 from modules.marks.marks_normalizer import (
     is_question_label,
     is_sub_part_label,
     is_identifier_label,
     is_name_label,
-    merge_n_row_headers
+    merge_n_row_headers,
+    _REJECT_PATTERNS,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,10 +31,25 @@ _HEADER_SCAN_DEPTH = 10
 
 def _count_question_labels(row_list: List[Any]) -> int:
     """Count how many cells look like top-level question labels (Q1, Q2, etc.)."""
+    has_header_cue = any(
+        pd.notna(c) and (
+            is_identifier_label(str(c).strip())
+            or is_name_label(str(c).strip())
+            or re.match(r'^[Qq][\.\s]*\d', str(c).strip())
+            or re.match(r'^\d+[\.\s\(\[]*[a-zA-Z]', str(c).strip())
+        )
+        for c in row_list
+    )
     count = 0
     for cell in row_list:
-        if pd.notna(cell) and is_question_label(str(cell).strip()):
-            count += 1
+        if pd.notna(cell):
+            text = str(cell).strip()
+            if has_header_cue:
+                if is_question_label(text):
+                    count += 1
+            else:
+                if (re.match(r'^[Qq][\.\s]*\d', text) or re.match(r'^\d+[\.\s\(\[]*[a-zA-Z]', text)) and is_question_label(text):
+                    count += 1
     return count
 
 def _count_sub_part_labels(row_list: List[Any]) -> int:
@@ -42,6 +59,35 @@ def _count_sub_part_labels(row_list: List[Any]) -> int:
         if pd.notna(cell) and is_sub_part_label(str(cell).strip()):
             count += 1
     return count
+
+def _is_subpart_header_row(
+    df: pd.DataFrame,
+    cand_idx: int,
+    id_col: Optional[int],
+    q_col_indices: List[int],
+) -> bool:
+    """
+    B-01: A row is a sub-part header only if its student-ID cell is empty
+    AND at least half of the question columns hold sub-part labels (a–h, i–v).
+    """
+    if not q_col_indices:
+        return False
+
+    # 1. Student-ID cell must be empty
+    if id_col is not None and id_col < df.shape[1]:
+        val = df.iat[cand_idx, id_col]
+        if pd.notna(val) and str(val).strip() != "" and str(val).strip().lower() not in ("nan", "none"):
+            return False
+
+    # 2. At least half of the question columns hold sub-part labels (a–h, i–v)
+    sub_count = 0
+    for col_idx in q_col_indices:
+        if col_idx < df.shape[1]:
+            val = df.iat[cand_idx, col_idx]
+            if pd.notna(val) and is_sub_part_label(str(val).strip()):
+                sub_count += 1
+
+    return sub_count >= (len(q_col_indices) / 2) and sub_count > 0
 
 def detect_header_rows(df: pd.DataFrame) -> Tuple[List[int], int, bool]:
     """
@@ -68,23 +114,52 @@ def detect_header_rows(df: pd.DataFrame) -> Tuple[List[int], int, bool]:
     primary_idx = q_scores.index(max_q_score)
     is_ambiguous = max_q_score <= 1
 
+    # Find identifier column if present in the header area
+    id_col = None
+    for c in range(df.shape[1]):
+        for r in range(scan_depth):
+            val = df.iat[r, c]
+            if pd.notna(val) and is_identifier_label(str(val).strip()):
+                id_col = c
+                break
+        if id_col is not None:
+            break
+
+    # Determine question columns from primary row
+    primary_row = df.iloc[primary_idx]
+    q_col_indices = [
+        c for c in range(df.shape[1])
+        if pd.notna(primary_row.iat[c]) and is_question_label(str(primary_row.iat[c]).strip())
+    ]
+    if q_col_indices:
+        first_q = min(q_col_indices)
+        expanded_q_cols = []
+        for c in range(first_q, df.shape[1]):
+            val = primary_row.iat[c]
+            val_str = str(val).strip() if pd.notna(val) else ""
+            if any(p.search(val_str) for p in _REJECT_PATTERNS if val_str):
+                break
+            expanded_q_cols.append(c)
+        if len(expanded_q_cols) >= len(q_col_indices):
+            q_col_indices = expanded_q_cols
+
     # Check for sub-part rows immediately following the primary row (up to 2 levels deep)
     header_indices = [primary_idx]
     
     next_idx = primary_idx + 1
-    if next_idx < scan_depth and sub_scores[next_idx] >= 1:
+    if next_idx < scan_depth and _is_subpart_header_row(df, next_idx, id_col, q_col_indices):
         header_indices.append(next_idx)
         
         # Check for a third level (e.g., Roman numerals under a, b, c)
         third_idx = next_idx + 1
-        if third_idx < scan_depth and sub_scores[third_idx] >= 1:
+        if third_idx < scan_depth and _is_subpart_header_row(df, third_idx, id_col, q_col_indices):
             header_indices.append(third_idx)
             
     # Also check if the row immediately BEFORE primary was a parent
     # Sometimes primary is "a,b,c" and row before was "Q1"
     if len(header_indices) == 1:
         prev_idx = primary_idx - 1
-        if prev_idx >= 0 and q_scores[prev_idx] >= 1 and sub_scores[primary_idx] >= 2:
+        if prev_idx >= 0 and q_scores[prev_idx] >= 1 and _is_subpart_header_row(df, primary_idx, id_col, q_col_indices):
             header_indices = [prev_idx, primary_idx]
             is_ambiguous = False
 

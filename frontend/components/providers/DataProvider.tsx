@@ -3,11 +3,12 @@
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, ReactNode } from "react";
 import type { Course, DashboardStats, TeacherProfile } from "@/types/dashboard";
 import type { CourseClassesData, ClassEntry } from "@/types/classes";
-import type { Assessment } from "@/components/class-dashboard/AssessmentGrid";
+import type { Assessment, CreateFromPolicyOutcome } from "@/components/class-dashboard/AssessmentGrid";
 
 import * as coursesApi from "@/services/courses";
 import * as classesApi from "@/services/classes";
 import * as assessmentsApi from "@/services/assessments";
+import * as dashboardApi from "@/services/dashboard";
 import { ApiError } from "@/services/apiClient";
 import type { CourseRead } from "@/services/courses";
 import type { ClassRead } from "@/services/classes";
@@ -25,18 +26,21 @@ function isoDatePart(iso: string | null | undefined): string {
   return iso ? iso.slice(0, 10) : "";
 }
 
-/** The backend has no slug concept (see the plan's "Key architectural
- * decision" note) — `course_slug`/`class_slug` are populated with the
- * canonical backend UUID so every existing component that routes/links on
- * them keeps working unchanged. */
+/** `course_slug` / `class_slug` are the readable URL segments from the
+ * backend (UX-04). They are only for building links; every API call and
+ * every key in the state below uses the UUID in `id`. */
 function mapCourse(c: CourseRead): Course {
   return {
     id: c.id,
     course_code: c.code,
     course_name: c.name,
-    course_slug: c.id,
+    abbreviation: c.abbreviation || "",
+    display_name: c.display_name || "full",
+    course_slug: c.slug,
     semester: "",
-    number_of_classes: 0,
+    number_of_classes: c.class_count,
+    student_count: c.student_count,
+    draft_class_count: c.draft_class_count,
     last_updated: isoDatePart(c.updated_at),
   };
 }
@@ -46,12 +50,15 @@ function mapClass(c: ClassRead): ClassEntry {
     id: c.id,
     course_id: c.course_id,
     class_name: c.class_name,
-    class_slug: c.id,
+    abbreviation: c.abbreviation || "",
+    display_name: c.display_name || "full",
+    class_slug: c.slug,
     division: c.division || "",
     branch: c.branch || "",
     semester: c.semester ? Number(c.semester) || 0 : 0,
     student_strength: c.strength ?? 0,
     academic_year: c.academic_year,
+    setup_status: c.setup_status || "active",
     last_updated: isoDatePart(c.updated_at),
   };
 }
@@ -63,6 +70,7 @@ function mapClass(c: ClassRead): ClassEntry {
 function mapAssessment(a: AssessmentRead): Assessment {
   return {
     id: a.id,
+    slug: a.slug,
     class_id: a.class_id,
     name: a.name,
     type: a.type || "Mid-Term",
@@ -72,11 +80,28 @@ function mapAssessment(a: AssessmentRead): Assessment {
     lastUpdated: isoDatePart(a.updated_at),
     date: a.date,
     status: a.status,
+    source: a.source,
+    scaledMarks: a.scaled_marks,
+    sourceNote: a.source_note,
   };
 }
 
+const EMPTY_STATS: DashboardStats = {
+  total_courses: 0,
+  total_classes: 0,
+  total_students: 0,
+  total_assessments: 0,
+};
+
 function errorMessage(err: unknown, fallback: string): string {
   return err instanceof ApiError ? err.message : fallback;
+}
+
+export interface CourseFormData {
+  course_name: string;
+  course_code: string;
+  abbreviation: string;
+  display_name: "full" | "abbreviation";
 }
 
 export interface DataContextType {
@@ -92,19 +117,28 @@ export interface DataContextType {
   updateTeacherProfile: (profile: Partial<TeacherProfile>) => void;
 
   // Course actions
-  addCourse: (data: { course_name: string; course_code: string }) => Promise<void>;
-  updateCourse: (courseId: string, data: { course_name: string; course_code: string }) => Promise<void>;
+  addCourse: (data: CourseFormData) => Promise<void>;
+  updateCourse: (courseId: string, data: CourseFormData) => Promise<void>;
   deleteCourse: (courseId: string) => Promise<void>;
 
   // Class actions
   addClass: (courseId: string, cls: ClassEntry, policyFile?: File | null) => Promise<ClassEntry>;
-  updateClass: (courseId: string, cls: ClassEntry) => Promise<void>;
+  createDraftClass: (courseId: string, cls: Partial<ClassEntry>) => Promise<ClassEntry>;
+  /** Uploads/replaces the class's CP; resolves with the assessment cards created from it. */
+  uploadClassPolicy: (classId: string, file: File) => Promise<CreateFromPolicyOutcome>;
+  /** Creates the CP's assessment cards for a class that doesn't have them yet. */
+  createAssessmentsFromPolicy: (classId: string) => Promise<CreateFromPolicyOutcome>;
+  /** Resolves with the saved class — its slug changes when the abbreviation does. */
+  updateClass: (courseId: string, cls: ClassEntry) => Promise<ClassEntry>;
   deleteClass: (courseId: string, classId: string) => Promise<void>;
 
   // Assessment actions
   addAssessment: (classId: string, assessment: Assessment) => Promise<Assessment>;
   updateAssessment: (classId: string, assessment: Assessment) => Promise<void>;
   deleteAssessment: (classId: string, assessmentId: string) => Promise<void>;
+  resetClassData: (classId: string) => void;
+  /** Loads everything from the backend again. */
+  reload: () => void;
 }
 
 const DataContext = createContext<DataContextType | null>(null);
@@ -122,10 +156,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [classes, setClasses] = useState<Record<string, CourseClassesData>>({});
   const [assessments, setAssessments] = useState<Record<string, Assessment[]>>({});
+  const [stats, setStats] = useState<DashboardStats>(EMPTY_STATS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const reload = useCallback(() => setReloadToken((token) => token + 1), []);
 
-  // Initial load: courses -> classes per course (parallel) -> assessments
+  // Initial load (and every reload()): courses -> classes per course (parallel) -> assessments
   // per class (parallel). Eager/all-at-once, mirroring the previous mock
   // architecture's simplicity — acceptable at this app's expected scale;
   // see the plan's documented scope boundary for why this isn't optimized
@@ -137,12 +174,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setLoading(true);
       setError(null);
       try {
-        const courseRows = await coursesApi.listCourses();
+        const [courseRows, statsRow] = await Promise.all([
+          coursesApi.listCourses(),
+          dashboardApi.getDashboardStats(),
+        ]);
 
         const perCourse = await Promise.all(
           courseRows.map(async (c) => {
-            const classRows = await classesApi.listClassesForCourse(c.id);
-            return { course: c, classRows };
+            try {
+              const classRows = await classesApi.listClassesForCourse(c.id, { includeDrafts: true });
+              return { course: c, classRows };
+            } catch (err) {
+              console.error(`Failed to load classes for course ${c.id}:`, err);
+              return { course: c, classRows: [] };
+            }
           })
         );
 
@@ -153,9 +198,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
           classesRecord[course.id] = {
             course_code: course.code,
             course_name: course.name,
-            course_slug: course.id,
-            total_classes: mappedClasses.length,
-            total_students: mappedClasses.reduce((sum, cl) => sum + cl.student_strength, 0),
+            course_slug: course.slug,
+            total_classes: course.class_count,
+            total_students: course.student_count,
             classes: mappedClasses,
           };
           allClassRows.push(...classRows);
@@ -163,8 +208,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
         const perClassAssessments = await Promise.all(
           allClassRows.map(async (cls) => {
-            const rows = await assessmentsApi.listAssessmentsForClass(cls.id);
-            return { classId: cls.id, assessments: rows.map(mapAssessment) };
+            try {
+              const rows = await assessmentsApi.listAssessmentsForClass(cls.id);
+              return { classId: cls.id, assessments: rows.map(mapAssessment) };
+            } catch (err) {
+              console.error(`Failed to load assessments for class ${cls.id}:`, err);
+              return { classId: cls.id, assessments: [] };
+            }
           })
         );
         const assessmentsRecord: Record<string, Assessment[]> = {};
@@ -174,6 +224,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
         if (!cancelled) {
           setCourses(courseRows.map(mapCourse));
+          setStats(statsRow);
           setClasses(classesRecord);
           setAssessments(assessmentsRecord);
         }
@@ -190,59 +241,57 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadToken]);
 
   const updateTeacherProfile = (profileUpdate: Partial<TeacherProfile>) => {
     setTeacherProfile((prev) => ({ ...prev, ...profileUpdate }));
   };
 
-  // Compute stats reactively
-  const stats = useMemo<DashboardStats>(() => {
-    let totalClasses = 0;
-    Object.values(classes).forEach((c) => (totalClasses += c.classes.length));
+  // Dashboard totals and per-course counts always come from the backend
+  // (never derived from client state). Call after anything that creates or
+  // deletes a course, class or assessment.
+  const refreshCounts = useCallback(async () => {
+    try {
+      const [courseRows, statsRow] = await Promise.all([
+        coursesApi.listCourses(),
+        dashboardApi.getDashboardStats(),
+      ]);
+      setCourses(courseRows.map(mapCourse));
+      setStats(statsRow);
+    } catch (err) {
+      console.error("Failed to refresh counts:", err);
+    }
+  }, []);
 
-    let totalAssessments = 0;
-    Object.values(assessments).forEach((list) => (totalAssessments += list.length));
-
-    return {
-      total_courses: courses.length,
-      total_classes: totalClasses,
-      total_assessments: totalAssessments,
-    };
-  }, [courses, classes, assessments]);
-
-  // Dynamically attach computed classes and student counts to courses, and sort alphabetically
-  const enrichedCourses = useMemo(() => {
-    const enriched = courses.map((course) => {
-      const courseClasses = classes[course.course_slug]?.classes || [];
-      return {
-        ...course,
-        number_of_classes: courseClasses.length,
-        student_count: courseClasses.reduce((sum, cls) => sum + cls.student_strength, 0),
-      };
-    });
-    return enriched.sort((a, b) => a.course_name.localeCompare(b.course_name));
-  }, [courses, classes]);
+  const sortedCourses = useMemo(
+    () => [...courses].sort((a, b) => a.course_name.localeCompare(b.course_name)),
+    [courses]
+  );
 
   // Sort classes alphabetically within each course
   const sortedClasses = useMemo(() => {
     const sorted: Record<string, CourseClassesData> = {};
-    for (const courseSlug in classes) {
-      sorted[courseSlug] = {
-        ...classes[courseSlug],
-        classes: [...classes[courseSlug].classes].sort((a, b) =>
+    for (const courseId in classes) {
+      const course = courses.find((c) => c.id === courseId);
+      sorted[courseId] = {
+        ...classes[courseId],
+        course_slug: course?.course_slug ?? classes[courseId].course_slug,
+        // Backend counts (active classes only)
+        total_classes: course?.number_of_classes ?? 0,
+        total_students: course?.student_count ?? 0,
+        classes: [...classes[courseId].classes].sort((a, b) =>
           a.class_name.localeCompare(b.class_name)
         ),
       };
     }
     return sorted;
-  }, [classes]);
+  }, [classes, courses]);
 
   // Sort assessments alphabetically within each class
   const sortedAssessments = useMemo(() => {
     const sorted: Record<string, Assessment[]> = {};
-    for (const classSlug in assessments) {
-      sorted[classSlug] = [...assessments[classSlug]].sort((a, b) =>
+    for (const classId in assessments) {
+      sorted[classId] = [...assessments[classId]].sort((a, b) =>
         a.name.localeCompare(b.name)
       );
     }
@@ -250,8 +299,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [assessments]);
 
   // ── Course actions ──────────────────────────────────────────────
-  const addCourse = useCallback(async (data: { course_name: string; course_code: string }) => {
-    const created = await coursesApi.createCourse({ code: data.course_code, name: data.course_name });
+  const addCourse = useCallback(async (data: CourseFormData) => {
+    const created = await coursesApi.createCourse({
+      code: data.course_code,
+      name: data.course_name,
+      abbreviation: data.abbreviation,
+      display_name: data.display_name,
+    });
     const mapped = mapCourse(created);
     setCourses((prev) => [mapped, ...prev]);
     setClasses((prev) => ({
@@ -259,18 +313,24 @@ export function DataProvider({ children }: { children: ReactNode }) {
       [mapped.id]: {
         course_code: mapped.course_code,
         course_name: mapped.course_name,
-        course_slug: mapped.id,
+        course_slug: mapped.course_slug,
         total_classes: 0,
         total_students: 0,
         classes: [],
       },
     }));
-  }, []);
+    await refreshCounts();
+  }, [refreshCounts]);
 
-  const updateCourse = useCallback(async (courseId: string, data: { course_name: string; course_code: string }) => {
-    const updated = await coursesApi.updateCourse(courseId, { code: data.course_code, name: data.course_name });
+  const updateCourse = useCallback(async (courseId: string, data: CourseFormData) => {
+    const updated = await coursesApi.updateCourse(courseId, {
+      code: data.course_code,
+      name: data.course_name,
+      abbreviation: data.abbreviation,
+      display_name: data.display_name,
+    });
     const mapped = mapCourse(updated);
-    setCourses((prev) => prev.map((c) => (c.course_slug === courseId ? { ...mapped, number_of_classes: c.number_of_classes } : c)));
+    setCourses((prev) => prev.map((c) => (c.id === courseId ? mapped : c)));
     setClasses((prev) => {
       const existing = prev[courseId];
       if (!existing) return prev;
@@ -282,20 +342,36 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteCourse = useCallback(async (courseId: string) => {
-    await coursesApi.deleteCourse(courseId);
-    setCourses((prev) => prev.filter((c) => c.course_slug !== courseId));
-    setClasses((prev) => {
-      const next = { ...prev };
-      delete next[courseId];
-      return next;
-    });
-  }, []);
+    try {
+      setError(null);
+      await coursesApi.deleteCourse(courseId);
+      // The delete cascades: drop the course's classes and their assessments too
+      const deletedClassIds = (classes[courseId]?.classes || []).map((cl) => cl.id);
+      setCourses((prev) => prev.filter((c) => c.id !== courseId));
+      setClasses((prev) => {
+        const next = { ...prev };
+        delete next[courseId];
+        return next;
+      });
+      setAssessments((prev) => {
+        const next = { ...prev };
+        for (const classId of deletedClassIds) delete next[classId];
+        return next;
+      });
+    } catch (err) {
+      setError(errorMessage(err, "Failed to delete course."));
+      throw err;
+    }
+    await refreshCounts();
+  }, [classes, refreshCounts]);
 
   // ── Class actions ────────────────────────────────────────────────
   const addClass = useCallback(async (courseId: string, cls: ClassEntry, policyFile?: File | null) => {
     const created = await classesApi.createClass(courseId, {
       academic_year: cls.academic_year,
       class_name: cls.class_name,
+      abbreviation: cls.abbreviation,
+      display_name: cls.display_name,
       division: cls.division || null,
       branch: cls.branch || null,
       semester: cls.semester ? String(cls.semester) : null,
@@ -317,18 +393,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
         [courseId]: {
           ...courseData,
           classes: [mapped, ...courseData.classes],
-          total_classes: courseData.classes.length + 1,
-          total_students: courseData.total_students + mapped.student_strength,
         },
       };
     });
     setAssessments((prev) => ({ ...prev, [mapped.id]: [] }));
+    await refreshCounts();
     return mapped;
-  }, []);
+  }, [refreshCounts]);
 
   const updateClass = useCallback(async (courseId: string, cls: ClassEntry) => {
     const updated = await classesApi.updateClass(cls.id, {
       class_name: cls.class_name,
+      abbreviation: cls.abbreviation,
+      display_name: cls.display_name,
       division: cls.division || null,
       branch: cls.branch || null,
       semester: cls.semester ? String(cls.semester) : null,
@@ -346,34 +423,44 @@ export function DataProvider({ children }: { children: ReactNode }) {
         },
       };
     });
-  }, []);
+    // Strength feeds the student totals
+    await refreshCounts();
+    return mapped;
+  }, [refreshCounts]);
 
   const deleteClass = useCallback(async (courseId: string, classId: string) => {
-    await classesApi.deleteClass(classId);
-    setClasses((prev) => {
-      const courseData = prev[courseId];
-      if (!courseData) return prev;
-      return {
-        ...prev,
-        [courseId]: {
-          ...courseData,
-          classes: courseData.classes.filter((c) => c.id !== classId),
-        },
-      };
-    });
-    setAssessments((prev) => {
-      const next = { ...prev };
-      delete next[classId];
-      return next;
-    });
-  }, []);
+    try {
+      setError(null);
+      await classesApi.deleteClass(classId);
+      setClasses((prev) => {
+        const courseData = prev[courseId];
+        if (!courseData) return prev;
+        return {
+          ...prev,
+          [courseId]: {
+            ...courseData,
+            classes: courseData.classes.filter((c) => c.id !== classId),
+          },
+        };
+      });
+      setAssessments((prev) => {
+        const next = { ...prev };
+        delete next[classId];
+        return next;
+      });
+    } catch (err) {
+      setError(errorMessage(err, "Failed to delete class."));
+      throw err;
+    }
+    await refreshCounts();
+  }, [refreshCounts]);
 
   // ── Assessment actions ──────────────────────────────────────────
   const addAssessment = useCallback(async (classId: string, assessment: Assessment) => {
     const created = await assessmentsApi.createAssessment(classId, {
       name: assessment.name,
       type: assessment.type,
-      total_marks: assessment.totalMarks,
+      totalMarks: assessment.totalMarks,
       date: assessment.date || null,
     });
     const mapped = mapAssessment(created);
@@ -381,14 +468,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
       ...prev,
       [classId]: [mapped, ...(prev[classId] || [])],
     }));
+    await refreshCounts();
     return mapped;
-  }, []);
+  }, [refreshCounts]);
 
   const updateAssessment = useCallback(async (classId: string, assessment: Assessment) => {
     const updated = await assessmentsApi.updateAssessment(assessment.id, {
       name: assessment.name,
       type: assessment.type,
-      total_marks: assessment.totalMarks,
+      totalMarks: assessment.totalMarks,
       date: assessment.date || null,
     });
     // coAttainment/studentCount/questionCount have no backend field (see
@@ -409,10 +497,88 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteAssessment = useCallback(async (classId: string, assessmentId: string) => {
-    await assessmentsApi.deleteAssessment(assessmentId);
+    try {
+      setError(null);
+      await assessmentsApi.deleteAssessment(assessmentId);
+      setAssessments((prev) => ({
+        ...prev,
+        [classId]: (prev[classId] || []).filter((a) => a.id !== assessmentId),
+      }));
+    } catch (err) {
+      setError(errorMessage(err, "Failed to delete assessment."));
+      throw err;
+    }
+    await refreshCounts();
+  }, [refreshCounts]);
+
+  const createDraftClass = useCallback(async (courseId: string, cls: Partial<ClassEntry>) => {
+    const created = await classesApi.createClass(courseId, {
+      academic_year: cls.academic_year || "",
+      class_name: cls.class_name || "",
+      abbreviation: cls.abbreviation || "",
+      display_name: cls.display_name || "full",
+      division: cls.division || null,
+      branch: cls.branch || null,
+      semester: cls.semester ? String(cls.semester) : null,
+      strength: Number.isFinite(cls.student_strength) ? cls.student_strength : null,
+      setup_status: "draft",
+    });
+    const mapped = mapClass(created);
+    setClasses((prev) => {
+      const courseData = prev[courseId];
+      if (!courseData) return prev;
+      return {
+        ...prev,
+        [courseId]: {
+          ...courseData,
+          classes: [mapped, ...courseData.classes],
+        },
+      };
+    });
+    await refreshCounts();
+    return mapped;
+  }, [refreshCounts]);
+
+  const createAssessmentsFromPolicy = useCallback(async (classId: string) => {
+    const result = await assessmentsApi.createAssessmentsFromCoursePolicy(classId);
+    const created = result.created.map(mapAssessment);
+    if (created.length > 0) {
+      setAssessments((prev) => ({
+        ...prev,
+        [classId]: [...(prev[classId] || []), ...created],
+      }));
+    }
+    await refreshCounts();
+    return { created, warning: result.warning };
+  }, [refreshCounts]);
+
+  const uploadClassPolicy = useCallback(async (classId: string, file: File) => {
+    const result = await classesApi.uploadCoursePolicy(classId, file);
+    const created = result.created_assessments.map(mapAssessment);
+    // A CP upload/replace wipes the class's assessments; only the cards
+    // created from the new policy exist afterwards.
+    setAssessments((prev) => ({ ...prev, [classId]: created }));
+    setClasses((prev) => {
+      const next = { ...prev };
+      for (const cId in next) {
+        next[cId] = {
+          ...next[cId],
+          classes: next[cId].classes.map((c) =>
+            c.id === classId ? { ...c, setup_status: "active" as const } : c
+          ),
+        };
+      }
+      return next;
+    });
+    // The class may have just become active, and its assessments changed
+    await refreshCounts();
+    return { created, warning: result.assessment_warning };
+  }, [refreshCounts]);
+
+  const resetClassData = useCallback((classId: string) => {
     setAssessments((prev) => ({
       ...prev,
-      [classId]: (prev[classId] || []).filter((a) => a.id !== assessmentId),
+      [classId]: [],
     }));
   }, []);
 
@@ -420,7 +586,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     <DataContext.Provider
       value={{
         teacherProfile,
-        courses: enrichedCourses,
+        courses: sortedCourses,
         classes: sortedClasses,
         assessments: sortedAssessments,
         stats,
@@ -431,11 +597,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
         updateCourse,
         deleteCourse,
         addClass,
+        createDraftClass,
+        uploadClassPolicy,
+        createAssessmentsFromPolicy,
         updateClass,
         deleteClass,
         addAssessment,
         updateAssessment,
         deleteAssessment,
+        resetClassData,
+        reload,
       }}
     >
       {children}

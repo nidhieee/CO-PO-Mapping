@@ -15,7 +15,8 @@ import { Button } from "@/components/shared/Button";
 import { Plus } from "lucide-react";
 import { useSearch } from "@/hooks/useSearch";
 import type { Course } from "@/types/dashboard";
-import { useData } from "@/components/providers/DataProvider";
+import { useData, type CourseFormData } from "@/components/providers/DataProvider";
+import { courseLabel } from "@/lib/displayName";
 import { DashboardLoader } from "@/components/dashboard/DashboardLoader";
 import { cn } from "@/lib/utils";
 import "./dashboard.css";
@@ -53,16 +54,16 @@ export default function DashboardPage() {
     };
   }, []);
 
-  const handleAddOrUpdateCourse = async (courseData: { course_name: string; course_code: string }) => {
+  const handleAddOrUpdateCourse = async (courseData: CourseFormData) => {
     if (editingCourse) {
-      await updateCourse(editingCourse.course_slug, courseData);
+      await updateCourse(editingCourse.id, courseData);
     } else {
       await addCourse(courseData);
     }
   };
 
-  const handleDeleteCourse = async (courseSlug: string) => {
-    await deleteCourse(courseSlug);
+  const handleDeleteCourse = async (courseId: string) => {
+    await deleteCourse(courseId);
     setCourseToDelete(null);
   };
 
@@ -83,7 +84,7 @@ export default function DashboardPage() {
           </div>
         )}
         {/* Header */}
-        <section className="mb-8">
+        <section className="mb-5">
           <PageHeader 
             title={
               <span className="uppercase text-3xl sm:text-4xl font-heading font-semibold text-foreground">
@@ -153,12 +154,12 @@ export default function DashboardPage() {
         onClose={() => setCourseToDelete(null)}
         onConfirm={() => {
           if (courseToDelete) {
-            return handleDeleteCourse(courseToDelete.course_slug);
+            return handleDeleteCourse(courseToDelete.id);
           }
         }}
-        title="Delete Course"
-        itemName={courseToDelete?.course_name || ""}
-        warningMessage="This will also remove all associated classes. This action cannot be undone."
+        kind="course"
+        itemId={courseToDelete?.id || ""}
+        itemName={courseToDelete ? courseLabel(courseToDelete).primary : ""}
       />
     </div>
   );

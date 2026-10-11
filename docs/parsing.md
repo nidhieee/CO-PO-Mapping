@@ -32,6 +32,15 @@ The `requests.post` call to Ollama currently lacks exponential backoff or retry 
 
 Raw LLM responses and Ollama error bodies are printed to stdout, meaning document text (and potentially PII if not careful) ends up in system logs (S-07).
 
+### 2.5 Marks Sheet Parsing
+
+Marks files (.xlsx) are parsed without LLMs using pandas and openpyxl (`marks_extractor.py`, `marks_parser.py`, `marks_normalizer.py`, `marks_validator.py`).
+- **Sub-part header detection (B-01):** A row is only classified as a sub-part header if its student identifier column is empty AND at least half of the question columns contain sub-part labels (`a–h`, `i–v`). Students named "A" or single-letter "Div" columns (e.g. A, B) are preserved and never mistaken for headers.
+- **Empty & Max Marks row handling (B-02):** Rows without student IDs and without marks are skipped and reported in the response warnings (`Row X skipped: no student ID`). Rows matching `/max/i` in their first cell are recognized as "Max Marks" rows: excluded from student data, compared against question `max_marks` from the assessment's question paper, and flagged with warnings on mismatch. Rows that have marks but no student ID are rejected.
+- **Question ID Normalization (B-05):** Standardized across QP, marks, and attainment calculation via a single shared `normalize_question_id`. Canonical format strips "Q", "Q.", spaces, dots, and normalizes casing (e.g. `1(a)`, `Q.1(a)`, `q1 (a)`, `1a` match; numeric headers like `1` or `2(a)` are recognized).
+- **Mark Range Validation (B-09):** Every student mark is verified to satisfy `0 <= mark <= question.max_marks`. Any out-of-range mark is collected and rejected with exact Excel cell coordinates (e.g. `D12: 99 is above max 10 for Q2(a)`).
+- **Blank Names (B-10):** Blank student names are sanitized to empty strings (`""`) and never stored as literal `"nan"`.
+
 ## 3. Known issues
 
 - **B-16** — Upload routes block the event loop. → [PLAN.md T0.2](PLAN.md)
@@ -56,3 +65,4 @@ Raw LLM responses and Ollama error bodies are printed to stdout, meaning documen
 | 2026-09-05 | Identified duplicate client logic, lack of transient failure retries, and startup crash behavior. | ai-integration.md |
 | 2026-09-30 | Full audit identified blocking event loop (B-16), logged documents (S-07), fabrication risk on empty PDFs (B-24). | Audit of 2026-09-30 (§6, §13) |
 | 2026-10-10 | Smoke test logged extraction speed (NEW-06) and regex flaws (NEW-07). Conflict-markers in `qp/llm_client.py` resolved. | PLAN.md H-1, H-2 |
+| 2026-10-11 | T0.5 (fixes B-01, B-02, B-05, B-06, B-09, B-10): Robust marks parsing heuristics, sub-part header detection requiring empty ID + >=50% labels, Max Marks row detection & validation, skipped ID-less rows reporting, cell-referenced out-of-range mark rejection, shared `normalize_question_id`, and nan name cleanup. | PLAN.md T0.5 |

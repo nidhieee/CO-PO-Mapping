@@ -1,53 +1,59 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
 import { ModalCloseButton } from "@/components/shared/ModalCloseButton";
 import { Loader2 } from "lucide-react";
-import { useData } from "@/components/providers/DataProvider";
+import { DisplayNameChoice } from "@/components/shared/DisplayNameChoice";
+import { useData, type CourseFormData } from "@/components/providers/DataProvider";
+import { ABBREVIATION_MAX_LENGTH, type DisplayNameChoice as DisplayChoice } from "@/lib/displayName";
 import { ApiError } from "@/services/apiClient";
 import type { Course } from "@/types/dashboard";
 
 interface CourseModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: { course_name: string; course_code: string }) => Promise<void>;
+  onSubmit: (data: CourseFormData) => Promise<void>;
   initialData?: Course | null;
 }
 
 export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseModalProps) {
+  if (!isOpen) return null;
+
+  return (
+    <CourseModalContent
+      key={initialData?.id ?? "new"}
+      onClose={onClose}
+      onSubmit={onSubmit}
+      initialData={initialData}
+    />
+  );
+}
+
+function CourseModalContent({
+  onClose,
+  onSubmit,
+  initialData,
+}: Omit<CourseModalProps, "isOpen">) {
   const { courses } = useData();
-  const [courseName, setCourseName] = useState("");
-  const [courseId, setCourseId] = useState("");
+  const [courseName, setCourseName] = useState(initialData?.course_name ?? "");
+  const [abbreviation, setAbbreviation] = useState(initialData?.abbreviation ?? "");
+  const [displayName, setDisplayName] = useState<DisplayChoice>(initialData?.display_name ?? "full");
+  const [courseId, setCourseId] = useState(initialData?.course_code ?? "");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (isOpen) {
-      if (initialData) {
-        setCourseName(initialData.course_name);
-        setCourseId(initialData.course_code);
-      } else {
-        setCourseName("");
-        setCourseId("");
-      }
-      setError("");
-    }
-  }, [isOpen, initialData]);
-
-  if (!isOpen) return null;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!courseName.trim() || !courseId.trim()) {
-      setError("Both Course Name and Course ID are required.");
+    if (!courseName.trim() || !abbreviation.trim() || !courseId.trim()) {
+      setError("Full name, Abbreviation and Course ID are required.");
       return;
     }
 
     const isDuplicate = courses.some(c => 
       c.course_name.trim().toLowerCase() === courseName.trim().toLowerCase() && 
-      c.course_slug !== initialData?.course_slug
+      c.id !== initialData?.id
     );
 
     if (isDuplicate) {
@@ -57,7 +63,12 @@ export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseMo
 
     setSubmitting(true);
     try {
-      await onSubmit({ course_name: courseName.trim(), course_code: courseId.trim() });
+      await onSubmit({
+        course_name: courseName.trim(),
+        course_code: courseId.trim(),
+        abbreviation: abbreviation.trim(),
+        display_name: displayName,
+      });
       setSubmitting(false);
       onClose();
     } catch (err) {
@@ -72,7 +83,7 @@ export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseMo
       onClick={onClose}
     >
       <div 
-        className="w-full max-w-md bg-white rounded-2xl shadow-xl animate-modal-in overflow-hidden border border-border/20"
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar bg-white rounded-2xl shadow-xl animate-modal-in border border-border/20"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-6 py-4 border-b border-border/10 bg-secondary-bg">
@@ -87,7 +98,7 @@ export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseMo
             <div>
               <Input
                 id="courseName"
-                label="Course Name"
+                label="Full name"
                 required
                 value={courseName}
                 onChange={(e) => {
@@ -95,6 +106,21 @@ export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseMo
                   if (error) setError("");
                 }}
                 placeholder="e.g. Introduction to Computer Science"
+                className="w-full"
+              />
+            </div>
+            <div>
+              <Input
+                id="courseAbbreviation"
+                label="Abbreviation"
+                required
+                maxLength={ABBREVIATION_MAX_LENGTH}
+                value={abbreviation}
+                onChange={(e) => {
+                  setAbbreviation(e.target.value);
+                  if (error) setError("");
+                }}
+                placeholder="e.g. ICS"
                 className="w-full"
               />
             </div>
@@ -109,6 +135,7 @@ export function CourseModal({ isOpen, onClose, onSubmit, initialData }: CourseMo
                 className="w-full"
               />
             </div>
+            <DisplayNameChoice name="course-display-name" value={displayName} onChange={setDisplayName} />
             
             {error && (
               <p className="text-sm text-primary font-medium">{error}</p>
