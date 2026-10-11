@@ -1,8 +1,10 @@
 "use client";
 
 import { useState, useRef, useEffect, useId } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useFloatingPanel } from "@/hooks/useFloatingPanel";
 
 interface Option {
   label: string;
@@ -36,26 +38,29 @@ export function CustomSelect({
   className,
   disabled = false,
 }: CustomSelectProps) {
-  const [isOpen, setIsOpen] = useState(false);
   const [focusedIndex, setFocusedIndex] = useState(-1);
-  const containerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  // Panel is portalled to <body> with fixed positioning (flips upward when
+  // needed), so a scrolling modal body can never clip it
+  const {
+    triggerRef,
+    panelRef,
+    open: isOpen,
+    style: panelStyle,
+    openPanel,
+    close,
+  } = useFloatingPanel({ panelHeight: Math.min(240, options.length * 40) + 10 });
   const uid = useId();
   const selectId = id ?? uid;
 
   const selectedOption = options.find((opt) => opt.value === value);
 
-  // Close on outside click
-  useEffect(() => {
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-        setFocusedIndex(-1);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
+  const toggleDropdown = () => {
+    if (disabled) return;
+    setFocusedIndex(-1);
+    if (isOpen) close();
+    else openPanel();
+  };
 
   // Keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -66,16 +71,16 @@ export function CustomSelect({
         e.preventDefault();
         if (isOpen && focusedIndex >= 0) {
           onChange(options[focusedIndex].value);
-          setIsOpen(false);
+          close();
           setFocusedIndex(-1);
         } else {
-          setIsOpen(!isOpen);
+          toggleDropdown();
         }
         break;
       case "ArrowDown":
         e.preventDefault();
         if (!isOpen) {
-          setIsOpen(true);
+          openPanel();
           setFocusedIndex(0);
         } else {
           setFocusedIndex((prev) => Math.min(prev + 1, options.length - 1));
@@ -83,29 +88,43 @@ export function CustomSelect({
         break;
       case "ArrowUp":
         e.preventDefault();
-        setFocusedIndex((prev) => Math.max(prev - 1, 0));
+        if (!isOpen) {
+          openPanel();
+          setFocusedIndex(options.length - 1);
+        } else {
+          setFocusedIndex((prev) => Math.max(prev - 1, 0));
+        }
         break;
       case "Escape":
-        setIsOpen(false);
+        // Keep Escape from also closing the surrounding modal
+        if (isOpen) e.preventDefault();
+        close();
         setFocusedIndex(-1);
         break;
       case "Tab":
-        setIsOpen(false);
+        close();
         setFocusedIndex(-1);
         break;
     }
   };
 
-  // Scroll focused item into view
+  // Scroll focused or selected item into view
   useEffect(() => {
-    if (isOpen && focusedIndex >= 0 && listRef.current) {
-      const items = listRef.current.querySelectorAll("[data-option]");
-      items[focusedIndex]?.scrollIntoView({ block: "nearest" });
+    if (isOpen && listRef.current) {
+      if (focusedIndex >= 0) {
+        const items = listRef.current.querySelectorAll("[data-option]");
+        (items[focusedIndex] as HTMLElement)?.scrollIntoView({ block: "nearest" });
+      } else {
+        const selectedEl = listRef.current.querySelector("[aria-selected='true']") as HTMLElement | null;
+        if (selectedEl) {
+          selectedEl.scrollIntoView({ block: "nearest" });
+        }
+      }
     }
   }, [focusedIndex, isOpen]);
 
   return (
-    <div className={cn("relative w-full", className)} ref={containerRef}>
+    <div className={cn("relative w-full", className)}>
       {/* Hidden input for native form submission */}
       <input type="hidden" name={name} value={value} required={required} />
 
@@ -118,10 +137,11 @@ export function CustomSelect({
 
       {/* Trigger button */}
       <button
+        ref={triggerRef}
         id={selectId}
         type="button"
         disabled={disabled}
-        onClick={() => !disabled && setIsOpen(!isOpen)}
+        onClick={toggleDropdown}
         onKeyDown={handleKeyDown}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
@@ -141,7 +161,7 @@ export function CustomSelect({
         </span>
         <ChevronDown
           className={cn(
-            "h-4 w-4 shrink-0 text-border transition-transform duration-200 ml-2",
+            "h-4 w-4 shrink-0 text-border transition-transform duration-200 ml-2 motion-reduce:transition-none",
             isOpen && "rotate-180"
           )}
         />
@@ -151,18 +171,22 @@ export function CustomSelect({
       {error && <p className="mt-1 text-xs text-red-500">{error}</p>}
 
       {/* Dropdown panel */}
-      {isOpen && (
+      {isOpen &&
+        createPortal(
         <div
-          ref={listRef}
+          ref={panelRef}
           role="listbox"
           aria-label={label ?? placeholder}
+          style={panelStyle}
           className={cn(
-            "absolute z-[200] mt-1.5 w-full overflow-hidden rounded-xl border border-border/40 bg-white shadow-lg",
-            "animate-[fade-in_0.15s_ease-out_forwards]"
+            "z-[1100] flex flex-col overflow-hidden rounded-xl border border-border/40 bg-white shadow-xl",
+            "animate-[fade-in_0.15s_ease-out_forwards] motion-reduce:animate-none"
           )}
-          style={{ maxHeight: "220px", overflowY: "auto" }}
         >
-          <div className="py-1">
+          <div
+            ref={listRef}
+            className="max-h-[240px] min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar py-1"
+          >
             {options.map((option, idx) => {
               const isSelected = value === option.value;
               const isFocused = focusedIndex === idx;
@@ -175,7 +199,7 @@ export function CustomSelect({
                   aria-selected={isSelected}
                   onClick={() => {
                     onChange(option.value);
-                    setIsOpen(false);
+                    close();
                     setFocusedIndex(-1);
                   }}
                   onMouseEnter={() => setFocusedIndex(idx)}
@@ -194,7 +218,8 @@ export function CustomSelect({
               );
             })}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

@@ -7,11 +7,11 @@ StudentMark rows) followed by a fresh POST with the corrected file.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from database import get_db
-from schemas.marks import MarksUploadRead, MarksUploadResult
+from schemas.marks import MarksReplaceImpact, MarksUploadRead, MarksUploadResult
 from services import marks_upload_service
 from services.errors import AIExtractionError, UnsupportedFileTypeError
 from services.file_utils import read_upload_limited
@@ -25,6 +25,18 @@ def _to_upload_read(upload, db: Session) -> MarksUploadRead:
     return MarksUploadRead(**data)
 
 
+@router.get(
+    "/assessments/{assessment_id}/marks/replace-impact", response_model=MarksReplaceImpact,
+    summary="Get impact of replacing an assessment's Student Marks",
+    description="Returns counts of all dependent entities (marks uploads, student marks, calculations, reports) that would be permanently deleted.",
+)
+def get_marks_replace_impact(
+    assessment_id: UUID, db: Session = Depends(get_db)
+) -> MarksReplaceImpact:
+    counts = marks_upload_service.get_replace_impact(db, assessment_id)
+    return MarksReplaceImpact(**counts)
+
+
 @router.post(
     "/assessments/{assessment_id}/marks-uploads", response_model=MarksUploadResult,
     status_code=status.HTTP_201_CREATED,
@@ -32,21 +44,29 @@ def _to_upload_read(upload, db: Session) -> MarksUploadRead:
     description=(
         "Runs the existing marks-parsing pipeline on the uploaded Excel workbook "
         "and persists normalized per-student marks against this Assessment's "
-        "already-persisted Questions. Requires a recognizable student-identifier "
-        "column (e.g. 'SAP ID', 'Roll No') in every sheet with question columns. "
-        "A missing mark is stored as NULL, never as 0. The upload is immutable "
-        "once created — to correct it, DELETE this upload and re-upload."
+        "already-persisted Questions. If a marks upload already exists, returns 409 "
+        "unless replace=true is passed. When replacing, on validation success it "
+        "deletes old marks, calculations, and reports in ONE transaction."
     ),
 )
 async def upload_marks(
-    assessment_id: UUID, file: UploadFile = File(...), db: Session = Depends(get_db)
+    assessment_id: UUID,
+    file: UploadFile = File(...),
+    replace: bool = Query(False, description="Set to true to replace existing marks upload and dependent calculations/reports."),
+    db: Session = Depends(get_db),
 ) -> MarksUploadResult:
-    if not (file.filename.lower().endswith(".xlsx") or file.filename.lower().endswith(".xls")):
-        raise UnsupportedFileTypeError("Only .xlsx or .xls files are accepted for Student Marks.")
+    filename_lower = (file.filename or "").lower()
+    if filename_lower.endswith(".xls") and not filename_lower.endswith(".xlsx"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Old .xls format is not supported. Save the file as .xlsx and upload again.",
+        )
+    if not filename_lower.endswith(".xlsx"):
+        raise UnsupportedFileTypeError("Only .xlsx files are accepted for Student Marks.")
 
     content = await read_upload_limited(file)
     marks_upload, validation = marks_upload_service.process_and_persist_marks_upload(
-        db, assessment_id=assessment_id, content=content, filename=file.filename,
+        db, assessment_id=assessment_id, content=content, filename=file.filename, replace=replace,
     )
     db.commit()
     db.refresh(marks_upload)

@@ -49,9 +49,11 @@ If the real cp module uses different keys, adjust the `.get()` calls in
 — nothing else needs to change.
 """
 
+from dataclasses import dataclass, field
+from decimal import Decimal
 import re
 from io import BytesIO
-from typing import Optional
+from typing import Optional, Union, Any
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
@@ -60,6 +62,36 @@ from openpyxl.utils.cell import quote_sheetname
 from openpyxl.chart import BarChart, Reference
 
 from services.file_utils import normalize_strength
+
+
+# ══════════════════════════════════════════════════════════════════
+# ReportContext Dataclass (B-08)
+# ══════════════════════════════════════════════════════════════════
+
+@dataclass
+class ReportOutcome:
+    code: str
+    description: str = ""
+
+
+@dataclass
+class ReportContext:
+    program_name: str = ""
+    course_name: str = ""
+    course_code: str = ""
+    semester: str = ""
+    academic_year: str = ""
+    instructor: str = ""
+    theory_hours_per_week: str = ""
+    lab_hours_per_week: str = ""
+    tutorial_hours_per_week: str = ""
+    course_outcomes: list[ReportOutcome] = field(default_factory=list)
+    program_outcomes: list[ReportOutcome] = field(default_factory=list)
+    program_specific_outcomes: list[ReportOutcome] = field(default_factory=list)
+    student_outcomes: list[ReportOutcome] = field(default_factory=list)
+    co_po_mapping: dict[str, dict[str, Any]] = field(default_factory=dict)
+    co_so_mapping: dict[str, dict[str, Any]] = field(default_factory=dict)
+    assessment_scheme: list[dict] = field(default_factory=list)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -122,21 +154,43 @@ def _strength_fill(value):
 # SHEET 1: Course Details
 # ══════════════════════════════════════════════════════════════════
 
-def _write_course_details(wb: Workbook, cp_parsed: dict):
+def _write_course_details(wb: Workbook, context: Optional[Union[ReportContext, dict]]):
     ws = wb.active
     ws.title = "Course Details"
-    meta = cp_parsed.get("metadata", {}) if cp_parsed else {}
+    
+    if isinstance(context, ReportContext):
+        program_name = context.program_name
+        course_name = context.course_name
+        semester = context.semester
+        academic_year = context.academic_year
+        instructor = context.instructor
+        theory_hours = context.theory_hours_per_week
+        lab_hours = context.lab_hours_per_week
+        tutorial_hours = context.tutorial_hours_per_week
+    elif isinstance(context, dict):
+        meta = context.get("metadata", {})
+        program_name = meta.get("program_name") or meta.get("program") or context.get("program_name") or ""
+        course_name = meta.get("course_name") or context.get("course_name") or ""
+        semester = meta.get("semester") or context.get("semester") or ""
+        academic_year = meta.get("academic_year") or context.get("academic_year") or ""
+        instructor = meta.get("instructor") or context.get("instructor") or ""
+        theory_hours = meta.get("theory_hours_per_week") or context.get("theory_hours_per_week") or ""
+        lab_hours = meta.get("lab_hours_per_week") or context.get("lab_hours_per_week") or ""
+        tutorial_hours = meta.get("tutorial_hours_per_week") or context.get("tutorial_hours_per_week") or ""
+    else:
+        program_name = course_name = semester = academic_year = instructor = ""
+        theory_hours = lab_hours = tutorial_hours = ""
 
     rows = [
-        ("Program Name:", meta.get("program_name", "")),
-        ("Course Name:", meta.get("course_name", "")),
-        ("Semester:", meta.get("semester", "")),
-        ("Academic Year:", meta.get("academic_year", "")),
-        ("Course Instructor:", meta.get("instructor", "")),
+        ("Program Name:", program_name),
+        ("Course Name:", course_name),
+        ("Semester:", semester),
+        ("Academic Year:", academic_year),
+        ("Course Instructor:", instructor),
         (None, None),
-        ("Theory Hours per week", meta.get("theory_hours_per_week", "")),
-        ("Lab Hours per week", meta.get("lab_hours_per_week", "")),
-        ("Tutorial Hours per week", meta.get("tutorial_hours_per_week", "")),
+        ("Theory Hours per week", theory_hours),
+        ("Lab Hours per week", lab_hours),
+        ("Tutorial Hours per week", tutorial_hours),
     ]
 
     for i, (label, value) in enumerate(rows, start=1):
@@ -153,15 +207,29 @@ def _write_course_details(wb: Workbook, cp_parsed: dict):
 # SHEET 2: Mapping (POs+SOs)
 # ══════════════════════════════════════════════════════════════════
 
-def _write_mapping_sheet(wb: Workbook, cp_parsed: dict):
+def _write_mapping_sheet(wb: Workbook, context: Optional[Union[ReportContext, dict]]):
     ws = wb.create_sheet(title="Mapping (POs+SOs)")
-    cp_parsed = cp_parsed or {}
 
-    sos = cp_parsed.get("student_outcomes", [])
-    pos = cp_parsed.get("program_outcomes", [])
-    cos = sorted(cp_parsed.get("course_outcomes", []), key=lambda c: _num_sort_key(c.get("co_id", "")))
-    co_so_mapping = cp_parsed.get("co_so_mapping", {})
-    co_po_mapping = cp_parsed.get("co_po_mapping", {})
+    if isinstance(context, ReportContext):
+        sos = [{"so_id": s.code, "description": s.description} for s in context.student_outcomes]
+        pos = [{"po_id": p.code, "description": p.description} for p in (context.program_outcomes + context.program_specific_outcomes)]
+        cos = [{"co_id": c.code, "description": c.description} for c in context.course_outcomes]
+        co_so_mapping = context.co_so_mapping
+        co_po_mapping = context.co_po_mapping
+    elif isinstance(context, dict):
+        sos_raw = context.get("student_outcomes", [])
+        sos = [{"so_id": s.get("so_id") or s.get("code") or s.get("id", ""), "description": s.get("description", "")} for s in sos_raw]
+        pos_raw = context.get("program_outcomes", []) + context.get("program_specific_outcomes", [])
+        pos = [{"po_id": p.get("po_id") or p.get("code") or p.get("id", ""), "description": p.get("description", "")} for p in pos_raw]
+        cos_raw = context.get("course_outcomes", [])
+        cos = [{"co_id": c.get("co_id") or c.get("code") or c.get("id", ""), "description": c.get("description", "")} for c in cos_raw]
+        co_so_mapping = context.get("co_so_mapping", {})
+        co_po_mapping = context.get("co_po_mapping", {})
+    else:
+        sos, pos, cos = [], [], []
+        co_so_mapping, co_po_mapping = {}, {}
+
+    cos = sorted(cos, key=lambda c: _num_sort_key(c.get("co_id", "")))
 
     # ── Section A: Student Outcomes list (top-left) ──
     _cell(ws, 1, 1, "Student Outcomes:", font=SECTION_FONT, align=Alignment(horizontal="left"), border=None)
@@ -228,9 +296,14 @@ def _write_mapping_sheet(wb: Workbook, cp_parsed: dict):
 # SHEET 3: Assessment Tools(List)
 # ══════════════════════════════════════════════════════════════════
 
-def _write_assessment_tools_list(wb: Workbook, cp_parsed: dict):
+def _write_assessment_tools_list(wb: Workbook, context: Optional[Union[ReportContext, dict]]):
     ws = wb.create_sheet(title="Assessment Tools(List)")
-    scheme = (cp_parsed or {}).get("assessment_scheme", [])
+    if isinstance(context, ReportContext):
+        scheme = context.assessment_scheme
+    elif isinstance(context, dict):
+        scheme = context.get("assessment_scheme", [])
+    else:
+        scheme = []
 
     headers = ["Sr. No.", "Assessment Tool", "Marks"]
     for col_idx, h in enumerate(headers, 1):
@@ -603,6 +676,7 @@ def _write_course_feedback_survey_analysis(
 # PUBLIC API
 # ══════════════════════════════════════════════════════════════════
 
+# Unused until T4.4 (NBA template compliance)
 def generate_nba_workbook(
     cp_parsed: Optional[dict] = None,
     class_test_1: Optional[dict] = None,
@@ -712,7 +786,37 @@ def _write_question_attainment_detail(wb: Workbook, question_attainment: list[di
     for col_idx, h in enumerate(headers, 1):
         _cell(ws, 1, col_idx, h, font=LABEL_FONT, fill=LABEL_FILL)
 
-    for i, q in enumerate(question_attainment, start=1):
+    # Consolidated per question: if multiple records exist for the same question
+    # (e.g. mapped to multiple COs), merge them so each question appears only once (B-14).
+    consolidated: list[dict] = []
+    seen_q: dict[str, dict] = {}
+    for q in (question_attainment or []):
+        q_no = str(q.get("question_no", ""))
+        co_list = q.get("co_ids", [])
+        if isinstance(co_list, str):
+            co_list = [c.strip() for c in co_list.split(",") if c.strip()]
+        elif not isinstance(co_list, list):
+            co_list = [str(co_list)]
+
+        if q_no in seen_q:
+            entry = seen_q[q_no]
+            for c in co_list:
+                if c not in entry["co_ids"]:
+                    entry["co_ids"].append(c)
+        else:
+            entry = {
+                "question_no": q_no,
+                "co_ids": list(co_list),
+                "max_marks": q.get("max_marks", ""),
+                "threshold_marks": q.get("threshold_marks", ""),
+                "students_above_threshold": q.get("students_above_threshold", ""),
+                "total_students": q.get("total_students", ""),
+                "attainment_pct": q.get("attainment_pct", ""),
+            }
+            seen_q[q_no] = entry
+            consolidated.append(entry)
+
+    for i, q in enumerate(consolidated, start=1):
         row = i + 1
         _cell(ws, row, 1, q.get("question_no", ""), font=NORMAL_FONT, fill=VALUE_FILL, align=Alignment(horizontal="left"))
         _cell(ws, row, 2, ", ".join(q.get("co_ids", [])), font=NORMAL_FONT, fill=VALUE_FILL)
@@ -722,7 +826,7 @@ def _write_question_attainment_detail(wb: Workbook, question_attainment: list[di
         _cell(ws, row, 6, q.get("total_students", ""), font=NORMAL_FONT, fill=VALUE_FILL)
         _cell(ws, row, 7, q.get("attainment_pct", ""), font=NORMAL_FONT, fill=VALUE_FILL)
 
-    if not question_attainment:
+    if not consolidated:
         _cell(ws, 2, 1, NO_DATA_NOTE, font=NORMAL_FONT, align=Alignment(horizontal="left"), border=None)
 
     widths = [14, 20, 12, 14, 20, 14, 14]
@@ -731,7 +835,7 @@ def _write_question_attainment_detail(wb: Workbook, question_attainment: list[di
 
 
 def generate_report(
-    cp_parsed: Optional[dict],
+    cp_parsed: Optional[Union[ReportContext, dict]],
     co_attainment: list[dict],
     question_attainment: list[dict],
 ) -> bytes:
@@ -757,8 +861,8 @@ def generate_report(
     """
     wb = Workbook()
 
-    _write_course_details(wb, cp_parsed or {})
-    _write_mapping_sheet(wb, cp_parsed or {})
+    _write_course_details(wb, cp_parsed)
+    _write_mapping_sheet(wb, cp_parsed)
     _write_co_attainment_summary(wb, co_attainment or [])
     _write_question_attainment_detail(wb, question_attainment or [])
 

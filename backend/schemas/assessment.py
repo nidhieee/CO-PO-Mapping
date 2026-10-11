@@ -1,24 +1,41 @@
-from datetime import date, datetime
+from datetime import date as dt_date, datetime
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
+from pydantic import BaseModel, ConfigDict, Field
 
-from pydantic import BaseModel, ConfigDict
+from schemas.common import JsonDecimal
+
+AssessmentType = Literal[
+    "Mid-Term",
+    "Quiz",
+    "Project",
+    "Assignment",
+    "Lab Exam",
+    "Presentation",
+    "Research",
+    "Tutorial",
+    "Practical",
+    "Class Participation",
+    "Final Exam",
+]
+
+AssessmentStatus = Literal["Pending", "Completed", "Active"]
 
 
 class AssessmentCreate(BaseModel):
-    name: str
-    type: Optional[str] = "Mid-Term"
-    total_marks: Optional[Decimal] = None
-    date: Optional[date] = None
+    name: str = Field(..., max_length=100)
+    type: Optional[AssessmentType] = "Mid-Term"
+    total_marks: Optional[Decimal] = Field(None, ge=0)
+    date: Optional[dt_date] = None
 
 
 class AssessmentUpdate(BaseModel):
-    name: Optional[str] = None
-    type: Optional[str] = None
-    total_marks: Optional[Decimal] = None
-    date: Optional[date] = None
-    status: Optional[str] = None
+    name: Optional[str] = Field(None, max_length=100)
+    type: Optional[AssessmentType] = None
+    total_marks: Optional[Decimal] = Field(None, ge=0)
+    date: Optional[dt_date] = None
+    status: Optional[AssessmentStatus] = None
 
 
 class AssessmentRead(BaseModel):
@@ -28,8 +45,23 @@ class AssessmentRead(BaseModel):
     class_id: UUID
     name: str
     type: Optional[str]
-    total_marks: Optional[Decimal]
-    date: Optional[date]
+    total_marks: Optional[JsonDecimal]
+    date: Optional[dt_date]
     status: str
     created_at: datetime
     updated_at: datetime
+    # Readable URL segment (UX-04); unique within the parent
+    slug: str
+    # "course_policy" when the card was created from the CP's assessment
+    # scheme (T0.12), otherwise "manual".
+    source: str = "manual"
+    # Set when the scheme scales the component (e.g. TEE 100 -> 50);
+    # total_marks stays the raw maximum.
+    scaled_marks: Optional[JsonDecimal] = None
+    source_note: Optional[str] = None
+
+
+class AssessmentsFromCoursePolicyResult(BaseModel):
+    created: list[AssessmentRead] = []
+    skipped_existing: list[str] = []
+    warning: Optional[str] = None

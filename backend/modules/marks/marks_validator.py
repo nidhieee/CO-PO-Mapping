@@ -26,12 +26,13 @@ from typing import Dict, Any, List
 
 logger = logging.getLogger(__name__)
 
-# Valid question ID pattern: Q followed by digits, optionally with sub-parts
+# Valid question ID pattern: optional Q followed by digits, optionally with sub-parts
 _VALID_QID_PATTERN = re.compile(
-    r'^Q\d+'                          # Q + number (required)
+    r'^(?:[Qq])?\d+'                  # optional Q + number (required)
     r'(?:\([a-h]\))?'                 # optional sub-part like (a)
     r'(?:\((?:i{1,3}|iv|v)\))?'       # optional roman sub-sub like (ii)
-    r'$'
+    r'$',
+    re.IGNORECASE
 )
 
 
@@ -144,6 +145,17 @@ def validate_marks(
         elif len(questions) <= 4:
             warnings.append("Only a few top-level questions detected (no sub-parts). Verify that question hierarchy wasn't lost.")
             logger.warning("Validation: Possible lost hierarchy (few questions, no sub-parts).")
+
+    # ── CHECK 9: Negative marks ──────────────────────────────────
+    for q in questions:
+        for m in q.get("marks", []):
+            if m is not None and m < 0:
+                errors.append(f"Question '{q.get('question_id', '?')}' has invalid negative mark: {m}")
+                score -= 10
+
+    # Add any skipped row notices to warnings
+    for skipped in parsed_data.get("skipped_rows", []):
+        warnings.append(skipped)
 
     # ── Clamp score ──────────────────────────────────────────────
     score = max(score, 0)

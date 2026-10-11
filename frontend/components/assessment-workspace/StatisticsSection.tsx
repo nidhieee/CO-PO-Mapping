@@ -1,6 +1,7 @@
+"use client";
+
 import { Card } from "@/components/shared/Card";
 import { Target, ListChecks, Users, FileCheck } from "lucide-react";
-import { useEffect, useState } from "react";
 
 interface StatisticsSectionProps {
   attainment: string;

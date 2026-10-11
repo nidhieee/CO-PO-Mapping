@@ -9,19 +9,16 @@ interface DeleteAssessmentModalProps {
 }
 
 export function DeleteAssessmentModal({ isOpen, onClose, assessment, onDelete }: DeleteAssessmentModalProps) {
-  const handleDelete = async () => {
-    if (!assessment) return;
-    await onDelete(assessment.id);
-  };
-
   return (
     <DeleteConfirmationModal
       isOpen={isOpen}
       onClose={onClose}
-      onConfirm={handleDelete}
-      title="Delete Assessment"
+      onConfirm={async () => {
+        if (assessment) await onDelete(assessment.id);
+      }}
+      kind="assessment"
+      itemId={assessment?.id || ""}
       itemName={assessment?.name || ""}
-      warningMessage="This action cannot be undone. All associated marks and data will be permanently removed."
     />
   );
 }

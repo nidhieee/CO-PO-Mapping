@@ -17,8 +17,24 @@ export interface MarksUploadResult {
   validation: Record<string, unknown>;
 }
 
-export function uploadMarks(assessmentId: string, file: File): Promise<MarksUploadResult> {
-  return apiUpload(`/api/v1/assessments/${assessmentId}/marks-uploads`, file);
+export interface MarksReplaceImpact {
+  marks_uploads: number;
+  student_marks: number;
+  calculations: number;
+  reports: number;
+}
+
+export function uploadMarks(
+  assessmentId: string,
+  file: File,
+  replace: boolean = false
+): Promise<MarksUploadResult> {
+  const query = replace ? "?replace=true" : "";
+  return apiUpload(`/api/v1/assessments/${assessmentId}/marks-uploads${query}`, file);
+}
+
+export function getMarksReplaceImpact(assessmentId: string): Promise<MarksReplaceImpact> {
+  return apiGet<MarksReplaceImpact>(`/api/v1/assessments/${assessmentId}/marks/replace-impact`);
 }
 
 export function listMarksUploadsForAssessment(assessmentId: string): Promise<MarksUploadRead[]> {
@@ -28,3 +44,4 @@ export function listMarksUploadsForAssessment(assessmentId: string): Promise<Mar
 export function deleteMarksUpload(marksUploadId: string): Promise<void> {
   return apiDelete(`/api/v1/marks-uploads/${marksUploadId}`);
 }
+

@@ -123,6 +123,28 @@ def run_and_persist_attainment(
         )
     co_attainment = _compute_co_attainment_from_questions(question_attainment)
 
+    # Replace existing calculation if one already exists for this assessment
+    # (old calculation, results and reports deleted in the same transaction)
+    from models import Report
+    from services.report_service import _report_path
+    from pathlib import Path
+
+    old_reports = list(db.scalars(select(Report).where(Report.assessment_id == assessment_id)))
+    for rep in old_reports:
+        try:
+            p = Path(_report_path(rep.id))
+            if p.exists():
+                p.unlink()
+        except Exception:
+            pass
+        db.delete(rep)
+    db.flush()
+
+    old_calcs = list(db.scalars(select(AttainmentCalculation).where(AttainmentCalculation.assessment_id == assessment_id)))
+    for c in old_calcs:
+        db.delete(c)
+    db.flush()
+
     calculation = AttainmentCalculation(
         assessment_id=assessment_id,
         marks_upload_id=marks_upload_id,
@@ -196,3 +218,14 @@ def list_calculations_for_assessment(db: Session, assessment_id: UUID) -> list[A
             .order_by(AttainmentCalculation.created_at.desc())
         )
     )
+
+
+def delete_attainment_calculation(db: Session, calculation_id: UUID) -> None:
+    calc = get_attainment_calculation(db, calculation_id)
+    from models import Report
+    from services.report_service import delete_report
+    reports = list(db.scalars(select(Report).where(Report.calculation_id == calculation_id)))
+    for r in reports:
+        delete_report(db, r.id)
+    db.delete(calc)
+    db.flush()

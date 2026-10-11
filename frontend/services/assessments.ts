@@ -15,6 +15,14 @@ export interface AssessmentUpdate {
   status?: string;
 }
 
+export interface AssessmentInput {
+  name: string;
+  type?: string | null;
+  totalMarks?: number | null;
+  date?: string | null;
+  status?: string;
+}
+
 export interface AssessmentRead {
   id: string;
   class_id: string;
@@ -23,24 +31,66 @@ export interface AssessmentRead {
   total_marks: number | null;
   date: string | null;
   status: string;
+  /** Readable URL segment, unique within the class */
+  slug: string;
   created_at: string;
   updated_at: string;
+  /** "course_policy" when created from the CP's assessment scheme (T0.12) */
+  source: "manual" | "course_policy";
+  /** Set when the scheme scales the component (e.g. TEE 100 → 50); total_marks stays raw */
+  scaled_marks: number | null;
+  source_note: string | null;
+}
+
+export interface AssessmentsFromCoursePolicyResult {
+  created: AssessmentRead[];
+  skipped_existing: string[];
+  /** Set (and nothing is created) when the policy has no readable assessment scheme */
+  warning: string | null;
+}
+
+export function createAssessmentsFromCoursePolicy(
+  classId: string
+): Promise<AssessmentsFromCoursePolicyResult> {
+  return apiPost<AssessmentsFromCoursePolicyResult>(
+    `/api/v1/classes/${classId}/assessments/from-course-policy`
+  );
 }
 
 export function listAssessmentsForClass(classId: string): Promise<AssessmentRead[]> {
   return apiGet<AssessmentRead[]>(`/api/v1/classes/${classId}/assessments`);
 }
 
-export function createAssessment(classId: string, data: AssessmentCreate): Promise<AssessmentRead> {
-  return apiPost<AssessmentRead>(`/api/v1/classes/${classId}/assessments`, data);
+export function createAssessment(classId: string, data: AssessmentInput): Promise<AssessmentRead> {
+  const payload: AssessmentCreate = {
+    name: data.name,
+    type: data.type,
+    total_marks: data.totalMarks,
+    date: data.date,
+  };
+  return apiPost<AssessmentRead>(`/api/v1/classes/${classId}/assessments`, payload);
+}
+
+/** Resolves an assessment's URL slug within its class; rejects with a 404 ApiError if unknown. */
+export function getAssessmentBySlug(classId: string, slug: string): Promise<AssessmentRead> {
+  return apiGet<AssessmentRead>(
+    `/api/v1/classes/${classId}/assessments/by-slug/${encodeURIComponent(slug)}`
+  );
 }
 
 export function getAssessment(assessmentId: string): Promise<AssessmentRead> {
   return apiGet<AssessmentRead>(`/api/v1/assessments/${assessmentId}`);
 }
 
-export function updateAssessment(assessmentId: string, data: AssessmentUpdate): Promise<AssessmentRead> {
-  return apiPatch<AssessmentRead>(`/api/v1/assessments/${assessmentId}`, data);
+export function updateAssessment(assessmentId: string, data: AssessmentInput): Promise<AssessmentRead> {
+  const payload: AssessmentUpdate = {
+    name: data.name,
+    type: data.type,
+    total_marks: data.totalMarks,
+    date: data.date,
+    status: data.status,
+  };
+  return apiPatch<AssessmentRead>(`/api/v1/assessments/${assessmentId}`, payload);
 }
 
 export function deleteAssessment(assessmentId: string): Promise<void> {

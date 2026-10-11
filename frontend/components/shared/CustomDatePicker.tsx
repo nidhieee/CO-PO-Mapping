@@ -1,8 +1,14 @@
 "use client";
 
-import { useState, useRef, useEffect, useId } from "react";
+import { useState, useId } from "react";
+import { createPortal } from "react-dom";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useFloatingPanel } from "@/hooks/useFloatingPanel";
+
+// Tallest calendar layout (6 week rows + header + "Today"), used to decide flipping
+const PANEL_HEIGHT = 348;
+const PANEL_WIDTH = 288;
 
 interface CustomDatePickerProps {
   id?: string;
@@ -64,42 +70,38 @@ export function CustomDatePicker({
   const minDate = parseDate(min);
   const maxDate = parseDate(max);
 
-  const [open, setOpen] = useState(false);
+  // Panel is portalled to <body> with fixed positioning (flips upward when
+  // needed), so a scrolling modal body can never clip it
+  const { triggerRef, panelRef, open, style: panelStyle, toggle, close } = useFloatingPanel({
+    panelHeight: PANEL_HEIGHT,
+    panelWidth: PANEL_WIDTH,
+  });
   const [viewYear, setViewYear] = useState(selected?.getFullYear() ?? today.getFullYear());
   const [viewMonth, setViewMonth] = useState(selected?.getMonth() ?? today.getMonth());
   const [yearSelectMode, setYearSelectMode] = useState(false);
-
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [prevValue, setPrevValue] = useState(value);
 
   // Sync view when value changes externally
-  useEffect(() => {
+  if (value !== prevValue) {
+    setPrevValue(value);
     if (selected) {
       setViewYear(selected.getFullYear());
       setViewMonth(selected.getMonth());
     }
-  }, [value]);
+  }
 
-  // Close on outside click / Escape
-  useEffect(() => {
-    const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-        setYearSelectMode(false);
-      }
-    };
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setOpen(false);
-        setYearSelectMode(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutside);
-    document.addEventListener("keydown", handleKey);
-    return () => {
-      document.removeEventListener("mousedown", handleOutside);
-      document.removeEventListener("keydown", handleKey);
-    };
-  }, []);
+  const closePanel = () => {
+    close();
+    setYearSelectMode(false);
+  };
+
+  // Escape closes the calendar (and only the calendar, not the surrounding modal)
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape" && open) {
+      e.preventDefault();
+      closePanel();
+    }
+  };
 
   // Build calendar grid
   const firstDay = new Date(viewYear, viewMonth, 1).getDay();
@@ -137,8 +139,7 @@ export function CustomDatePicker({
   const selectDay = (day: number) => {
     const d = new Date(viewYear, viewMonth, day);
     onChange?.(toYYYYMMDD(d));
-    setOpen(false);
-    setYearSelectMode(false);
+    closePanel();
   };
 
   const prevMonth = () => {
@@ -156,7 +157,7 @@ export function CustomDatePicker({
   for (let y = viewYear - 6; y <= viewYear + 6; y++) yearRange.push(y);
 
   return (
-    <div className={cn("relative w-full", className)} ref={containerRef}>
+    <div className={cn("relative w-full", className)} onKeyDown={handleKeyDown}>
       {/* Hidden native input for form submission */}
       <input type="hidden" name={name} value={value ?? ""} required={required} />
 
@@ -169,9 +170,13 @@ export function CustomDatePicker({
 
       {/* Trigger */}
       <button
+        ref={triggerRef}
         id={pickerId}
         type="button"
-        onClick={() => setOpen(o => !o)}
+        onClick={() => {
+          setYearSelectMode(false);
+          toggle();
+        }}
         aria-haspopup="dialog"
         aria-expanded={open}
         className={cn(
@@ -190,13 +195,16 @@ export function CustomDatePicker({
       {error && <p className="mt-1 text-xs text-red-500">{error}</p>}
 
       {/* Calendar panel */}
-      {open && (
+      {open &&
+        createPortal(
         <div
+          ref={panelRef}
           role="dialog"
           aria-label="Date picker"
+          style={panelStyle}
           className={cn(
-            "absolute z-[200] mt-1.5 w-72 rounded-xl border border-border/40 bg-white shadow-xl overflow-hidden",
-            "animate-[fade-in_0.15s_ease-out_forwards]"
+            "z-[1100] rounded-xl border border-border/40 bg-white shadow-xl overflow-y-auto overflow-x-hidden custom-scrollbar",
+            "animate-[fade-in_0.15s_ease-out_forwards] motion-reduce:animate-none"
           )}
         >
           {/* Header */}
@@ -311,7 +319,8 @@ export function CustomDatePicker({
               </div>
             </>
           )}
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

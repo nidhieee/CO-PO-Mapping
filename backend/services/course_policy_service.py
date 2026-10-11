@@ -15,41 +15,193 @@ extracted-document metadata and may legitimately disagree (misprint, OCR
 error) with the authoritative Class year.
 """
 
+import os
+from pathlib import Path
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from models import (
+    Assessment,
+    AttainmentCalculation,
+    COAttainment,
     COPOMapping,
     CourseOutcome,
     CoursePolicy,
     Document,
+    MarksUpload,
     ProgramOutcome,
     ProgramSpecificOutcome,
+    Question,
+    QuestionAttainment,
+    QuestionCOMapping,
+    Report,
+    Student,
+    StudentMark,
 )
 from modules.cp.cp_service import process_cp
+from services import assessment_service
 from services.class_service import get_class
 from services.errors import NotFoundError
 from services.file_utils import guess_mime_type, normalize_strength, sha256_hex
+
+_DEFAULT_REPORTS_DIR = Path(__file__).resolve().parent.parent / "output" / "reports"
+REPORTS_DIR = Path(os.environ.get("REPORTS_DIR", str(_DEFAULT_REPORTS_DIR))).resolve()
+
+
+def _report_path(report_id: UUID) -> Path:
+    return REPORTS_DIR / f"{report_id}.xlsx"
+
+
+def get_replace_impact(db: Session, class_id: UUID) -> dict[str, int]:
+    """Returns counts of all dependent entities under a Class that would be wiped
+    if its Course Policy is replaced."""
+    get_class(db, class_id)
+
+    assessments = db.scalar(
+        select(func.count(Assessment.id)).where(Assessment.class_id == class_id)
+    ) or 0
+
+    questions = db.scalar(
+        select(func.count(Question.id)).where(Question.class_id == class_id)
+    ) or 0
+
+    marks_uploads = db.scalar(
+        select(func.count(MarksUpload.id)).where(MarksUpload.class_id == class_id)
+    ) or 0
+
+    student_marks = db.scalar(
+        select(func.count(StudentMark.id)).where(StudentMark.class_id == class_id)
+    ) or 0
+
+    students = db.scalar(
+        select(func.count(Student.id)).where(Student.class_id == class_id)
+    ) or 0
+
+    calculations = db.scalar(
+        select(func.count(AttainmentCalculation.id))
+        .join(Assessment, AttainmentCalculation.assessment_id == Assessment.id)
+        .where(Assessment.class_id == class_id)
+    ) or 0
+
+    reports = db.scalar(
+        select(func.count(Report.id))
+        .join(Assessment, Report.assessment_id == Assessment.id)
+        .where(Assessment.class_id == class_id)
+    ) or 0
+
+    return {
+        "assessments": assessments,
+        "questions": questions,
+        "marks_uploads": marks_uploads,
+        "student_marks": student_marks,
+        "students": students,
+        "calculations": calculations,
+        "reports": reports,
+    }
+
+
+def _wipe_class_dependent_data(db: Session, class_id: UUID) -> None:
+    """Wipes all reports, calculations, marks, students, questions, assessments,
+    and existing course policy data for a class in a single transaction."""
+    # 1. Reports and physical report files
+    reports = list(
+        db.scalars(
+            select(Report)
+            .join(Assessment, Report.assessment_id == Assessment.id)
+            .where(Assessment.class_id == class_id)
+        )
+    )
+    for rep in reports:
+        # Delete generated report file from REPORTS_DIR if it exists
+        try:
+            p = Path(_report_path(rep.id))
+            if p.exists():
+                p.unlink()
+        except Exception:
+            pass
+        db.delete(rep)
+    db.flush()
+
+    # 2. Attainment calculations and child attainments
+    calculations = list(
+        db.scalars(
+            select(AttainmentCalculation)
+            .join(Assessment, AttainmentCalculation.assessment_id == Assessment.id)
+            .where(Assessment.class_id == class_id)
+        )
+    )
+    for calc in calculations:
+        db.delete(calc)
+    db.flush()
+
+    # 3. Marks uploads and student marks
+    marks_uploads = list(
+        db.scalars(
+            select(MarksUpload).where(MarksUpload.class_id == class_id)
+        )
+    )
+    for mu in marks_uploads:
+        db.delete(mu)
+    db.flush()
+
+    # Any remaining student marks
+    for sm in list(db.scalars(select(StudentMark).where(StudentMark.class_id == class_id))):
+        db.delete(sm)
+    db.flush()
+
+    # 4. Students
+    for s in list(db.scalars(select(Student).where(Student.class_id == class_id))):
+        db.delete(s)
+    db.flush()
+
+    # 5. Question CO mappings & Questions
+    for q in list(db.scalars(select(Question).where(Question.class_id == class_id))):
+        db.delete(q)
+    db.flush()
+
+    # 6. Assessments
+    for a in list(db.scalars(select(Assessment).where(Assessment.class_id == class_id))):
+        db.delete(a)
+    db.flush()
+
+    # 7. Old Course Policies and their documents
+    old_policies = list(
+        db.scalars(select(CoursePolicy).where(CoursePolicy.class_id == class_id))
+    )
+    doc_ids = [p.document_id for p in old_policies if p.document_id]
+    for p in old_policies:
+        db.delete(p)
+    db.flush()
+
+    for doc_id in doc_ids:
+        doc = db.scalar(select(Document).where(Document.id == doc_id))
+        if doc:
+            db.delete(doc)
+    db.flush()
 
 
 def process_and_persist_course_policy(
     db: Session, *, class_id: UUID, content: bytes, filename: str
 ) -> tuple[CoursePolicy, dict]:
-    """Runs the existing CP pipeline and persists its output under `class_id`.
+    """Runs the CP pipeline first. If successful, wipes any existing CP and dependent
+    data under `class_id` in ONE transaction, then saves the new CP and creates
+    one assessment per component of its assessment scheme (T0.12).
 
-    Returns (CoursePolicy, validation_dict). Raises NotFoundError if the
-    Class doesn't exist. Does not catch AI/parsing exceptions from
-    process_cp — routes are responsible for translating unexpected
-    exceptions from that call into an AIExtractionError.
+    The created assessments and any "no scheme" warning are exposed on the
+    returned policy as `auto_assessments` / `assessment_warning`.
     """
     klass = get_class(db, class_id)
 
+    # 1. Run full extraction FIRST. If it fails, raises exception before any DB changes.
     result = process_cp(content, filename)
     cp_parsed = result.get("parsed_data") or {}
     validation = result.get("validation") or {}
+
+    # 2. On extraction success: wipe all previous class data if any exists
+    _wipe_class_dependent_data(db, class_id)
 
     document = Document(
         class_id=class_id,
@@ -119,7 +271,7 @@ def process_and_persist_course_policy(
         db.add(row)
         pso_by_code[code] = row
 
-    db.flush()  # assign IDs before building mapping rows
+    db.flush()
 
     unmapped_targets: list[str] = []
     invalid_strengths: list[str] = []
@@ -131,10 +283,6 @@ def process_and_persist_course_policy(
         for target_code, raw_strength in targets.items():
             strength = normalize_strength(raw_strength)
             if strength is None:
-                # Extraction produced a strength value that isn't 1/2/3 or
-                # H/M/L (e.g. a checkmark with no legend) — skip rather than
-                # guess; surfaced back to the caller so it's visible, not
-                # silently dropped or crashing the whole upload.
                 invalid_strengths.append(f"{co_code} -> {target_code} ({raw_strength!r})")
                 continue
             po_row = po_by_code.get(target_code)
@@ -150,12 +298,9 @@ def process_and_persist_course_policy(
                     po_id=None, pso_id=pso_row.id, strength=strength,
                 ))
             else:
-                # Extracted mapping references a PO/PSO code that wasn't
-                # itself extracted as a program outcome — skip rather than
-                # guess; surfaced back to the caller so it's visible, not
-                # silently dropped.
                 unmapped_targets.append(f"{co_code} -> {target_code}")
 
+    klass.setup_status = "active"
     db.flush()
 
     if unmapped_targets:
@@ -164,6 +309,14 @@ def process_and_persist_course_policy(
         validation = {**validation, "invalid_co_po_strengths": invalid_strengths}
 
     db.refresh(policy)
+
+    # Same transaction as the CP save: a failure here rolls the CP back too.
+    auto = assessment_service.create_assessments_from_course_policy(db, class_id, policy)
+    policy.auto_assessments = auto["created"]
+    policy.assessment_warning = auto["warning"]
+
+    policy.version = 1
+    policy.is_active = True
     return policy, validation
 
 
@@ -180,28 +333,37 @@ def get_course_policy(db: Session, course_policy_id: UUID) -> CoursePolicy:
     )
     if policy is None:
         raise NotFoundError(f"Course Policy {course_policy_id} not found.")
+    policy.version = 1
+    policy.is_active = True
     return policy
 
 
 def list_course_policies_for_class(db: Session, class_id: UUID) -> list[CoursePolicy]:
     get_class(db, class_id)
-    return list(
+    policies = list(
         db.scalars(
             select(CoursePolicy)
             .where(CoursePolicy.class_id == class_id)
             .order_by(CoursePolicy.created_at.desc())
         )
     )
+    for p in policies:
+        p.version = 1
+        p.is_active = True
+    return policies
 
 
 def get_latest_course_policy_for_class(db: Session, class_id: UUID) -> Optional[CoursePolicy]:
-    """The most recently persisted Course Policy for a Class, or None.
-    Used by the QP/marks persistence flows to know which CO set to
-    validate/map questions against."""
-    return db.scalar(
+    """The Course Policy for a Class, or None."""
+    policy = db.scalar(
         select(CoursePolicy)
         .where(CoursePolicy.class_id == class_id)
         .order_by(CoursePolicy.created_at.desc())
         .limit(1)
         .options(selectinload(CoursePolicy.course_outcomes))
     )
+    if policy is not None:
+        policy.version = 1
+        policy.is_active = True
+    return policy
+

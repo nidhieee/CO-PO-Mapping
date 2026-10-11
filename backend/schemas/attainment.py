@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from schemas.common import JsonDecimal
+
 
 class AttainmentCalculationCreate(BaseModel):
     marks_upload_id: UUID
@@ -16,11 +18,11 @@ class QuestionAttainmentRead(BaseModel):
     id: UUID
     question_id: UUID
     co_id: UUID
-    max_marks: Decimal
-    threshold_marks: Decimal
+    max_marks: JsonDecimal
+    threshold_marks: JsonDecimal
     valid_student_count: int
     students_above_threshold: int
-    attainment_percentage: Decimal
+    attainment_percentage: JsonDecimal
 
 
 class COAttainmentRead(BaseModel):
@@ -28,7 +30,7 @@ class COAttainmentRead(BaseModel):
 
     id: UUID
     co_id: UUID
-    attainment_percentage: Decimal
+    attainment_percentage: JsonDecimal
 
 
 class AttainmentCalculationRead(BaseModel):
@@ -38,7 +40,7 @@ class AttainmentCalculationRead(BaseModel):
     assessment_id: UUID
     marks_upload_id: UUID
     calculation_version: str
-    threshold: Decimal
+    threshold: JsonDecimal
     status: str
     created_at: datetime
     completed_at: Optional[datetime]

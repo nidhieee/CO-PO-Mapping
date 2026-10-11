@@ -9,6 +9,7 @@ They are **living documents**. Any time a significant bug is fixed, a new archit
 - [PLAN.md](PLAN.md) — **Start here.** The master plan, bug list, and single source of truth for all current and future work.
 - [Shared Decisions](shared_decisions.md) — The log of all major architectural and workflow decisions (both answered and pending).
 - [manav-backlog.md](manav-backlog.md) – tasks owned by Manav (backend)
+- `templates/` – reference files the output must follow, e.g. `NBA_Data_Collection_Template_DLD_DJ.xlsx`, the layout for the class-level end-of-semester report (DEC-29)
 
 ## 2. Module Documentation
 

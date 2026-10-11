@@ -15,16 +15,18 @@ interface StatCardProps {
 export function StatCard({ title, value, description, icon, className }: StatCardProps) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [transform, setTransform] = useState("");
-  const [displayValue, setDisplayValue] = useState<number | string>(value);
+  const [animatedValue, setAnimatedValue] = useState<number>(0);
+
+  const displayValue = typeof value === "string" ? value : animatedValue;
 
   useEffect(() => {
-    if (typeof value === "string") {
-      setDisplayValue(value);
+    if (typeof value !== "number") {
       return;
     }
 
     let startTimestamp: number | null = null;
     const duration = 1500; // 1.5 seconds
+    let rafId: number;
 
     const step = (timestamp: number) => {
       if (!startTimestamp) startTimestamp = timestamp;
@@ -32,14 +34,15 @@ export function StatCard({ title, value, description, icon, className }: StatCar
       
       // easeOutExpo
       const easeOut = progress === 1 ? 1 : 1 - Math.pow(2, -10 * progress);
-      setDisplayValue(Math.floor(easeOut * value));
+      setAnimatedValue(Math.floor(easeOut * value));
       
       if (progress < 1) {
-        requestAnimationFrame(step);
+        rafId = requestAnimationFrame(step);
       }
     };
     
-    requestAnimationFrame(step);
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
   }, [value]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {

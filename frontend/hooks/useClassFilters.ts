@@ -18,6 +18,7 @@ export function useClassFilters(classes: ClassEntry[]) {
       result = result.filter(
         (cls) =>
           cls.class_name.toLowerCase().includes(trimmed) ||
+          cls.abbreviation.toLowerCase().includes(trimmed) ||
           cls.division.toLowerCase().includes(trimmed) ||
           cls.branch.toLowerCase().includes(trimmed) ||
           cls.academic_year.includes(trimmed)

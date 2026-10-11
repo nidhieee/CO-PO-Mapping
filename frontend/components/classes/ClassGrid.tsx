@@ -13,7 +13,7 @@ export function ClassGrid({ classes, courseSlug, onEdit, onDelete }: ClassGridPr
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 pt-2">
       {classes.map((cls) => (
         <ClassCard
-          key={cls.class_slug}
+          key={cls.id}
           classEntry={cls}
           courseSlug={courseSlug}
           onEdit={onEdit}

@@ -1,0 +1,22 @@
+{
+  "questions": [
+    {
+      "question_no": "Q1",
+      "text": "Explain Dijkstra's shortest path algorithm.",
+      "marks": 5.0,
+      "section": "Section A",
+      "is_compulsory": true,
+      "choice_group": null,
+      "co_ids": ["CO1"]
+    },
+    {
+      "question_no": "Q2",
+      "text": "Analyze the worst-case and average-case time complexity of quicksort.",
+      "marks": 5.0,
+      "section": "Section A",
+      "is_compulsory": true,
+      "choice_group": null,
+      "co_ids": ["CO2"]
+    }
+  ]
+}

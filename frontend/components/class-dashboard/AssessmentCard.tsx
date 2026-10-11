@@ -1,17 +1,17 @@
 import { Card } from "@/components/shared/Card";
 import { CardContextMenu } from "@/components/shared/CardContextMenu";
-import { InfoBadge } from "@/components/shared/InfoBadge";
-import { Button } from "@/components/shared/Button";
 import { Assessment } from "./AssessmentGrid";
 import {
   FileText, 
   Users, 
   Target, 
   Edit2,
-  Trash2
+  Trash2,
+  FileCheck
 } from "lucide-react";
 import Link from "next/link";
 import { AssessmentTypeBadge } from "./AssessmentTypeBadge";
+import { assessmentPath } from "@/lib/routes";
 
 interface AssessmentCardProps {
   assessment: Assessment;
@@ -28,10 +28,8 @@ export function AssessmentCard({
   courseSlug,
   classSlug 
 }: AssessmentCardProps) {
-  // Uses the assessment's real id (not a name-derived slug) so the URL
-  // stays stable across renames and never collides with another
-  // assessment — see the plan's "Key architectural decision" note.
-  const assessmentUrl = `/${courseSlug}/${classSlug}/${assessment.id}`;
+  // Readable URL built from slugs; the workspace resolves it back to the record
+  const assessmentUrl = assessmentPath(courseSlug, classSlug, assessment.slug);
 
   return (
     <Card 
@@ -43,8 +41,17 @@ export function AssessmentCard({
             <h4 className="text-lg font-bold text-gray-800 line-clamp-1 group-hover:text-[#890000] transition-colors duration-300 font-heading">
               {assessment.name}
             </h4>
-            <div className="flex items-center">
+            <div className="flex flex-wrap items-center gap-1.5">
               <AssessmentTypeBadge type={assessment.type || "Other"} />
+              {assessment.source === "course_policy" && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border uppercase tracking-wide bg-secondary-bg text-[#1e293b] border-border/40"
+                  title={assessment.sourceNote || "Created from the course policy's assessment scheme"}
+                >
+                  <FileCheck className="h-3 w-3" />
+                  From course policy
+                </span>
+              )}
             </div>
           </div>
 
@@ -75,7 +82,10 @@ export function AssessmentCard({
         <div className="grid grid-cols-2 gap-y-3 gap-x-4 mt-6">
           <div className="flex items-center text-sm text-muted-foreground">
             <FileText className="mr-2 h-4 w-4 shrink-0 text-[#1e293b]" />
-            <span>{assessment.totalMarks} Marks</span>
+            <span>
+              {assessment.totalMarks} Marks
+              {assessment.scaledMarks != null && ` (scaled to ${assessment.scaledMarks})`}
+            </span>
           </div>
           <div className="flex items-center text-sm text-muted-foreground">
             <Target className="mr-2 h-4 w-4 shrink-0 text-green-600" />
@@ -86,6 +96,10 @@ export function AssessmentCard({
             <span>{assessment.studentCount} Students</span>
           </div>
         </div>
+
+        {assessment.source === "course_policy" && assessment.sourceNote && (
+          <p className="mt-4 text-xs text-muted-foreground line-clamp-2">{assessment.sourceNote}</p>
+        )}
       </Link>
     </Card>
   );

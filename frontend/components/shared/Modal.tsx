@@ -57,19 +57,21 @@ export function Modal({
       ref={dialogRef}
       className={cn(
         "m-auto rounded-2xl border border-border/40 bg-white p-0 shadow-xl",
-        "backdrop:bg-black/40 backdrop:backdrop-blur-sm",
+        "backdrop:bg-black/60 backdrop:backdrop-blur-md",
         "w-[min(90vw,480px)]",
-        "animate-modal-in",
+        "animate-modal-in motion-reduce:animate-none",
         className
       )}
       aria-label={title || "Dialog"}
     >
       <div className={cn("p-6", contentClassName)}>
-        {title && (
+        {title ? (
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-lg font-semibold text-foreground">{title}</h2>
             <ModalCloseButton onClick={onClose} />
           </div>
+        ) : (
+          <ModalCloseButton onClick={onClose} className="absolute right-3 top-3 z-10" />
         )}
         {children}
       </div>
