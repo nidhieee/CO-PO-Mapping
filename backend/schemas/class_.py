@@ -2,26 +2,26 @@ from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ClassCreate(BaseModel):
-    academic_year: str
-    class_name: str
-    division: Optional[str] = None
-    branch: Optional[str] = None
-    semester: Optional[str] = None
-    year_of_study: Optional[int] = None
-    strength: Optional[int] = None
+    academic_year: str = Field(..., max_length=50, description="Academic year (e.g. 2025-26)")
+    class_name: str = Field(..., max_length=100, description="Name of the class offering")
+    division: Optional[str] = Field(None, max_length=20)
+    branch: Optional[str] = Field(None, max_length=100)
+    semester: Optional[str] = Field(None, max_length=20)
+    year_of_study: Optional[int] = Field(None, ge=1, le=10)
+    strength: Optional[int] = Field(None, ge=0)
 
 
 class ClassUpdate(BaseModel):
-    class_name: Optional[str] = None
-    division: Optional[str] = None
-    branch: Optional[str] = None
-    semester: Optional[str] = None
-    year_of_study: Optional[int] = None
-    strength: Optional[int] = None
+    class_name: Optional[str] = Field(None, max_length=100)
+    division: Optional[str] = Field(None, max_length=20)
+    branch: Optional[str] = Field(None, max_length=100)
+    semester: Optional[str] = Field(None, max_length=20)
+    year_of_study: Optional[int] = Field(None, ge=1, le=10)
+    strength: Optional[int] = Field(None, ge=0)
 
 
 class ClassRead(BaseModel):

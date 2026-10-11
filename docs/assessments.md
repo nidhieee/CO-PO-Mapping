@@ -16,6 +16,8 @@ Instead, students are **created implicitly** during the Marks upload process (`m
 
 Assessments belong strictly to a `Class` (not a `Course`), as different classes of the same course might have different evaluation structures. The `Assessment` model intentionally stores `type` as a free-form string (DEC-14), allowing new types without DB migrations. The frontend defines a fixed list of 8 types (Mid-Term, Quiz, etc.) in `AddAssessmentModal.tsx`.
 
+**Create/Edit/List flow:** The class dashboard (`page.tsx`) requests the list of assessments for its class UUID via `DataProvider.tsx`, which fetches from the backend and maintains a global state map. Creating or editing an assessment triggers `addAssessment` or `updateAssessment` in `DataProvider.tsx`. These functions make the API call and immediately update the global state upon success so the UI stays in sync without a manual refresh. Modals are responsible for preserving user input on failure and displaying backend API errors.
+
 The frontend expects fields like `totalMarks` and `questionCount`, whereas the backend provides `total_marks` and derives question counts via separate queries. The new API client handles this mapping.
 
 Deleting an assessment from the frontend is currently impossible if it has questions, marks, or calculations due to `ON DELETE RESTRICT` constraints (B-21).
@@ -38,25 +40,24 @@ The entry point is `POST /api/v1/marks-uploads` (`backend/routes/marks.py`), del
 
 The core job is to map columns in the Excel sheet (representing questions) to the `Question` records already residing in the database for the assessment, then upsert students and insert `StudentMark` rows.
 
-**Current heuristics and their flaws:**
-- The parser wraps sheet processing in a generic `except Exception` that returns `{"status": "success"}` with an embedded error string. The outer service only checks `status != "success"`, so total failures are silently swallowed and zero marks are uploaded without alerting the user.
-- A row without a student ID rejects the whole upload (B-02).
-- Rows with a single letter (e.g., a student named "A" or a "Div" column with "A") are mistaken for header rows, making those students silently disappear (B-01).
-- QP question IDs ("1(a)") often don't match marks column IDs ("Q1(a)"), causing columns to be ignored (B-05).
-- Whole-question total columns are thrown away at upload (B-06).
-- Marks outside 0 to max are accepted, including negative numbers or numbers higher than max (B-09).
-- Pandas 3.0 parses a blank name cell as the literal string "nan" (B-10).
+**Current heuristics and validations (updated in T0.5):**
+- Sub-part header rows are only identified if the student identifier cell is empty AND >= 50% of question columns contain sub-part labels (`a–h`, `i–v`). Students named "A" or Div columns with "A"/"B" are not misidentified as headers (B-01).
+- Rows without a student ID and without marks are skipped and reported (`Row X skipped: no student ID`). "Max Marks" rows are detected, excluded from students, and checked against question `max_marks` (B-02). Only rows with marks but no student ID are rejected.
+- A single canonical `normalize_question_id` function is shared by QP, marks, and attainment calculation. IDs such as `1(a)`, `Q.1(a)`, `q1 (a)`, `1a` match seamlessly, and numeric headers without "Q" are recognized (B-05).
+- Whole-question columns (e.g. "Q1" when paper defines "Q1(a)" and "Q1(b)") are saved as parent questions, and attainment calculation falls back to using the parent question marks when subquestion marks are not present (B-06).
+- Every mark is validated against `0 <= mark <= question.max_marks`. Out-of-range marks are rejected with cell references (e.g., `D12: 99 is above max 10 for Q2(a)`), collecting all errors before failing (B-09).
+- Blank name cells are sanitized so students are never saved with name `"nan"` (B-10).
 - "AB" (absent) students are implicitly excluded from calculations (B-12).
 
 ## 3. Known issues
 
-- **B-01** — Marks: rows with a single letter/numeral read as headers; students disappear. → [PLAN.md T0.5](PLAN.md)
-- **B-02** — Marks: any row without a student ID rejects the whole upload. → [PLAN.md T0.5](PLAN.md)
+- **B-01** — Marks: rows with a single letter/numeral read as headers; students disappear. → [PLAN.md T0.5](PLAN.md) (DONE)
+- **B-02** — Marks: any row without a student ID rejects the whole upload. → [PLAN.md T0.5](PLAN.md) (DONE)
 - **B-03** — Every QP upload adds a new question set; old ones never removed. → [PLAN.md T0.4](PLAN.md)
-- **B-05** — Question IDs don't match between QP and marks (e.g. "1(a)" vs "Q1(a)"). → [PLAN.md T0.5](PLAN.md)
-- **B-06** — Whole-question total columns are thrown away at upload. → [PLAN.md T0.5](PLAN.md)
-- **B-09** — Marks outside 0 to max are accepted. → [PLAN.md T0.5](PLAN.md)
-- **B-10** — Blank name cells become "nan" under Pandas 3.0. → [PLAN.md T0.5](PLAN.md)
+- **B-05** — Question IDs don't match between QP and marks (e.g. "1(a)" vs "Q1(a)"). → [PLAN.md T0.5](PLAN.md) (DONE)
+- **B-06** — Whole-question total columns are thrown away at upload. → [PLAN.md T0.5](PLAN.md) (DONE)
+- **B-09** — Marks outside 0 to max are accepted. → [PLAN.md T0.5](PLAN.md) (DONE)
+- **B-10** — Blank name cells become "nan" under Pandas 3.0. → [PLAN.md T0.5](PLAN.md) (DONE)
 - **B-21** — Assessment deletion blocked by RESTRICT constraints. → [PLAN.md T0.8](PLAN.md)
 - **B-26** — Workspace results lost on refresh; QP/marks validation results never shown. → [PLAN.md T0.7](PLAN.md)
 - **B-28** — `parent_question_id` is never used. → [PLAN.md T0.11](PLAN.md)
@@ -80,3 +81,6 @@ The core job is to map columns in the Excel sheet (representing questions) to th
 | 2026-09-05 | Documented intentionally deactivated hierarchical question support, silent failure patterns in marks parser, implicit student creation. | students-assessments.md, question-paper-parsing.md, marks-processing.md |
 | 2026-09-30 | Full audit identified heuristic bugs in marks extraction (B-01, B-02, B-05, B-09, B-10), the duplicate question set issue (B-03), transaction integrity gaps in QP save. | Audit of 2026-09-30 (§4, §5) |
 | 2026-10-10 | Conflict-resolution regression prevented assessment creation (NEW-01). | PLAN.md H-2 |
+| 2026-10-10 | Fixed assessment creation (NEW-01). A bad merge conflict had duplicated fields and replaced React state with `FormData`, omitting required fields like `type` and `date`. Restored state-based API calls. | PLAN.md QF-1 |
+| 2026-10-11 | Removed unused "description" field from AddAssessmentModal, EditAssessmentModal, frontend types/services, and backend schemas (DEC-22). Database column kept intact without migration. | DEC-22 |
+| 2026-10-11 | T0.5 (fixes B-01, B-02, B-05, B-06, B-09, B-10): Sub-part header detection requiring empty ID + >=50% labels; ID-less row skipping & reporting; Max Marks row detection & validation; shared question-ID normalizer across QP/marks/attainment; parent question total fallback in saved-data flow; range check [0, max] with cell references collecting all errors; empty student names never 'nan'. | PLAN.md T0.5 |

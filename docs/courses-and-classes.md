@@ -35,7 +35,13 @@ The CP upload is a `POST /api/v1/course-policies` multipart request. The route i
 
 `number_of_classes` is a computed field in `DataProvider.tsx` (`course.classes.length`) — it doesn't map to any database column.
 
-### 2.4 Relevant API endpoints
+### 2.5 Page titles, breadcrumbs, and student count display (QF-2)
+
+- **Titles and breadcrumbs:** Course, class, and assessment workspace pages display real entity names (`course_name`, `class_name`, assessment `name`) fetched from the API. If data has not loaded or is unavailable, neutral fallback labels ("Course", "Class", "Assessment") are displayed. Raw UUIDs or slugified UUID fragments (e.g. `split('-')` strings) are never rendered.
+- **Loading and error states:** Skeletons and loaders are shown while fetching. If the backend is unreachable or an API request fails, an error banner is displayed ("Could not load this class. Is the backend running?") with a Retry button, while breadcrumbs remain neutral. If the entity is not found (404), a clear "Class not found" message is shown without leaking UUIDs.
+- **Student count in Class Info bar:** Shows a real count only if provided by the backend (distinct students with marks or roster records returned by `GET /api/v1/classes/{class_id}/students`). When no student records exist, the info bar displays `—` with the tooltip `"Available after marks are uploaded"`, replacing the previously displayed class capacity/strength number (e.g. 58).
+
+### 2.6 Relevant API endpoints
 
 | Method | Path | What it does |
 |---|---|---|
@@ -49,6 +55,7 @@ The CP upload is a `POST /api/v1/course-policies` multipart request. The route i
 | `GET /api/v1/classes/{id}` | — | Get one class |
 | `PATCH /api/v1/classes/{id}` | — | Update a class |
 | `DELETE /api/v1/classes/{id}` | — | Delete if no assessments reference it |
+| `GET /api/v1/classes/{id}/students` | — | List roster / marks students for a class |
 | `GET /api/v1/classes/{id}/course-policies` | — | List all CPs for a class |
 | `POST /api/v1/course-policies` | — | Upload and extract a new CP |
 | `GET /api/v1/course-policies/{id}` | — | Get one CP with its outcomes and mappings |
@@ -87,3 +94,5 @@ The CP upload is a `POST /api/v1/course-policies` multipart request. The route i
 | 2026-09-10 | Frontend routing migrated from slugs to UUIDs (DEC-03). Class creation wired to real API. | manav_work.md |
 | 2026-09-30 | Full audit of CP extraction pipeline: blocking event loop (B-16), 409 on retry (B-20), silent delete impossibility (B-21), scanned PDF fabrication risk (B-24), CP legend not read (NEW-05 discovered later on 2026-10-10). | Audit of 2026-09-30 (§3–4) |
 | 2026-10-10 | Smoke test: class + CP upload confirmed working; NEW-04, NEW-05, NEW-06, NEW-07 logged. | PLAN.md H-2 |
+| 2026-10-11 | QF-2: Removed UUID display in titles/breadcrumbs; added error/retry states for offline backend; student count fetches real count from `/classes/{id}/students` and shows "—" with tooltip when empty instead of hardcoded numbers; added separate "Class Strength" item to ClassInfo showing `currentClass.student_strength` (or "—" if empty) next to "Total Students". | PLAN.md QF-2 |
+| 2026-10-11 | QF-2 regression fix: removed route param slug formatting fallback (`.split('-')`) in `[classSlug]/page.tsx` and `[assessmentSlug]/page.tsx`. Ensured class title and breadcrumbs display real class name (`class_name`), or "Division &lt;division&gt; · Semester &lt;semester&gt;", falling back to neutral "Class" when unloaded. | PLAN.md QF-2 |

@@ -1,18 +1,16 @@
-"""Question endpoints — upload a QP PDF once (validated against a Course
-Policy's persisted COs), then fetch the persisted questions and their
-CO mappings without re-running AI extraction."""
-
+import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from database import get_db
 from schemas.question import QuestionRead, QuestionUploadResult
 from services import question_service
-from services.errors import AIExtractionError, UnsupportedFileTypeError
+from services.errors import AIExtractionError, ServiceError, UnsupportedFileTypeError
 from services.file_utils import read_upload_limited
 
+logger = logging.getLogger("attainx.api")
 router = APIRouter(tags=["Questions"])
 
 
@@ -49,10 +47,11 @@ async def upload_questions(
             db, assessment_id=assessment_id, course_policy_id=course_policy_id,
             content=content, filename=file.filename,
         )
-    except AIExtractionError:
+    except (ServiceError, HTTPException):
         raise
     except Exception as exc:
-        raise AIExtractionError(f"Question Paper extraction failed: {exc}") from exc
+        logger.exception("Question Paper extraction failed for assessment %s", assessment_id)
+        raise AIExtractionError("Question Paper extraction failed. Please check the document and try again.") from exc
 
     db.commit()
     questions = question_service.list_questions_for_assessment(db, assessment_id)

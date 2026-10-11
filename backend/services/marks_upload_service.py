@@ -32,12 +32,14 @@ missing mark stays NULL, a zero stays 0.
 
 from uuid import UUID
 
+from openpyxl.utils import get_column_letter
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from models import Document, MarksUpload, Question, Student, StudentMark
-from modules.attainment.attainment_service import normalize_question_id
+from modules.attainment.attainment_service import _get_parent_question_id
+from modules.marks.marks_normalizer import normalize_question_id
 from modules.marks.marks_service import process_marks
 from services.assessment_service import get_assessment
 from services.errors import ConflictError, NotFoundError, ParsingFailureError
@@ -53,9 +55,14 @@ def _get_or_create_student(
     student = db.scalar(
         select(Student).where(Student.class_id == class_id, Student.student_identifier == identifier)
     )
+    # B-10: Blank names stay empty, never literal text "nan"
+    clean_name = "" if (not name or str(name).strip().lower() in ("nan", "none")) else str(name).strip()
     if student is None:
-        student = Student(class_id=class_id, student_identifier=identifier, name=name or identifier)
+        student = Student(class_id=class_id, student_identifier=identifier, name=clean_name or identifier)
         db.add(student)
+        db.flush()
+    elif clean_name and (student.name == student.student_identifier or not student.name or student.name.lower() in ("nan", "none")):
+        student.name = clean_name
         db.flush()
     cache[identifier] = student
     return student
@@ -74,23 +81,98 @@ def process_and_persist_marks_upload(
     if not sheets:
         raise ParsingFailureError("No sheets found in the uploaded workbook.")
 
-    # Every sheet with any question columns must have a recognizable
-    # per-student identifier column — persisting marks with no way to
-    # attribute them to a real Student would mean either fabricating an
-    # identity or silently discarding the marks; do neither.
-    missing_identity_sheets = [
-        name for name, sheet in sheets.items()
-        if sheet.get("questions") and any(s.get("identifier") is None for s in sheet.get("students", []))
-    ]
-    if missing_identity_sheets:
-        raise ParsingFailureError(
-            "Could not find a student-identifier column (e.g. 'SAP ID', 'Roll No') "
-            f"in sheet(s): {', '.join(missing_identity_sheets)}. Marks cannot be "
-            "attributed to students without one."
-        )
+    # B-02: Check for missing identity. Reject ONLY rows that have marks but no student ID.
+    # Sheets that have question columns but no students and no skipped rows at all lack an ID column.
+    for sheet_name, sheet in sheets.items():
+        if sheet.get("questions") and not sheet.get("students") and not sheet.get("skipped_rows"):
+            raise ParsingFailureError(
+                "Could not find a student-identifier column (e.g. 'SAP ID', 'Roll No') "
+                f"in sheet '{sheet_name}'. Marks cannot be attributed to students without one."
+            )
+        for invalid_row in sheet.get("rows_with_marks_no_id", []):
+            raise ParsingFailureError(f"Row {invalid_row['excel_row']} has marks but no student ID")
 
     persisted_questions = list_questions_for_assessment(db, assessment_id)
     question_by_norm_id = {normalize_question_id(q.question_no): q for q in persisted_questions}
+
+    # B-02: Check "Max Marks" row values against questions' max_marks and warn on mismatch
+    max_marks_warnings: list[str] = []
+    for sheet_name, sheet in sheets.items():
+        mm_row = sheet.get("max_marks_row")
+        if mm_row:
+            sheet_max_vals = mm_row.get("values", {})
+            for raw_qid, sheet_max in sheet_max_vals.items():
+                if sheet_max is not None:
+                    norm_id = normalize_question_id(raw_qid)
+                    q = question_by_norm_id.get(norm_id)
+                    if q is not None and float(q.max_marks) != float(sheet_max):
+                        w = f"Max marks mismatch for {q.question_no}: sheet has {sheet_max}, expected {q.max_marks}"
+                        max_marks_warnings.append(w)
+                        sheet.setdefault("validation", {}).setdefault("warnings", []).append(w)
+
+    # B-06 & B-09 validation pass across all sheets
+    # Ensure whole-question parent columns exist in the database or are matched
+    range_errors: list[str] = []
+    unmatched_columns: list[str] = []
+
+    for sheet_name, sheet in sheets.items():
+        students_by_row = {s["row_index"]: s for s in sheet.get("students", [])}
+
+        for entry in sheet.get("student_marks", []):
+            norm_id = normalize_question_id(entry.get("question_id", ""))
+            question = question_by_norm_id.get(norm_id)
+
+            # B-06: A marks column for a whole question (e.g. "Q1" when paper has Q1(a), Q1(b))
+            # Store it so attainment calculation can use it as parent total fallback
+            if question is None:
+                matching_children = [
+                    q for q in persisted_questions
+                    if normalize_question_id(_get_parent_question_id(q.question_no)) == norm_id
+                ]
+                if matching_children:
+                    parent_q = Question(
+                        assessment_id=assessment_id,
+                        class_id=assessment.class_id,
+                        question_no=entry.get("question_id") or f"Q{norm_id}",
+                        max_marks=sum(c.max_marks for c in matching_children),
+                        display_order=min(
+                            (c.display_order for c in matching_children if c.display_order is not None),
+                            default=0,
+                        ),
+                        raw_data={"is_parent_total": True, "child_questions": [c.question_no for c in matching_children]},
+                    )
+                    db.add(parent_q)
+                    db.flush()
+                    question = parent_q
+                    question_by_norm_id[norm_id] = parent_q
+
+            if question is None:
+                unmatched_columns.append(f"{sheet_name}: {entry.get('question_id')}")
+                continue
+
+            # B-09: Validate 0 <= mark <= question.max_marks
+            col_idx = entry.get("col_index")
+            col_letter = get_column_letter(col_idx + 1) if col_idx is not None else "?"
+            max_m = float(question.max_marks)
+            max_str = f"{int(max_m)}" if max_m.is_integer() else f"{max_m}"
+
+            for row_idx, mark_value in enumerate(entry.get("marks", [])):
+                if mark_value is None:
+                    continue
+                student_info = students_by_row.get(row_idx)
+                excel_row = student_info.get("excel_row", row_idx + 1) if student_info else (row_idx + 1)
+                cell_ref = f"{col_letter}{excel_row}"
+                mark_str = f"{int(mark_value)}" if float(mark_value).is_integer() else f"{mark_value}"
+                q_label = question.question_no
+
+                if mark_value < 0:
+                    range_errors.append(f"{cell_ref}: {mark_str} is below 0 for {q_label}")
+                elif mark_value > max_m:
+                    range_errors.append(f"{cell_ref}: {mark_str} is above max {max_str} for {q_label}")
+
+    # B-09: If any out-of-range marks exist, collect ALL errors and reject
+    if range_errors:
+        raise ParsingFailureError("; ".join(range_errors))
 
     document = Document(
         class_id=assessment.class_id,
@@ -115,7 +197,6 @@ def process_and_persist_marks_upload(
     db.flush()
 
     student_cache: dict[str, Student] = {}
-    unmatched_columns: list[str] = []
     persisted_mark_count = 0
 
     for sheet_name, sheet in sheets.items():
@@ -125,7 +206,6 @@ def process_and_persist_marks_upload(
             norm_id = normalize_question_id(entry.get("question_id", ""))
             question = question_by_norm_id.get(norm_id)
             if question is None:
-                unmatched_columns.append(f"{sheet_name}: {entry.get('question_id')}")
                 continue
 
             for row_idx, mark_value in enumerate(entry.get("marks", [])):
@@ -158,6 +238,8 @@ def process_and_persist_marks_upload(
         "students_matched": len(student_cache),
         "marks_persisted": persisted_mark_count,
         "unmatched_question_columns": unmatched_columns,
+        "skipped_rows": [item for s in sheets.values() for item in s.get("skipped_rows", [])],
+        "max_marks_warnings": max_marks_warnings,
     }
     return marks_upload, validation
 

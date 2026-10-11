@@ -27,6 +27,10 @@ export function listCourses(): Promise<CourseRead[]> {
   return apiGet<CourseRead[]>("/api/v1/courses");
 }
 
+export function getCourse(courseId: string): Promise<CourseRead> {
+  return apiGet<CourseRead>(`/api/v1/courses/${courseId}`);
+}
+
 export function createCourse(data: CourseCreate): Promise<CourseRead> {
   return apiPost<CourseRead>("/api/v1/courses", data);
 }

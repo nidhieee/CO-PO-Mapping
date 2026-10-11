@@ -26,21 +26,24 @@ router = APIRouter(tags=["Reports"])
     status_code=status.HTTP_201_CREATED,
     summary="Generate and persist a report",
     description=(
-        "Builds the attainment report workbook for one AttainmentCalculation "
+        "Builds or reuses the attainment report workbook for one AttainmentCalculation "
         "and persists its metadata, attributed to that specific calculation "
         "and its assessment. Optionally pass `course_policy_id` to include the "
-        "Course Details/Mapping sheets; omitted, those sheets render blank."
+        "Course Details/Mapping sheets; omitted, those sheets render blank. "
+        "Pass `regenerate=true` to force creating a new report workbook instead of reusing."
     ),
 )
 def create_report(
-    calculation_id: UUID, course_policy_id: UUID | None = None, db: Session = Depends(get_db)
+    calculation_id: UUID,
+    course_policy_id: UUID | None = None,
+    regenerate: bool = False,
+    db: Session = Depends(get_db),
 ) -> ReportRead:
-    cp_parsed = None
-    if course_policy_id is not None:
-        policy = get_course_policy(db, course_policy_id)
-        cp_parsed = policy.raw_extraction
     report, _ = report_service.generate_and_persist_report(
-        db, calculation_id=calculation_id, cp_parsed=cp_parsed,
+        db,
+        calculation_id=calculation_id,
+        course_policy_id=course_policy_id,
+        regenerate=regenerate,
     )
     db.commit()
     return report_service.get_report(db, report.id)

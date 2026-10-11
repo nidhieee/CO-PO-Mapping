@@ -3,7 +3,9 @@ from decimal import Decimal
 from typing import Any, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
+
+from schemas.common import JsonDecimal
 
 
 class QuestionRead(BaseModel):
@@ -13,7 +15,7 @@ class QuestionRead(BaseModel):
     assessment_id: UUID
     question_no: str
     question_text: Optional[str]
-    max_marks: Decimal
+    max_marks: JsonDecimal
     section: Optional[str]
     is_compulsory: Optional[bool]
     choice_group: Optional[str]

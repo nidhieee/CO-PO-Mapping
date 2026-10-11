@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from schemas.common import JsonDecimal
+
 
 class CourseOutcomeRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -59,7 +61,7 @@ class CoursePolicyRead(BaseModel):
     department: Optional[str]
     program: Optional[str]
     semester: Optional[str]
-    credits: Optional[Decimal]
+    credits: Optional[JsonDecimal]
     regulation: Optional[str]
     academic_year_from_document: Optional[str]
     assessment_scheme: Optional[list[dict[str, Any]]]

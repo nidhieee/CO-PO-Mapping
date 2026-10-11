@@ -26,8 +26,13 @@ export default function ClassDashboardPage({
     deleteAssessment,
   } = useData();
 
-  const courseInfo = courses.find((c) => c.course_slug === resolvedParams.courseSlug);
-  const classInfo = classes[resolvedParams.courseSlug]?.classes.find((c) => c.class_slug === resolvedParams.classSlug);
+  const classInfoFromCourse = classes[resolvedParams.courseSlug]?.classes.find((c) => c.class_slug === resolvedParams.classSlug);
+  const classInfo = classInfoFromCourse || Object.values(classes)
+    .flatMap((c) => c.classes)
+    .find((c) => c.class_slug === resolvedParams.classSlug);
+
+  const courseInfo = courses.find((c) => c.course_slug === resolvedParams.courseSlug) ||
+    (classInfo?.course_id ? courses.find((c) => c.id === classInfo.course_id) : undefined);
 
   const assessments = globalAssessments[resolvedParams.classSlug] || [];
 
@@ -43,18 +48,14 @@ export default function ClassDashboardPage({
     await deleteAssessment(resolvedParams.classSlug, assessmentId);
   };
 
-  // Format slugs into readable names
-  const courseName = resolvedParams.courseSlug
-    .split('-')
-    .filter(word => word !== '')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
-    
-  const className = resolvedParams.classSlug
-    .split('-')
-    .filter(word => word !== '')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
+  const hasDivisionOrSem = Boolean(classInfo && (classInfo.division || classInfo.semester));
+  const classDisplayName = classInfo?.class_name?.trim()
+    ? classInfo.class_name.trim()
+    : hasDivisionOrSem
+      ? `Division ${classInfo?.division || "—"} · Semester ${classInfo?.semester ?? "—"}`
+      : "Class";
+
+  const courseDisplayName = courseInfo?.course_name || "Course";
 
   if (loading) {
     return (
@@ -75,11 +76,11 @@ export default function ClassDashboardPage({
           </div>
         )}
         <PageHeader
-          title={className}
+          title={classDisplayName}
           breadcrumbs={[
             { label: "Dashboard", href: "/dashboard" },
-            { label: courseInfo?.course_name || courseName, href: `/${resolvedParams.courseSlug}` },
-            { label: className }
+            { label: courseDisplayName, href: `/${resolvedParams.courseSlug}` },
+            { label: classDisplayName }
           ]}
           backButton={{
             href: `/${resolvedParams.courseSlug}`,
@@ -88,11 +89,11 @@ export default function ClassDashboardPage({
         />
 
         <ClassInfo 
-          courseName={courseInfo?.course_name || courseName} 
-          division={classInfo?.division ? `Division ${classInfo.division}` : "Division -"}
-          semester={classInfo?.semester ? `Semester ${classInfo.semester}` : "Semester -"}
-          academicYear={classInfo?.academic_year || "-"}
-          totalStudents={classInfo?.student_strength || 0}
+          courseName={courseDisplayName} 
+          division={classInfo?.division ? `Division ${classInfo.division}` : "Division —"}
+          semester={classInfo?.semester ? `Semester ${classInfo.semester}` : "Semester —"}
+          academicYear={classInfo?.academic_year || "—"}
+          classStrength={classInfo?.student_strength}
         />
 
         <AssessmentGrid 

@@ -57,16 +57,27 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 
 ## 2. Next up (in order)
 
-1. **QF-1** Assessments not saving (unblocks the smoke test)
-2. **QF-2** Class page shows UUID / fake student count
-3. **H-2** Finish the smoke test; log anything new in §3
-4. **T0.2** Non-blocking extraction — *coordinate with Manav (see docs/manav-backlog.md), same files as QF-4*
-5. **QF-3** Class-creation banner and proper loading screen
-6. **QF-4 / QF-5** Extraction speed and mapping accuracy — *Manav (see docs/manav-backlog.md)*
-7. **T0.3** Error handling and API contract (fixes NaN%)
-8. Then Phase 0 in order: T0.1 → T0.5 → T0.4 → T0.9 → T0.10 → T0.6 → T0.7 → T0.8 → T0.12 → T0.11
+1. **QF-1** Assessments not saving — DONE
+2. **QF-2** Class/course/assessment page never shows IDs or invented numbers — DONE
+3. **T0.3** Error handling and API contract (fixes NaN%)
+4. **T0.1** Reproducible environment — DONE
+5. **T0.5** Stop marks import losing data — DONE
+6. **T0.9** Retiring the legacy pipeline + fixing S-02/S-03 — DONE
+7. **T0.6** Excel report bug fixes — DONE
+8. **T0.7** Workspace page refresh / max marks / validation
+9. **T0.8** Safe class creation and cascade delete
+10. **T0.10** Database schema cleanup (triggers, constraints, migrations)
+11. **H-4** Separate dev database (OPS-01)
+12. **T0.11** Dead code removal and test harness
+13. **T0.4** Question paper versioning and deduplication
+14. **QF-3** Class-creation banner and proper loading screen
+15. **T0.12** Pre-populate assessment scheme from CP
+16. **H-2** Finish the smoke test; log anything new in §3
+17. **OPS-02** One-command dev startup
+18. **H-1** Commit the merge fix and agree a branch workflow
+*(Tasks needing CP/QP extraction to test are grouped last.)*
 
-**In parallel:** collect the §4 decisions (decided by the team (Nidhi, Manav)); T1.1 (login) can start once D-1 and D-2 are answered.
+**In parallel:** collect the §4 decisions (decided by the team (Nidhi, Manav)); T1.1 (login) can start once D-1 and D-2 are answered. Manav owns T0.2, QF-4, QF-5 (see docs/manav-backlog.md).
 
 ---
 
@@ -76,29 +87,29 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 
 | ID | Severity | Tag | Finding | Evidence | Fixed by | Status |
 |---|---|---|---|---|---|---|
-| B-01 | Critical | R | Marks: rows with a single letter a–h or roman numeral i–v are read as header rows (e.g. "Div" column A/B, student named "A"), so those students **silently disappear**. Test: 3 students with Div = A, A, B → only 1 imported. | [marks_extractor.py:75-81](../backend/modules/marks/marks_extractor.py#L75-L81) | T0.5 | TODO |
-| B-02 | Critical | R | Any row without a student ID rejects the **whole** upload with "Could not find a student-identifier column". Examples: "Max Marks" row, blank spacer row, a footer. Legacy flow also counts Max Marks row as a student's score. | [marks_upload_service.py:81-90](../backend/services/marks_upload_service.py#L81-L90) | T0.5 | TODO |
+| B-01 | Critical | R | Marks: rows with a single letter a–h or roman numeral i–v are read as header rows (e.g. "Div" column A/B, student named "A"), so those students **silently disappear**. Test: 3 students with Div = A, A, B → only 1 imported. | [marks_extractor.py:75-81](../backend/modules/marks/marks_extractor.py#L75-L81) | T0.5 | DONE (2026-10-11) |
+| B-02 | Critical | R | Any row without a student ID rejects the **whole** upload with "Could not find a student-identifier column". Examples: "Max Marks" row, blank spacer row, a footer. Legacy flow also counts Max Marks row as a student's score. | [marks_upload_service.py:81-90](../backend/services/marks_upload_service.py#L81-L90) | T0.5 | DONE (2026-10-11) |
 | B-03 | Critical | C | Every QP upload **adds** a new question set; earlier ones are never removed. Workspace re-uploads QP on every Generate/retry. Which set's CO tags are used is undefined (ordered only by `display_order`). | [question_service.py:83-116](../backend/services/question_service.py#L83-L116), [page.tsx:108](../frontend/app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx#L108) | T0.4 | TODO |
 | B-04 | High | L | Duplicate question sets checked against different CP versions mix CO lookup rows from both, can break FK and return unhandled 500. | [attainment_calc_service.py:84](../backend/services/attainment_calc_service.py#L84), [attainment.py:162](../backend/models/attainment.py#L162) | T0.4 | TODO |
-| B-05 | Critical | R | Question IDs don't match between QP and marks: QP "1(a)", "Q.1", "1" never match marks "Q1(a)", "Q1". Marks columns without a leading "Q" ("1", "2(a)") aren't recognized. Two different `normalize_question_id` functions exist. | [marks_normalizer.py](../backend/modules/marks/marks_normalizer.py), [attainment_service.py:36-49](../backend/modules/attainment/attainment_service.py#L36-L49) | T0.5 | TODO |
-| B-06 | High | C | A whole-question total column (e.g. "Q1" when paper has Q1(a) and Q1(b)) is thrown away at upload. The engine has a fallback for this but it can never run in the saved-data flow. Legacy and saved-data flows give different answers. | [marks_upload_service.py:121-129](../backend/services/marks_upload_service.py#L121-L129) | T0.5 | TODO |
-| B-07 | Critical | R | FastAPI returns decimal fields as JSON strings ("66.7"), but frontend types them as numbers. `overallAttainmentPercentage` joins strings instead of adding them → **NaN%**. Every decimal field is affected. | [attainment.ts:58](../frontend/services/attainment.ts#L58) | T0.3 | TODO |
-| B-08 | High | R | Report Mapping sheet has **no CO/PO/PSO IDs or strengths**; "Program Name" is blank. Generator reads keys `co_id`, `po_id`, `program_name` but CP schema produces `id` and `program`. Report uses raw AI output, not saved DB rows. | [report_generator.py:131](../backend/modules/report/report_generator.py#L131), [:162-175](../backend/modules/report/report_generator.py#L162-L175), [reports.py:38-41](../backend/routes/reports.py#L38-L41) | T0.6 | TODO |
-| B-09 | High | R | Marks outside 0 to max are accepted and marked valid (99 on a 10-mark question, −3), and they count toward the threshold. | [marks_validator.py](../backend/modules/marks/marks_validator.py) | T0.5 | TODO |
-| B-10 | Medium | R | Under pandas 3.0, a blank name cell becomes the literal text "nan", so the student is saved with the name "nan". | [marks_parser.py:141-149](../backend/modules/marks/marks_parser.py#L141-L149) | T0.5 | TODO |
+| B-05 | Critical | R | Question IDs don't match between QP and marks: QP "1(a)", "Q.1", "1" never match marks "Q1(a)", "Q1". Marks columns without a leading "Q" ("1", "2(a)") aren't recognized. Two different `normalize_question_id` functions exist. | [marks_normalizer.py](../backend/modules/marks/marks_normalizer.py), [attainment_service.py:36-49](../backend/modules/attainment/attainment_service.py#L36-L49) | T0.5 | DONE (2026-10-11) |
+| B-06 | High | C | A whole-question total column (e.g. "Q1" when paper has Q1(a) and Q1(b)) is thrown away at upload. The engine has a fallback for this but it can never run in the saved-data flow. Legacy and saved-data flows give different answers. | [marks_upload_service.py:121-129](../backend/services/marks_upload_service.py#L121-L129) | T0.5 | DONE (2026-10-11) |
+| B-07 | Critical | R | FastAPI returns decimal fields as JSON strings ("66.7"), but frontend types them as numbers. `overallAttainmentPercentage` joins strings instead of adding them → **NaN%**. Every decimal field is affected. | [attainment.ts:58](../frontend/services/attainment.ts#L58) | T0.3 | DONE |
+| B-08 | High | R | Report Mapping sheet has **no CO/PO/PSO IDs or strengths**; "Program Name" is blank. Generator reads keys `co_id`, `po_id`, `program_name` but CP schema produces `id` and `program`. Report uses raw AI output, not saved DB rows. | [report_generator.py:131](../backend/modules/report/report_generator.py#L131), [:162-175](../backend/modules/report/report_generator.py#L162-L175), [reports.py:38-41](../backend/routes/reports.py#L38-L41) | T0.6 | DONE (2026-10-11) |
+| B-09 | High | R | Marks outside 0 to max are accepted and marked valid (99 on a 10-mark question, −3), and they count toward the threshold. | [marks_validator.py](../backend/modules/marks/marks_validator.py) | T0.5 | DONE (2026-10-11) |
+| B-10 | Medium | R | Under pandas 3.0, a blank name cell becomes the literal text "nan", so the student is saved with the name "nan". | [marks_parser.py:141-149](../backend/modules/marks/marks_parser.py#L141-L149) | T0.5 | DONE (2026-10-11) |
 | B-11 | Medium | C | Threshold is defined twice: `THRESHOLD_PCT = 40` stored on calculation, but hardcoded `0.40` is what's actually used. | [attainment_calc_service.py:61](../backend/services/attainment_calc_service.py#L61), [attainment_service.py:289](../backend/modules/attainment/attainment_service.py#L289) | T4.1 | TODO |
 | B-12 | High | C | Optional ("attempt any N of M") questions are extracted as `choice_group` but never used in the calculation. Unattempted optional question entered as 0 counts as a fail. Excluding absent students ("AB") happens implicitly. | [marks_parser.py:63](../backend/modules/marks/marks_parser.py#L63) | T4.1 | TODO |
 | B-13 | Low | C | Each question's % is rounded to 1 decimal before CO average, so CO values can't be exactly reproduced by a spreadsheet formula. | attainment_service.py | T4.2 | TODO |
-| B-14 | Medium | C | In the report's Question Attainment sheet, a question tagged with several COs appears once per CO. | [report_service.py:52-63](../backend/services/report_service.py#L52-L63) | T0.6 | TODO |
-| B-15 | Medium | C | Reports are written to a relative `output/reports` path (depends on working directory) on local disk. Every Download click generates and stores a new report. | [report_service.py:29](../backend/services/report_service.py#L29), [DownloadSection.tsx:24](../frontend/components/assessment-workspace/DownloadSection.tsx#L24) | T0.6 | TODO |
+| B-14 | Medium | C | In the report's Question Attainment sheet, a question tagged with several COs appears once per CO. | [report_service.py:52-63](../backend/services/report_service.py#L52-L63) | T0.6 | DONE (2026-10-11) |
+| B-15 | Medium | C | Reports are written to a relative `output/reports` path (depends on working directory) on local disk. Every Download click generates and stores a new report. | [report_service.py:29](../backend/services/report_service.py#L29), [DownloadSection.tsx:24](../frontend/components/assessment-workspace/DownloadSection.tsx#L24) | T0.6 | DONE (2026-10-11) |
 | B-16 | Critical | C | Upload routes are `async def` but call blocking LLM, pandas and DB code, which stalls the server's single event loop. **The entire API freezes** for every user during each extraction. | [course_policies.py:29-43](../backend/routes/course_policies.py#L29-L43), [questions.py:37](../backend/routes/questions.py#L37), [marks.py:41](../backend/routes/marks.py#L41) | T0.2 | TODO |
-| B-17 | High | C | CP and QP routes catch every `Exception` and re-raise as 502 "extraction failed" including raw error text. A missing class (should be 404), ownership mismatch (409), DB integrity error all appear as extraction failures. | [course_policies.py:40-43](../backend/routes/course_policies.py#L40-L43), [questions.py:52-55](../backend/routes/questions.py#L52-L55) | T0.3 | TODO |
-| B-18 | High | R | Unexpected 500 errors go out without CORS headers, so the browser shows "Failed to fetch" instead of the error message. | [main.py:91-97](../backend/main.py#L91-L97) | T0.3 | TODO |
+| B-17 | High | C | CP and QP routes catch every `Exception` and re-raise as 502 "extraction failed" including raw error text. A missing class (should be 404), ownership mismatch (409), DB integrity error all appear as extraction failures. | [course_policies.py:40-43](../backend/routes/course_policies.py#L40-L43), [questions.py:52-55](../backend/routes/questions.py#L52-L55) | T0.3 | DONE |
+| B-18 | High | R | Unexpected 500 errors go out without CORS headers, so the browser shows "Failed to fetch" instead of the error message. | [main.py:91-97](../backend/main.py#L91-L97) | T0.3 | DONE |
 | B-19 | High | C | The API refuses to start unless Ollama is running, and it launches `ollama serve` itself. If Ollama isn't ready within 30 s, even plain CRUD endpoints are down. | [main.py:103-141](../backend/main.py#L103-L141) | T0.2 | TODO |
 | B-20 | High | C | "Add class" creates the class, then uploads the CP. If extraction fails, the class exists in the DB but not in the UI, and retrying gives a 409. There's no UI to upload a CP for an existing class. | [DataProvider.tsx:295-310](../frontend/components/providers/DataProvider.tsx#L295-L310) | T0.8 | TODO |
 | B-21 | High | C | Once any data exists, deletion is impossible. No delete endpoints for questions, course policies, students, calculations or reports; DB blocks deleting parents with children, so every class/assessment with an upload returns 409. | [assessment_service.py:70-81](../backend/services/assessment_service.py#L70-L81) | T0.8 | TODO |
-| B-22 | Medium | C | Updating a course or class ignores `null`, so optional fields can't be cleared. `AssessmentUpdate.status` accepts any string. No length, non-negative or academic-year format checks. | [course_service.py:48-52](../backend/services/course_service.py#L48-L52), [assessment.py:21](../backend/schemas/assessment.py#L21) | T0.3 | TODO |
-| B-23 | High | C | `requests` is missing from requirements. `.xls` files need `xlrd` which is neither listed nor installed (fail with "No sheets found"). No dependency versions pinned; pandas 3.0 upgrade caused B-10. | [requirements.txt](../backend/requirements.txt) | T0.1 | TODO |
+| B-22 | Medium | C | Updating a course or class ignores `null`, so optional fields can't be cleared. `AssessmentUpdate.status` accepts any string. No length, non-negative or academic-year format checks. | [course_service.py:48-52](../backend/services/course_service.py#L48-L52), [assessment.py:21](../backend/schemas/assessment.py#L21) | T0.3 | DONE |
+| B-23 | High | C | `requests` is missing from requirements. `.xls` files need `xlrd` which is neither listed nor installed (fail with "No sheets found"). No dependency versions pinned; pandas 3.0 upgrade caused B-10. | [requirements.txt](../backend/requirements.txt) | T0.1 | DONE |
 | B-24 | High | C | PDF extractors swallow every error. Encrypted, corrupt or scanned PDFs produce empty text, but the LLM is still called on it (fabrication risk). No OCR. | [cp_extractor.py:20](../backend/modules/cp/cp_extractor.py#L20), [pdf_utils.py:18](../backend/shared/pdf_utils.py#L18) | T2.6 | TODO |
 | B-25 | Medium | C | CP validator doesn't catch duplicate CO or PO codes. The DB then rejects the insert, which shows up as a 502 because of B-17. | [cp_validator.py](../backend/modules/cp/cp_validator.py) | T2.6 | TODO |
 | B-26 | High | C | Workspace page: results lost on refresh even though they're saved; "Students" shows first question's count; max marks falls back to invented 100; QP/marks validation results never shown. | [page.tsx:228](../frontend/app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx#L228), [:309](../frontend/app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx#L309) | T0.7 | TODO |
@@ -110,11 +121,11 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | ID | Severity | Tag | Finding | Fixed by | Status |
 |---|---|---|---|---|---|
 | S-01 | Critical | C | No login and no permission checks. Every course, class, student and mark can be read and changed by anyone who can reach the API. | T1.1 | TODO |
-| S-02 | High | C | The optional API key is set as `NEXT_PUBLIC_API_KEY`, which Next.js bakes into browser JavaScript (public). Also compared with a non-constant-time check. Evidence: [main.py:49-57](../backend/main.py#L49-L57), [apiClient.ts:8](../frontend/services/apiClient.ts#L8) | T0.9 | TODO |
-| S-03 | High | C | Legacy `/extract`, `/attainment`, `/attainment/report` routes skip the API key. `/attainment` writes one shared report file; `/attainment/report` serves it to anyone (data leak). These routes also trigger unlimited LLM work. Evidence: [main.py:170-275](../backend/main.py#L170-L275) | T0.9 | TODO |
+| S-02 | High | C | The optional API key is set as `NEXT_PUBLIC_API_KEY`, which Next.js bakes into browser JavaScript (public). Also compared with a non-constant-time check. Evidence: [main.py:49-57](../backend/main.py#L49-L57), [apiClient.ts:8](../frontend/services/apiClient.ts#L8) | T0.9 | DONE (2026-10-11) (partly; full fix in T1.1) |
+| S-03 | High | C | Legacy `/extract`, `/attainment`, `/attainment/report` routes skip the API key. `/attainment` writes one shared report file; `/attainment/report` serves it to anyone (data leak). These routes also trigger unlimited LLM work. Evidence: [main.py:170-275](../backend/main.py#L170-L275) | T0.9 | DONE (2026-10-11) |
 | S-04 | High | C | No rate limits or concurrency caps on LLM work. Together with B-16, a handful of uploads can take the service down. | T5.1 | TODO |
 | S-05 | Medium | C/L | File checks look only at the extension. 20 MB limit applies to compressed upload; a small `.xlsx` can expand far larger (zip bomb). Untrusted PDFs and spreadsheets parsed inside the API process with no timeouts. | T5.1 | TODO |
-| S-06 | Medium | C | Internal error text is sent to users (B-17). | T0.3 | TODO |
+| S-06 | Medium | C | Internal error text is sent to users (B-17). | T0.3 | DONE |
 | S-07 | Medium | C | Raw LLM responses and Ollama error bodies are `print`ed, so document content ends up in logs. No structured logging and no request IDs. Evidence: [llm_client.py:87-104](../backend/modules/cp/llm_client.py#L87-L104) | T5.4 | TODO |
 | S-08 | Low | L | Text inside an uploaded document could try to steer the extraction (prompt injection). Damage is limited because output is just data, and human review mitigates it further. | T2.1 | TODO |
 | S-09 | Medium | C | Student personal data (IDs, names, marks) has no access control, no audit log and no retention policy. Generated reports sit on disk with no authentication. | T5.2 | TODO |
@@ -125,9 +136,9 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 
 | ID | Severity | Finding | Fixed by | Status |
 |---|---|---|---|---|
-| NEW-01 | Critical | Creating an assessment doesn't save it to the database; the class page shows "No assessments found". Suspected cause: the 30 Sept conflict-resolution commit `0625d04` removed code from `AddAssessmentModal.tsx`. | QF-1 | TODO |
-| NEW-02 | Medium | Class page title and breadcrumb show the class UUID (e.g. "D1788a75 9550 4532…") instead of the class name; the title is built from the URL instead of the API's `name`. | QF-2 | TODO |
-| NEW-03 | High | "Total Students: 58" shows on a class with no assessments and no marks uploaded, so it can't be real. Hardcoded or derived from fake data. | QF-2 | TODO |
+| NEW-01 | Critical | Creating an assessment doesn't save it to the database; the class page shows "No assessments found". Suspected cause: the 30 Sept conflict-resolution commit `0625d04` removed code from `AddAssessmentModal.tsx`. | QF-1 | DONE |
+| NEW-02 | Medium | Class/course/assessment pages show the UUID as title and breadcrumb when the backend is unreachable (they fall back to the URL segment) | QF-2 | DONE |
+| NEW-03 | High | "Total Students: 58" shows on a class with no assessments and no marks uploaded, so it can't be real. Hardcoded or derived from fake data. | QF-2 | DONE |
 | NEW-04 | High | CO-PO mapping missing a cell: the MPMC CP's mapping table has 13 filled cells, `co_po_mappings` has 12 rows. | QF-5 | TODO |
 | NEW-05 | High | The MPMC CP's legend says "1-High, 2-Medium, 3-Low" (reverse of the usual 3 = High). Raw numbers are stored, so a "Low" (3) link is treated as strong. The legend isn't read or flagged. | QF-5 | TODO |
 | NEW-06 | High | CP extraction takes ~7.5 min (5 LLM calls: 42 s, 52 s, 3 m 13 s, 48 s, 1 m 50 s). Only 11/29 model layers fit on the 4 GB GPU; every call resends the full ~7k-token CP. | QF-4 | TODO |
@@ -137,6 +148,7 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | FEAT-01 | Medium | Assessment components in the CP (e.g. Class Test 1/2, Project, Lab, Lab Exam + Viva, TEE) should automatically become assessment cards with their marks. The scheme is already extracted into `course_policies.assessment_scheme` but unused. | T0.12 | TODO |
 | FEAT-02 | Medium | Dev seed users for testing login (see T1.1). | T1.1 | TODO |
 | OPS-01 | Medium | Development and testing currently hit the Supabase **production** branch. Create a separate dev project/branch before any real data is entered. | H-4 | TODO |
+| OPS-02 | Medium | No single command to start the dev stack; Ollama model location differs per machine | OPS-02 | TODO |
 
 ### 3d. Broken or incomplete features (Audit of 2026-09-30)
 
@@ -189,17 +201,22 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 - [ ] Create a Supabase dev project or branch; run `alembic upgrade head` on it
 - [ ] Point local `backend/.env` at dev; keep the production URL out of local env files
 
+**OPS-02 One-command dev startup** · Medium · S · Owner: TBD · Status: TODO
+- [ ] Provide single-command startup script/runner for backend, frontend, and environment check
+- [ ] Handle machine-specific Ollama model paths and configurations
+- Done when: dev stack can be launched reliably with a single command.
+
 ### Quick fixes (before Phase 0)
 
-**QF-1 Assessments not saving (NEW-01)** · Critical · S · Owner: Nidhi · Status: TODO
-- [ ] Check the browser Network tab for the create-assessment request (missing request vs error response)
-- [ ] `git show 0625d04 -- <AddAssessmentModal path>` to see what the conflict resolution removed
-- [ ] Restore the API call and its error handling; confirm the row appears in `assessments` and survives a refresh
+**QF-1 Assessments not saving (NEW-01)** · Critical · S · Owner: Nidhi · Status: DONE (2026-10-10)
+- [x] Check the browser Network tab for the create-assessment request (missing request vs error response)
+- [x] `git show 0625d04 -- <AddAssessmentModal path>` to see what the conflict resolution removed
+- [x] Restore the API call and its error handling; confirm the row appears in `assessments` and survives a refresh
 - Done when: a created assessment is in the database and appears after reload.
 
-**QF-2 Class page shows real data (NEW-02, NEW-03)** · High · S · Owner: Nidhi · Status: TODO
-- [ ] Title and breadcrumb use the class `name` (and course name) from the API, not the URL
-- [ ] "Total Students" comes from the API (0 / empty state when no roster or marks exist) or is hidden until T3.1
+**QF-2 Class page shows real data (NEW-02, NEW-03)** · High · S · Owner: Nidhi · Status: DONE (2026-10-11)
+- [x] Title and breadcrumb use the class `name` (and course name) from the API, not the URL
+- [x] "Total Students" comes from the API (0 / empty state when no roster or marks exist) or is hidden until T3.1
 - Done when: no UUID or invented number is visible on the class page.
 
 **QF-3 Class-creation banner and loading screen (UX-01, UX-02)** · Medium · S · Owner: Nidhi · Status: TODO
@@ -221,41 +238,41 @@ Details and progress: docs/manav-backlog.md
 
 Details and progress: docs/manav-backlog.md
 
-**T0.3 Error handling and API contract** · Critical · M · Owner: TBD · Status: TODO
+**T0.3 Error handling and API contract** · Critical · M · Owner: TBD · Status: DONE (2026-10-11)
 
 *Fixes B-07, B-17, B-18, B-22, S-06.*
-- [ ] Decimals as JSON numbers (fixes NaN%, B-07): `Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]`
-- [ ] Re-raise `ServiceError` before catch-alls; no raw exception text to users
-- [ ] Middleware so 500s keep CORS headers (add HTTP middleware inside CORS)
-- [ ] One error format for all errors (both `HTTPException` and request-validation errors)
-- [ ] PATCH changes only sent fields; `null` clears
-- [ ] `Literal` statuses/types; `Field` validations (ge=0, max_length)
+- [x] Decimals as JSON numbers (fixes NaN%, B-07): `Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]`
+- [x] Re-raise `ServiceError` before catch-alls; no raw exception text to users
+- [x] Middleware so 500s keep CORS headers (add HTTP middleware inside CORS)
+- [x] One error format for all errors (both `HTTPException` and request-validation errors)
+- [x] PATCH changes only sent fields; `null` clears
+- [x] `Literal` statuses/types; `Field` validations (ge=0, max_length)
 - [ ] Frontend types generated from OpenAPI (`openapi-typescript`)
 - **Files:** `schemas/*`, `routes/*`, `main.py`, `frontend/services/*`
 - **Risks:** stricter checks could reject existing data; apply to request schemas only.
-- [ ] Tests: OpenAPI check that no numeric field is typed as string; error format and CORS headers on 404/409/422/500; CP upload to missing class returns 404
+- [x] Tests: OpenAPI check that no numeric field is typed as string; error format and CORS headers on 404/409/422/500; CP upload to missing class returns 404
 
-**T0.1 Reproducible environment** · High · S · Owner: TBD · Status: TODO
+**T0.1 Reproducible environment** · High · S · Owner: TBD · Status: DONE (2026-10-11)
 
 *Fixes B-23, B-10 (partially).*
-- [ ] Pin `requirements.txt` + `requirements-dev.txt`; add `requests`; choose pandas 2 vs 3 (test with T0.5 workbooks)
-- [ ] Reject `.xls` with a clear message (unless D-15 says otherwise)
-- [ ] Root README with setup steps (incl. `python -m alembic`, `python -m uvicorn main:app --reload --port 8000` on Windows); `.python-version`
+- [x] Pin `requirements.txt` + `requirements-dev.txt`; add `requests`; choose pandas 2 vs 3 (test with T0.5 workbooks)
+- [x] Reject `.xls` with a clear message (unless D-15 says otherwise)
+- [x] Root README with setup steps (incl. `python -m alembic`, `python -m uvicorn main:app --reload --port 8000` on Windows); `.python-version`
 - **Files:** `backend/requirements*.txt`, `README.md`, `routes/marks.py`
 - **Risks:** pandas 2 vs 3 changes how marks are parsed; run T0.5 test workbooks on both before choosing.
 - Done when: a fresh clone can install, migrate and start using only the README.
 
-**T0.5 Stop marks import losing data** · Critical · M · Owner: TBD · Status: TODO
+**T0.5 Stop marks import losing data** · Critical · M · Owner: TBD · Status: DONE (2026-10-11)
 
-*Fixes B-01, B-02, B-05, B-09, B-10.*
-- [ ] New sub-part header detection: treat a row as header only if student-ID cell is empty *and* at least half the question columns hold sub-part labels (B-01)
-- [ ] Skip and report ID-less rows ("Row 3 skipped: no student ID"); reject only rows that have marks but no ID (B-02)
-- [ ] Recognize the "Max Marks" row and check it against each question's `max_marks`
-- [ ] 0 ≤ mark ≤ max check with cell references (B-09)
-- [ ] "nan" names → empty (B-10)
-- [ ] One shared question-ID normalizer: "1(a)", "Q.1", "Q1(a)", "2(a)" all match (B-05)
-- [ ] Keep whole-question total columns (B-06)
-- [ ] One test workbook per bug
+*Fixes B-01, B-02, B-05, B-06, B-09, B-10.*
+- [x] New sub-part header detection: treat a row as header only if student-ID cell is empty *and* at least half the question columns hold sub-part labels (B-01)
+- [x] Skip and report ID-less rows ("Row 3 skipped: no student ID"); reject only rows that have marks but no ID (B-02)
+- [x] Recognize the "Max Marks" row and check it against each question's `max_marks`
+- [x] 0 ≤ mark ≤ max check with cell references (B-09)
+- [x] "nan" names → empty (B-10)
+- [x] One shared question-ID normalizer: "1(a)", "Q.1", "Q1(a)", "2(a)" all match (B-05)
+- [x] Keep whole-question total columns (B-06)
+- [x] One test workbook per bug
 - **Files:** `modules/marks/marks_extractor.py`, `marks_parser.py`, `marks_normalizer.py`, `marks_validator.py`, `services/marks_upload_service.py`, `modules/attainment/attainment_service.py`
 - **Risks:** still guesswork about layout; stopgap until Phase 3 template becomes the supported path.
 - Done when: every test workbook imports correctly or fails with a message naming the cell.
@@ -267,15 +284,16 @@ Details and progress: docs/manav-backlog.md
 - [ ] `DELETE /assessments/{id}/questions`, blocked (with a clear reason) when marks or calculations use them
 - [ ] Workspace uploads the QP once, shows saved questions, has "Replace question paper"
 - [ ] Migration: remove duplicates safely (D-17), then `UNIQUE(assessment_id, question_no)`
+- [ ] Check T0.5's B-06 fix (it creates a parent Question row for whole-question marks columns) doesn't duplicate questions or double-count marks
 - **Files:** `services/question_service.py`, `routes/questions.py`, new Alembic revision, the workspace page
 - **Risks:** Supabase may already hold duplicate sets that marks refer to; migration must keep the referenced set and report conflicts, never delete blindly.
 - Done when: the database makes duplicate question numbers within an assessment impossible.
 
-**T0.9 Lock down legacy endpoints and API key** · High · S · Owner: TBD · Status: TODO
+**T0.9 Lock down legacy endpoints and API key** · High · S · Owner: TBD · Status: DONE (2026-10-11)
 
 *Fixes S-02, S-03.*
-- [ ] Legacy routes behind `ENABLE_LEGACY_ROUTES` (default off) or deleted (D-16)
-- [ ] `hmac.compare_digest` for the API key; document that `NEXT_PUBLIC_*` is public
+- [x] Legacy routes behind `ENABLE_LEGACY_ROUTES` (default off) or deleted (D-16)
+- [x] `hmac.compare_digest` for the API key; document that `NEXT_PUBLIC_*` is public
 - **Files:** `main.py`, `.env.example`
 - Done when: no unauthenticated route triggers LLM work or serves report files.
 
@@ -290,13 +308,13 @@ Details and progress: docs/manav-backlog.md
 - **Risks:** sample PDFs/sheets may contain real student data (gitignored); keep test fixtures synthetic or redacted.
 - Done when: CI blocks merges on failure and includes regression tests for B-01 to B-10.
 
-**T0.6 Correct reports** · High · M · Owner: TBD · Status: TODO
+**T0.6 Correct reports** · High · M · Owner: TBD · Status: DONE (2026-10-11)
 
 *Fixes B-08, B-14, B-15. Depends: T0.3.*
-- [ ] Build reports from saved DB rows via a `ReportContext` object (not raw AI output); fix key names (B-08 blank Mapping sheet)
-- [ ] One row per question listing all its COs (B-14)
-- [ ] Absolute output directory; Download reuses the existing report (B-15)
-- [ ] Check that the chosen `course_policy_id` belongs to the calculation's class
+- [x] Build reports from saved DB rows via a `ReportContext` object (not raw AI output); fix key names (B-08 blank Mapping sheet)
+- [x] One row per question listing all its COs (B-14)
+- [x] Absolute output directory; Download reuses the existing report (B-15)
+- [x] Check that the chosen `course_policy_id` belongs to the calculation's class
 - **Files:** `services/report_service.py`, `modules/report/report_generator.py`, `routes/reports.py`, `DownloadSection.tsx`
 - **Risks:** the exact NBA layout isn't documented because the template file is missing (D-12).
 - Done when: the Mapping sheet matches the CP exactly for a test policy.
@@ -591,3 +609,11 @@ Add one row per finished task or significant fix, newest at the bottom.
 | 2026-10-10 | H-3 | Created this plan | | Nidhi |
 | 2026-10-10 | H-3 | Docs refactored: audit evidence merged into PLAN.md §3; all module docs consolidated into 8 module docs + README; AUDIT_REFERENCE.md, PROJECT_OVERVIEW.md, and old individual module docs deleted | | Agent |
 | 2026-10-10 | H-3 | Manav's tasks (T0.2, QF-4, QF-5) moved to docs/manav-backlog.md | | Nidhi |
+| 2026-10-10 | QF-1 | Fixed assessment creation (NEW-01). Removed duplicate form inputs, moved payload mapping to services/assessments.ts, fixed Pydantic date type hint shadowing, and added 422 UI error display. | | Agent |
+| 2026-10-11 | QF-2 | Fixed UUID titles/breadcrumbs and fake student counts (NEW-02, NEW-03). Course/class/assessment pages use real names and neutral fallbacks; added offline backend error banners with Retry; student count uses real listStudentsForClass count or "—" with tooltip.<br>Regression fixed: removed route param slug formatting fallback (`.split('-')`) in `frontend/app/(teacher)/[courseSlug]/[classSlug]/page.tsx` and `frontend/app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx`; now strictly shows `class_name`, "Division &lt;division&gt; · Semester &lt;semester&gt;", or neutral "Class". | | Agent |
+| 2026-10-11 | T0.3 | Fixed B-07, B-17, B-18, B-22, S-06: Decimal fields serialized as JSON numbers via JsonDecimal (fixes NaN%); re-raised ServiceError/HTTPException in routes with generic 502 returning sanitized message; HTTP middleware ensuring 500s retain CORS headers; unified error response format; model_dump(exclude_unset=True) for PATCH allowing null clears; Literal statuses/types and Field validations on request schemas. | | Agent |
+| 2026-10-11 | — | Assessment description field removed from UI and API (DB column kept, unused): removed from AddAssessmentModal, EditAssessmentModal, frontend types/services, and backend schemas; database column kept intact without migration (DEC-22). | | Agent |
+| 2026-10-11 | T0.1 | Reproducible environment (fixes B-23): pinned `requirements.txt` to installed versions with `requests` added, created `requirements-dev.txt` with pinned `pytest` and `httpx`; added `backend/.python-version` (3.13); rejected `.xls` marks uploads with 400 and clear migration message (.xlsx only, DEC-23); created root `README.md` with Windows run steps and prerequisites. | | Agent |
+| 2026-10-11 | T0.5 | Stop marks import losing data (fixes B-01, B-02, B-05, B-06, B-09, B-10): sub-part header detection requires empty student ID and >=50% sub-part labels (students named 'A' / Div A/B import); skip and report ID-less empty rows and Max Marks rows (warns on max_marks mismatch, excludes from students); reject rows with marks but no ID; shared `normalize_question_id` stripping Q/Q./spaces/dots for QP, marks, attainment; support whole-question column (B-06) as parent fallback; reject out-of-range marks with cell reference (B-09, collects all errors); blank names stay empty string never 'nan' (B-10); verified with 10 synthetic openpyxl tests. | | Agent |
+| 2026-10-11 | T0.9 | Lock down legacy endpoints and API key (fixes S-02, S-03; decides D-16): legacy routes `/extract`, `/attainment`, `/attainment/report` registered on `legacy_router` and only included when `ENABLE_LEGACY_ROUTES=true` (default off -> 404); API key check uses `hmac.compare_digest`; documented that `NEXT_PUBLIC_*` is not a security boundary; verified with test in `test_t09_legacy.py`. | | Agent |
+| 2026-10-11 | T0.6 | Fixed report generation bugs (B-08, B-14, B-15): built report from saved DB rows via `ReportContext` dataclass (program name, COs, POs, PSOs, and mappings correctly mapped to codes/strengths instead of raw AI keys); 409 OwnershipMismatchError if course policy class != calculation class; Question Attainment sheet has 1 row per question with joined COs (e.g. 'CO1, CO3'); absolute `REPORTS_DIR` directory (defaults to `<backend>/output/reports`); reuse existing report on download unless `regenerate=true` flag set; updated `DownloadSection.tsx` to reuse by default with separate regenerate option; verified with in-memory `test_t06_report.py`. | | Agent |

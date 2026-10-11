@@ -1,7 +1,7 @@
 import { Modal } from "@/components/shared/Modal";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { CustomSelect } from "@/components/shared/CustomSelect";
 import { CustomDatePicker } from "@/components/shared/CustomDatePicker";
@@ -21,7 +21,6 @@ interface EditFormData {
   type: string;
   marks: string;
   date: string;
-  description: string;
 }
 
 export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, assessments }: EditAssessmentModalProps) {
@@ -30,7 +29,6 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
     type: "Mid-Term",
     marks: "",
     date: "",
-    description: "",
   });
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -38,22 +36,20 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
   const [showConfirm, setShowConfirm] = useState(false);
   const [pendingFormData, setPendingFormData] = useState<EditFormData | null>(null);
 
-  useEffect(() => {
-    if (assessment) {
-      setFormData({
-        name: assessment.name,
-        type: assessment.type,
-        marks: assessment.totalMarks.toString(),
-        date: assessment.date || "",
-        // No backend field for this (AssessmentUpdate has no description
-        // column) — kept as a local-only UI field; see docs/frontend code
-        // needed.md.
-        description: "",
-      });
-      setError("");
-      setShowConfirm(false);
-    }
-  }, [assessment, isOpen]);
+  const [prevId, setPrevId] = useState<string | null>(null);
+  if (isOpen && assessment && assessment.id !== prevId) {
+    setPrevId(assessment.id);
+    setFormData({
+      name: assessment.name,
+      type: assessment.type,
+      marks: assessment.totalMarks.toString(),
+      date: assessment.date || "",
+    });
+    setError("");
+    setShowConfirm(false);
+  } else if (!isOpen && prevId !== null) {
+    setPrevId(null);
+  }
 
   const hasData = assessment ? (assessment.coAttainment > 0 || assessment.questionCount !== undefined) : false;
 
@@ -196,18 +192,6 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
           placeholder="Select assessment date"
         />
 
-        <div>
-          <label htmlFor="edit-description" className="mb-1.5 block text-sm font-medium text-foreground">
-            Description
-          </label>
-          <textarea
-            id="edit-description"
-            rows={3}
-            value={formData.description}
-            onChange={(e) => setFormData({...formData, description: e.target.value})}
-            className="w-full rounded-xl border border-border/60 bg-white px-4 py-2.5 text-sm text-foreground focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 resize-none"
-          />
-        </div>
 
         <div className="flex justify-end gap-3 pt-4">
           <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>

@@ -15,6 +15,14 @@ export interface AssessmentUpdate {
   status?: string;
 }
 
+export interface AssessmentInput {
+  name: string;
+  type?: string | null;
+  totalMarks?: number | null;
+  date?: string | null;
+  status?: string;
+}
+
 export interface AssessmentRead {
   id: string;
   class_id: string;
@@ -31,16 +39,29 @@ export function listAssessmentsForClass(classId: string): Promise<AssessmentRead
   return apiGet<AssessmentRead[]>(`/api/v1/classes/${classId}/assessments`);
 }
 
-export function createAssessment(classId: string, data: AssessmentCreate): Promise<AssessmentRead> {
-  return apiPost<AssessmentRead>(`/api/v1/classes/${classId}/assessments`, data);
+export function createAssessment(classId: string, data: AssessmentInput): Promise<AssessmentRead> {
+  const payload: AssessmentCreate = {
+    name: data.name,
+    type: data.type,
+    total_marks: data.totalMarks,
+    date: data.date,
+  };
+  return apiPost<AssessmentRead>(`/api/v1/classes/${classId}/assessments`, payload);
 }
 
 export function getAssessment(assessmentId: string): Promise<AssessmentRead> {
   return apiGet<AssessmentRead>(`/api/v1/assessments/${assessmentId}`);
 }
 
-export function updateAssessment(assessmentId: string, data: AssessmentUpdate): Promise<AssessmentRead> {
-  return apiPatch<AssessmentRead>(`/api/v1/assessments/${assessmentId}`, data);
+export function updateAssessment(assessmentId: string, data: AssessmentInput): Promise<AssessmentRead> {
+  const payload: AssessmentUpdate = {
+    name: data.name,
+    type: data.type,
+    total_marks: data.totalMarks,
+    date: data.date,
+    status: data.status,
+  };
+  return apiPatch<AssessmentRead>(`/api/v1/assessments/${assessmentId}`, payload);
 }
 
 export function deleteAssessment(assessmentId: string): Promise<void> {

@@ -7,7 +7,7 @@ StudentMark rows) followed by a fresh POST with the corrected file.
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -41,8 +41,14 @@ def _to_upload_read(upload, db: Session) -> MarksUploadRead:
 async def upload_marks(
     assessment_id: UUID, file: UploadFile = File(...), db: Session = Depends(get_db)
 ) -> MarksUploadResult:
-    if not (file.filename.lower().endswith(".xlsx") or file.filename.lower().endswith(".xls")):
-        raise UnsupportedFileTypeError("Only .xlsx or .xls files are accepted for Student Marks.")
+    filename_lower = (file.filename or "").lower()
+    if filename_lower.endswith(".xls") and not filename_lower.endswith(".xlsx"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Old .xls format is not supported. Save the file as .xlsx and upload again.",
+        )
+    if not filename_lower.endswith(".xlsx"):
+        raise UnsupportedFileTypeError("Only .xlsx files are accepted for Student Marks.")
 
     content = await read_upload_limited(file)
     marks_upload, validation = marks_upload_service.process_and_persist_marks_upload(

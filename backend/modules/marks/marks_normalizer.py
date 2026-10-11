@@ -18,7 +18,7 @@ Rejected labels (NOT questions):
 """
 
 import re
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict, Optional, Tuple, Any
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -113,36 +113,40 @@ def is_question_label(text: str) -> bool:
     """
     Determine if a cell value looks like a question label.
 
-    Returns True for: Q1, Q2, Q1(a), Q1(a)(i), q 1, etc.
-    Returns False for: CO-1, PO1, Roll No, Total, Name, empty, numeric, etc.
-
-    The detection logic:
-    1. Reject None, empty, or purely numeric values.
-    2. Reject known non-question patterns (CO, PO, Roll No, etc.).
-    3. Accept if it matches the question pattern (starts with Q + digit).
+    Returns True for: Q1, Q2, Q1(a), Q1(a)(i), q 1, 1, 2(a), 1(a), etc.
+    Returns False for: CO-1, PO1, Roll No, Total, Name, empty, etc.
     """
     if text is None:
         return False
 
     text = str(text).strip()
 
-    if not text or text.lower() == 'none':
+    if not text or text.lower() in ('none', 'nan'):
         return False
-
-    # Reject purely numeric values
-    try:
-        float(text)
-        return False
-    except (ValueError, TypeError):
-        pass
 
     # Reject known non-question labels
     for pattern in _REJECT_PATTERNS:
         if pattern.search(text):
             return False
 
+    # Reject non-integer float values (e.g. 3.5, 7.25 are marks, not questions)
+    try:
+        val = float(text)
+        if val != int(val) or int(val) < 1:
+            return False
+    except (ValueError, TypeError):
+        pass
+
     # Accept if it starts with Q/q followed by a digit
-    if re.match(r'^[Qq]\s*\d', text):
+    if re.match(r'^[Qq][\.\s]*\d', text):
+        return True
+
+    # Accept if it starts with a digit followed by a sub-part (e.g. 2(a), 1a, 1(a))
+    if re.match(r'^\d+[\.\s\(\[]*[a-zA-Z]', text):
+        return True
+
+    # Accept standalone positive integers like "1", "2"
+    if re.match(r'^\d+$', text):
         return True
 
     return False
@@ -169,25 +173,28 @@ def is_sub_part_label(text: str) -> bool:
 # QUESTION ID NORMALIZATION
 # ══════════════════════════════════════════════════════════════════
 
-def normalize_question_id(raw: str) -> Optional[str]:
+def normalize_question_id(raw: Any) -> Optional[str]:
     """
-    Normalize a raw question label into the canonical format: Q<n>, Q<n>(<sub>), or Q<n>(<sub>)(<roman>).
+    Normalize a raw question label into canonical format:
+    <n>, <n>(<sub>), or <n>(<sub>)(<roman>).
 
     Normalization rules:
-    - Uppercase Q prefix
-    - Remove all spaces
-    - Wrap sub-parts in parentheses if not already wrapped
+    - Strip leading "Q"/"Q.", spaces, dots
     - Lowercase sub-parts (a, b, c, i, ii, etc.)
+    - Wrap sub-parts in parentheses if not already wrapped
 
     Examples:
-        "Q1"           → "Q1"
-        "Q 1"          → "Q1"
-        "Q1 a"         → "Q1(a)"
-        "Q1(a)"        → "Q1(a)"
-        "Q 1 (a) (i)"  → "Q1(a)(i)"
-        "q1A"          → "Q1(a)"
-        "Q1.a"         → "Q1(a)"
-        "Q1a"          → "Q1(a)"
+        "1(a)"         → "1(a)"
+        "Q.1(a)"       → "1(a)"
+        "q1 (a)"       → "1(a)"
+        "1a"           → "1(a)"
+        "Q1(a)"        → "1(a)"
+        "Q1"           → "1"
+        "1"            → "1"
+        "2(a)"         → "2(a)"
+        "Q2(a)"        → "2(a)"
+        "1(a)(i)"      → "1(a)(i)"
+        "Q1.a.i"       → "1(a)(i)"
 
     Returns None if the input doesn't look like a question label.
     """
@@ -195,48 +202,42 @@ def normalize_question_id(raw: str) -> Optional[str]:
         return None
 
     raw = str(raw).strip()
-    if not raw:
+    if not raw or raw.lower() in ("none", "nan"):
         return None
 
-    # Try matching the full pattern first (covers most cases)
-    match = _FULL_Q_PATTERN.match(raw)
-    if match:
-        q_num = match.group(1)
-        sub = match.group(2)
-        subsub = match.group(3)
+    # Strip leading Q/q followed by optional dot/spaces
+    s_clean = re.sub(r'^[Qq][\.\s]*', '', raw).strip()
+    if not s_clean:
+        return None
 
-        result = f"Q{q_num}"
-        if sub:
-            result += f"({sub.lower()})"
-        if subsub:
-            result += f"({subsub.lower()})"
-        return result
-
-    # Try a more flexible parse: strip Q, then parse remaining parts
-    # This handles cases like "Q1a", "Q1ai", "Q1(a)i"
-    flexible_match = re.match(
-        r'^[Qq]\s*(\d+)\s*'             # Q + number
-        r'[\(\.\s]*([a-hA-H])[\)\.\s]*'  # sub-part
-        r'[\(\.\s]*(i{1,3}|iv|v)?[\)\.\s]*'  # optional roman
-        r'$',
-        raw
+    # Match number + sub-part (a-h) + sub-sub-part (i-v)
+    m = re.match(
+        r'^(\d+)'
+        r'(?:[\.\s\(\[]*([a-zA-Z])[\.\s\)\]]*)?'
+        r'(?:[\.\s\(\[]*(i{1,3}|iv|v)[\.\s\)\]]*)?$',
+        s_clean,
+        re.IGNORECASE
     )
-    if flexible_match:
-        q_num = flexible_match.group(1)
-        sub = flexible_match.group(2)
-        subsub = flexible_match.group(3)
+    if m:
+        num = m.group(1)
+        sub = m.group(2)
+        subsub = m.group(3)
 
-        result = f"Q{q_num}"
+        if sub and not subsub and re.match(r'^(i{1,3}|iv|v)$', sub, re.I):
+            subsub = sub
+            sub = None
+
+        result = f"{num}"
         if sub:
             result += f"({sub.lower()})"
         if subsub:
             result += f"({subsub.lower()})"
         return result
 
-    # Last resort: if it starts with Q + digit, just normalize the Q part
-    simple_match = re.match(r'^[Qq]\s*(\d+)\s*$', raw)
-    if simple_match:
-        return f"Q{simple_match.group(1)}"
+    # Fallback for questions without roman/sub parts or non-standard format
+    simple = re.match(r'^(\d+)$', s_clean)
+    if simple:
+        return simple.group(1)
 
     return None
 
@@ -393,8 +394,8 @@ def build_question_hierarchy(question_ids: List[str]) -> Dict[str, List[str]]:
         if not qid:
             continue
 
-        # Extract the parent question number (e.g., "Q1" from "Q1(a)(i)")
-        parent_match = re.match(r'^(Q\d+)', qid)
+        # Extract the parent question number (e.g., "1" from "1(a)(i)" or "Q1" from "Q1(a)")
+        parent_match = re.match(r'^((?:Q)?[0-9]+)', qid, re.IGNORECASE)
         if parent_match:
             parent = parent_match.group(1)
             if parent not in hierarchy:

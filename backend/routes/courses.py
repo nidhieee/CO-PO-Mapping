@@ -44,7 +44,7 @@ def get_course(course_id: UUID, db: Session = Depends(get_db)) -> CourseRead:
     summary="Update a course", description="Partially updates a Course's fields.",
 )
 def update_course(course_id: UUID, body: CourseUpdate, db: Session = Depends(get_db)) -> CourseRead:
-    course = course_service.update_course(db, course_id, **body.model_dump())
+    course = course_service.update_course(db, course_id, **body.model_dump(exclude_unset=True))
     db.commit()
     db.refresh(course)
     return course

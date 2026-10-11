@@ -27,6 +27,9 @@ This is the team's one place for project decisions: what was decided, why, by wh
 | DEC-19 | 2026-09-30 | An `attainment_configs` table layered institution → program → course → class (not hard-coded constants). Each calculation stores a snapshot of the settings. | Allows different institutions/programs to use different rules; makes calculations reproducible. | Manav | Proposed | attainment.md, T4.1 | Audit of 2026-09-30 (§6) |
 | DEC-20 | 2026-09-30 | The attainment workbook uses live Excel formulas (not pre-computed values), verified by CI recalculating in LibreOffice headless and comparing with the engine within 0.01. | Auditors can change one mark and see CO/PO values update consistently; the engine is the source of truth for the UI, the workbook is the source for auditors. | Manav | Proposed | attainment.md, T4.3 | Audit of 2026-09-30 (§10) |
 | DEC-21 | 2026-10-10 | Deployment (T5.4) is intentionally the last task in the plan; until then the app runs locally only. | Avoids premature exposure of an insecure system. | Nidhi | Agreed | setup-and-architecture.md | PLAN.md |
+| DEC-22 | 2026-10-11 | Assessment "description" field removed from UI forms and API request/response schemas; database column kept intact (no migration). | Assessments only require Name, Type, Total Marks, and Date for academic workflow and attainment; description was unused. | Nidhi | Agreed | assessments.md, PLAN.md | User request |
+| DEC-23 | 2026-10-11 | `.xls` files are not supported; only `.xlsx` is accepted for marks uploads. Uploads of `.xls` fail immediately with HTTP 400 and migration guidance ("Old .xls format is not supported. Save the file as .xlsx and upload again."). | Avoids adding `xlrd` dependency and parsing legacy binary formats; openpyxl supports `.xlsx` natively. | Nidhi | Agreed | marks.py, setup-and-architecture.md, PLAN.md | D-15 (Q15) |
+| DEC-24 | 2026-10-11 | Legacy routes (`/extract`, `/attainment`, `/attainment/report`) kept behind `ENABLE_LEGACY_ROUTES`, off by default. | Prevents unauthenticated exposure and blocking server operations by default while keeping backwards compatibility opt-in. | Nidhi | Agreed | main.py, setup-and-architecture.md, PLAN.md | D-16 (Q16) |
 
 ## Part B – Decisions needed (decided by the team (Nidhi, Manav))
 
@@ -48,7 +51,7 @@ Full wording in PLAN.md §5 (Phase 4 design) and here. Fill in the answer and da
 | D-12 (Q12) | Can you add `NBA_Data_Collection_Template_DLD_DJ.xlsx` and the scope addendum to the repo? Must reports match that layout exactly? | T0.6, T4.4 | |
 | D-13 (Q13) | Local-only Ollama required (privacy or cost), or may CP/QP text (no student data) go to a hosted model? What GPU will the deployed system have? | QF-4, T2.6 | |
 | D-14 (Q14) | Retention and privacy: how long must source files, marks and reports be kept? Any rules on where data is stored (Supabase region)? India's DPDP Act 2023. | T5.2 | |
-| D-15 (Q15) | Is `.xls` still needed? Must DOCX question papers be supported now? | T0.1, T2.6 | |
-| D-16 (Q16) | OK to delete the legacy `/extract`, `/attainment`, `/attainment/report` routes entirely? | T0.9 | |
+| D-15 (Q15) | Is `.xls` still needed? Must DOCX question papers be supported now? | T0.1, T2.6 | `.xls` not supported; `.xlsx` only (DEC-23). DOCX TBD. |
+| D-16 (Q16) | OK to delete the legacy `/extract`, `/attainment`, `/attainment/report` routes entirely? | T0.9 | Legacy routes kept behind `ENABLE_LEGACY_ROUTES`, off by default (DEC-24, decided by Nidhi). |
 | D-17 (Q17) | Is the current Supabase data real or test? This decides whether the T0.4 and T1.2 migrations need careful data migration or can reset. (Today: test.) | T0.4, T1.2 | |
 | D-18 (new) | Mapping-strength scale: is "1 = High, 3 = Low" in the MPMC CP intentional or a typo? Do other CPs use it? (NEW-05) | QF-5 | |

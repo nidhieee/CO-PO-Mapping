@@ -13,7 +13,7 @@ import { MidtermAssessmentTemplate } from "@/components/assessment-workspace/tem
 import { QuizAssessmentTemplate } from "@/components/assessment-workspace/templates/QuizAssessmentTemplate";
 import { MarksOnlyAssessmentTemplate } from "@/components/assessment-workspace/templates/MarksOnlyAssessmentTemplate";
 import { Button } from "@/components/shared/Button";
-import { Loader2 } from "lucide-react";
+import { AlertCircle, Loader2, RefreshCw } from "lucide-react";
 
 import * as classesApi from "@/services/classes";
 import * as questionsApi from "@/services/questions";
@@ -31,7 +31,13 @@ export default function AssessmentWorkspacePage({
   params: Promise<{ courseSlug: string; classSlug: string; assessmentSlug: string }>;
 }) {
   const resolvedParams = use(params);
-  const { courses, classes, assessments: globalAssessments, loading: dataLoading } = useData();
+  const {
+    courses,
+    classes,
+    assessments: globalAssessments,
+    loading: dataLoading,
+    error: globalError,
+  } = useData();
 
   const [generationStatus, setGenerationStatus] = useState<"waiting" | "processing" | "completed">("waiting");
   const [generationError, setGenerationError] = useState<string | null>(null);
@@ -47,27 +53,29 @@ export default function AssessmentWorkspacePage({
   const [coCodeById, setCoCodeById] = useState<Record<string, string>>({});
   const [questionNoById, setQuestionNoById] = useState<Record<string, string>>({});
 
-  const courseInfo = courses.find((c) => c.course_slug === resolvedParams.courseSlug);
-  const classInfo = classes[resolvedParams.courseSlug]?.classes.find((c) => c.class_slug === resolvedParams.classSlug);
+  const classInfoFromCourse = classes[resolvedParams.courseSlug]?.classes.find((c) => c.class_slug === resolvedParams.classSlug);
+  const classInfo = classInfoFromCourse || Object.values(classes)
+    .flatMap((c) => c.classes)
+    .find((c) => c.class_slug === resolvedParams.classSlug);
+
+  const courseInfo = courses.find((c) => c.course_slug === resolvedParams.courseSlug) ||
+    (classInfo?.course_id ? courses.find((c) => c.id === classInfo.course_id) : undefined);
+
   const assessments = globalAssessments[resolvedParams.classSlug] || [];
 
   // Uses the real backend id (see AssessmentCard's link) — no name-slug
   // fallback needed since every link into this page now uses the id.
   const assessment = assessments.find((a) => a.id === resolvedParams.assessmentSlug);
 
-  const courseName = courseInfo?.course_name || resolvedParams.courseSlug
-    .split('-')
-    .filter(word => word !== '')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
+  const hasDivisionOrSem = Boolean(classInfo && (classInfo.division || classInfo.semester));
+  const classDisplayName = classInfo?.class_name?.trim()
+    ? classInfo.class_name.trim()
+    : hasDivisionOrSem
+      ? `Division ${classInfo?.division || "—"} · Semester ${classInfo?.semester ?? "—"}`
+      : "Class";
 
-  const className = classInfo?.class_name || resolvedParams.classSlug
-    .split('-')
-    .filter(word => word !== '')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
-
-  const assessmentName = assessment?.name || resolvedParams.assessmentSlug;
+  const courseDisplayName = courseInfo?.course_name || "Course";
+  const assessmentDisplayName = assessment?.name || "Assessment";
   const assessmentType = assessment?.type || "Mid-Term";
 
   const isMarksOnly = MARKS_ONLY_TYPES.includes(assessmentType);
@@ -182,6 +190,45 @@ export default function AssessmentWorkspacePage({
     );
   }
 
+  if (globalError && !assessment) {
+    return (
+      <div className="w-full font-body overflow-visible">
+        <div className="w-full space-y-6 sm:space-y-8">
+          <PageHeader
+            title="Assessment"
+            breadcrumbs={[
+              { label: "Dashboard", href: "/dashboard" },
+              { label: courseDisplayName, href: `/${resolvedParams.courseSlug}` },
+              { label: classDisplayName, href: `/${resolvedParams.courseSlug}/${resolvedParams.classSlug}` },
+              { label: "Assessment" },
+            ]}
+            backButton={{
+              href: `/${resolvedParams.courseSlug}/${resolvedParams.classSlug}`,
+              label: `Back to ${classDisplayName}`,
+            }}
+          />
+          <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-6 flex flex-col items-center justify-center text-center space-y-4">
+            <AlertCircle className="w-10 h-10 text-red-500" />
+            <div>
+              <h3 className="text-lg font-semibold text-foreground">Could not load this assessment</h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                Is the backend running? Please check your server connection and try again.
+              </p>
+            </div>
+            <Button
+              onClick={() => window.location.reload()}
+              variant="outline"
+              className="flex items-center gap-2"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Retry
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!assessment) {
     return (
       <div className="w-full font-body overflow-visible">
@@ -190,16 +237,17 @@ export default function AssessmentWorkspacePage({
             title="Assessment Not Found"
             breadcrumbs={[
               { label: "Dashboard", href: "/dashboard" },
-              { label: courseName, href: `/${resolvedParams.courseSlug}` },
-              { label: className, href: `/${resolvedParams.courseSlug}/${resolvedParams.classSlug}` },
+              { label: courseDisplayName, href: `/${resolvedParams.courseSlug}` },
+              { label: classDisplayName, href: `/${resolvedParams.courseSlug}/${resolvedParams.classSlug}` },
+              { label: "Assessment Not Found" },
             ]}
             backButton={{
               href: `/${resolvedParams.courseSlug}/${resolvedParams.classSlug}`,
-              label: `Back to ${className}`,
+              label: `Back to ${classDisplayName}`,
             }}
           />
           <p className="text-sm text-border">
-            The assessment <code className="font-mono text-primary">{resolvedParams.assessmentSlug}</code> could not be found.
+            The requested assessment could not be found.
           </p>
         </div>
       </div>
@@ -211,16 +259,16 @@ export default function AssessmentWorkspacePage({
       <div className="w-full space-y-8 relative">
 
         <PageHeader
-          title={assessmentName}
+          title={assessmentDisplayName}
           breadcrumbs={[
             { label: "Dashboard", href: "/dashboard" },
-            { label: courseName, href: `/${resolvedParams.courseSlug}` },
-            { label: className, href: `/${resolvedParams.courseSlug}/${resolvedParams.classSlug}` },
-            { label: assessmentName }
+            { label: courseDisplayName, href: `/${resolvedParams.courseSlug}` },
+            { label: classDisplayName, href: `/${resolvedParams.courseSlug}/${resolvedParams.classSlug}` },
+            { label: assessmentDisplayName }
           ]}
           backButton={{
             href: `/${resolvedParams.courseSlug}/${resolvedParams.classSlug}`,
-            label: `Back to ${className}`
+            label: `Back to ${classDisplayName}`
           }}
         />
 
@@ -228,8 +276,8 @@ export default function AssessmentWorkspacePage({
           maxMarks={assessment?.totalMarks || 100}
           status={isCompleted ? "Completed" : "Pending"}
           lastGenerated={isCompleted ? "Just now" : "Never"}
-          semester={classInfo?.semester ? `Semester ${classInfo.semester}` : "Semester -"}
-          division={classInfo?.division ? `Division ${classInfo.division}` : "Division -"}
+          semester={classInfo?.semester ? `Semester ${classInfo.semester}` : "Semester —"}
+          division={classInfo?.division ? `Division ${classInfo.division}` : "Division —"}
         />
 
         {isMidterm && (

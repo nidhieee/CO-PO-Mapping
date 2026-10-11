@@ -51,7 +51,7 @@ def get_class(class_id: UUID, db: Session = Depends(get_db)) -> ClassRead:
     summary="Update a class", description="Partially updates a Class's fields (not its course_id or academic_year).",
 )
 def update_class(class_id: UUID, body: ClassUpdate, db: Session = Depends(get_db)) -> ClassRead:
-    klass = class_service.update_class(db, class_id, **body.model_dump())
+    klass = class_service.update_class(db, class_id, **body.model_dump(exclude_unset=True))
     db.commit()
     db.refresh(klass)
     return klass

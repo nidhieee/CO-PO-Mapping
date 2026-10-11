@@ -1,17 +1,19 @@
 """Course Policy endpoints — upload a CP PDF once, then fetch the
 persisted, normalized result without re-running AI extraction."""
 
+import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
 from database import get_db
 from schemas.course_policy import CoursePolicyRead, CoursePolicySummary, CoursePolicyUploadResult
 from services import course_policy_service
-from services.errors import AIExtractionError, UnsupportedFileTypeError
+from services.errors import AIExtractionError, ServiceError, UnsupportedFileTypeError
 from services.file_utils import read_upload_limited
 
+logger = logging.getLogger("attainx.api")
 router = APIRouter(tags=["Course Policies"])
 
 
@@ -37,10 +39,11 @@ async def upload_course_policy(
         policy, validation = course_policy_service.process_and_persist_course_policy(
             db, class_id=class_id, content=content, filename=file.filename,
         )
-    except AIExtractionError:
+    except (ServiceError, HTTPException):
         raise
     except Exception as exc:
-        raise AIExtractionError(f"Course Policy extraction failed: {exc}") from exc
+        logger.exception("Course Policy extraction failed for class %s", class_id)
+        raise AIExtractionError("Course Policy extraction failed. Please check the document and try again.") from exc
 
     db.commit()
     db.refresh(policy)

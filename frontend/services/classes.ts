@@ -31,6 +31,10 @@ export function listClassesForCourse(courseId: string): Promise<ClassRead[]> {
   return apiGet<ClassRead[]>(`/api/v1/courses/${courseId}/classes`);
 }
 
+export function getClass(classId: string): Promise<ClassRead> {
+  return apiGet<ClassRead>(`/api/v1/classes/${classId}`);
+}
+
 export function createClass(courseId: string, data: ClassCreate): Promise<ClassRead> {
   return apiPost<ClassRead>(`/api/v1/courses/${courseId}/classes`, data);
 }
@@ -53,3 +57,16 @@ export function uploadCoursePolicy(
 export function listCoursePoliciesForClass(classId: string): Promise<CoursePolicySummary[]> {
   return apiGet<CoursePolicySummary[]>(`/api/v1/classes/${classId}/course-policies`);
 }
+
+export interface StudentRead {
+  id: string;
+  class_id: string;
+  student_identifier: string;
+  name: string;
+  created_at: string;
+}
+
+export function listStudentsForClass(classId: string): Promise<StudentRead[]> {
+  return apiGet<StudentRead[]>(`/api/v1/classes/${classId}/students`);
+}
+

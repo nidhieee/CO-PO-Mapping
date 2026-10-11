@@ -69,8 +69,7 @@ def list_classes_for_course(db: Session, course_id: UUID) -> list[Class]:
 def update_class(db: Session, class_id: UUID, **fields) -> Class:
     klass = get_class(db, class_id)
     for key, value in fields.items():
-        if value is not None:
-            setattr(klass, key, value)
+        setattr(klass, key, value)
     try:
         db.flush()
     except IntegrityError as exc:

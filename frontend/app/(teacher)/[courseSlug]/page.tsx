@@ -1,10 +1,10 @@
 "use client";
 
-import { use, useState, useMemo } from "react";
-import { Plus, GraduationCap, Users, Book } from "lucide-react";
+import { use, useState, useMemo, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { Plus, GraduationCap, Users, Book, AlertCircle, RotateCcw } from "lucide-react";
 import { Button } from "@/components/shared/Button";
 import { StatCard } from "@/components/dashboard/StatCard";
-import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { AcademicYearSection } from "@/components/classes/AcademicYearSection";
 import { ClassGrid } from "@/components/classes/ClassGrid";
@@ -17,6 +17,7 @@ import { SearchBar } from "@/components/dashboard/SearchBar";
 import type { ClassEntry } from "@/types/classes";
 import { useData } from "@/components/providers/DataProvider";
 import { ClassesLoader } from "@/components/classes/ClassesLoader";
+import * as classesApi from "@/services/classes";
 
 export default function CourseClassesPage({
   params,
@@ -24,12 +25,28 @@ export default function CourseClassesPage({
   params: Promise<{ courseSlug: string }>;
 }) {
   const { courseSlug } = use(params);
+  const router = useRouter();
   const { courses, classes, loading, error, addClass, updateClass, deleteClass } = useData();
 
   const courseInfo = courses.find((c) => c.course_slug === courseSlug);
   const courseData = classes[courseSlug];
 
-  const localClasses = courseData?.classes ?? [];
+  // If a class UUID was entered as the route segment, detect and redirect to /<courseId>/<classId>
+  useEffect(() => {
+    if (!loading && !courseData && !courseInfo) {
+      classesApi.getClass(courseSlug)
+        .then((cls) => {
+          if (cls && cls.course_id) {
+            router.replace(`/${cls.course_id}/${cls.id}`);
+          }
+        })
+        .catch(() => {
+          // Not a class UUID, leave not-found UI
+        });
+    }
+  }, [loading, courseData, courseInfo, courseSlug, router]);
+
+  const localClasses = useMemo(() => courseData?.classes ?? [], [courseData?.classes]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingClass, setEditingClass] = useState<ClassEntry | null>(null);
   const [classToDelete, setClassToDelete] = useState<ClassEntry | null>(null);
@@ -66,12 +83,51 @@ export default function CourseClassesPage({
   };
 
   const handleDeleteClass = async (classSlug: string) => {
-    await deleteClass(courseSlug, classSlug);
-    setClassToDelete(null);
+    try {
+      await deleteClass(courseSlug, classSlug);
+      setClassToDelete(null);
+    } catch {
+      setClassToDelete(null);
+    }
   };
 
   if (loading) {
     return <ClassesLoader />;
+  }
+
+  // Error state if loading failed (backend unreachable / error)
+  if (error && !courseData && !courseInfo) {
+    return (
+      <div className="w-full font-body overflow-visible">
+        <div className="w-full space-y-6 sm:space-y-8">
+          <section className="mb-8">
+            <PageHeader 
+              title="Course"
+              breadcrumbs={[
+                { label: "Dashboard", href: "/dashboard" },
+                { label: "Course" }
+              ]}
+              backButton={{ href: "/dashboard", label: "Back to Dashboard" }}
+            />
+          </section>
+          <div className="mt-12 flex flex-col items-center justify-center text-center space-y-4">
+            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-red-100 text-red-600">
+              <AlertCircle className="h-8 w-8" />
+            </div>
+            <p className="text-base font-semibold text-gray-800">
+              Could not load this course. Is the backend running?
+            </p>
+            <p className="text-sm text-gray-500 max-w-md">
+              {error}
+            </p>
+            <Button variant="primary" size="md" onClick={() => window.location.reload()} className="gap-2">
+              <RotateCcw className="h-4 w-4" />
+              Retry
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   // Fallback if course not found
@@ -82,16 +138,19 @@ export default function CourseClassesPage({
           <section className="mb-8">
             <PageHeader 
               title="Course Not Found"
-              breadcrumbs={[{ label: "Dashboard", href: "/dashboard" }]}
+              breadcrumbs={[
+                { label: "Dashboard", href: "/dashboard" },
+                { label: "Course Not Found" }
+              ]}
               backButton={{ href: "/dashboard", label: "Back to Dashboard" }}
             />
           </section>
           <div className="mt-12 flex flex-col items-center justify-center text-center">
             <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-border/10">
-              <Plus className="h-7 w-7 text-border" />
+              <Book className="h-7 w-7 text-border" />
             </div>
             <p className="mt-2 max-w-sm text-sm text-border">
-              The course <code className="font-mono text-primary">{courseSlug}</code> could not be found.
+              The requested course could not be found.
             </p>
           </div>
         </div>
@@ -110,10 +169,10 @@ export default function CourseClassesPage({
       {/* Header */}
       <section className="mb-8">
         <PageHeader 
-          title={courseInfo?.course_name || courseData?.course_name || "Course Name"}
+          title={courseInfo?.course_name || courseData?.course_name || "Course"}
           breadcrumbs={[
             { label: "Dashboard", href: "/dashboard" },
-            { label: courseInfo?.course_name || courseData?.course_name || "Course Name" }
+            { label: courseInfo?.course_name || courseData?.course_name || "Course" }
           ]}
           backButton={{
             href: "/dashboard",
@@ -180,7 +239,7 @@ export default function CourseClassesPage({
           <EmptyState query={query} onReset={resetFilters} />
         ) : (
           <div className="space-y-10">
-            {groupedByYear.map(({ year, classes }, index) => (
+            {groupedByYear.map(({ year, classes }) => (
               <AcademicYearSection
                 key={year}
                 year={year}

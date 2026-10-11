@@ -141,8 +141,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
         const perCourse = await Promise.all(
           courseRows.map(async (c) => {
-            const classRows = await classesApi.listClassesForCourse(c.id);
-            return { course: c, classRows };
+            try {
+              const classRows = await classesApi.listClassesForCourse(c.id);
+              return { course: c, classRows };
+            } catch (err) {
+              console.error(`Failed to load classes for course ${c.id}:`, err);
+              return { course: c, classRows: [] };
+            }
           })
         );
 
@@ -163,8 +168,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
         const perClassAssessments = await Promise.all(
           allClassRows.map(async (cls) => {
-            const rows = await assessmentsApi.listAssessmentsForClass(cls.id);
-            return { classId: cls.id, assessments: rows.map(mapAssessment) };
+            try {
+              const rows = await assessmentsApi.listAssessmentsForClass(cls.id);
+              return { classId: cls.id, assessments: rows.map(mapAssessment) };
+            } catch (err) {
+              console.error(`Failed to load assessments for class ${cls.id}:`, err);
+              return { classId: cls.id, assessments: [] };
+            }
           })
         );
         const assessmentsRecord: Record<string, Assessment[]> = {};
@@ -282,13 +292,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteCourse = useCallback(async (courseId: string) => {
-    await coursesApi.deleteCourse(courseId);
-    setCourses((prev) => prev.filter((c) => c.course_slug !== courseId));
-    setClasses((prev) => {
-      const next = { ...prev };
-      delete next[courseId];
-      return next;
-    });
+    try {
+      setError(null);
+      await coursesApi.deleteCourse(courseId);
+      setCourses((prev) => prev.filter((c) => c.course_slug !== courseId));
+      setClasses((prev) => {
+        const next = { ...prev };
+        delete next[courseId];
+        return next;
+      });
+    } catch (err) {
+      setError(errorMessage(err, "Failed to delete course."));
+      throw err;
+    }
   }, []);
 
   // ── Class actions ────────────────────────────────────────────────
@@ -349,23 +365,29 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteClass = useCallback(async (courseId: string, classId: string) => {
-    await classesApi.deleteClass(classId);
-    setClasses((prev) => {
-      const courseData = prev[courseId];
-      if (!courseData) return prev;
-      return {
-        ...prev,
-        [courseId]: {
-          ...courseData,
-          classes: courseData.classes.filter((c) => c.id !== classId),
-        },
-      };
-    });
-    setAssessments((prev) => {
-      const next = { ...prev };
-      delete next[classId];
-      return next;
-    });
+    try {
+      setError(null);
+      await classesApi.deleteClass(classId);
+      setClasses((prev) => {
+        const courseData = prev[courseId];
+        if (!courseData) return prev;
+        return {
+          ...prev,
+          [courseId]: {
+            ...courseData,
+            classes: courseData.classes.filter((c) => c.id !== classId),
+          },
+        };
+      });
+      setAssessments((prev) => {
+        const next = { ...prev };
+        delete next[classId];
+        return next;
+      });
+    } catch (err) {
+      setError(errorMessage(err, "Failed to delete class."));
+      throw err;
+    }
   }, []);
 
   // ── Assessment actions ──────────────────────────────────────────
@@ -373,7 +395,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const created = await assessmentsApi.createAssessment(classId, {
       name: assessment.name,
       type: assessment.type,
-      total_marks: assessment.totalMarks,
+      totalMarks: assessment.totalMarks,
       date: assessment.date || null,
     });
     const mapped = mapAssessment(created);
@@ -388,7 +410,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const updated = await assessmentsApi.updateAssessment(assessment.id, {
       name: assessment.name,
       type: assessment.type,
-      total_marks: assessment.totalMarks,
+      totalMarks: assessment.totalMarks,
       date: assessment.date || null,
     });
     // coAttainment/studentCount/questionCount have no backend field (see
@@ -409,11 +431,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteAssessment = useCallback(async (classId: string, assessmentId: string) => {
-    await assessmentsApi.deleteAssessment(assessmentId);
-    setAssessments((prev) => ({
-      ...prev,
-      [classId]: (prev[classId] || []).filter((a) => a.id !== assessmentId),
-    }));
+    try {
+      setError(null);
+      await assessmentsApi.deleteAssessment(assessmentId);
+      setAssessments((prev) => ({
+        ...prev,
+        [classId]: (prev[classId] || []).filter((a) => a.id !== assessmentId),
+      }));
+    } catch (err) {
+      setError(errorMessage(err, "Failed to delete assessment."));
+      throw err;
+    }
   }, []);
 
   return (
