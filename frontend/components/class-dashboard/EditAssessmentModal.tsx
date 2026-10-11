@@ -1,5 +1,4 @@
 import { Modal } from "@/components/shared/Modal";
-import { FormModal } from "@/components/shared/FormModal";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
 import { FormEvent, useState } from "react";
@@ -104,57 +103,66 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
 
   if (showConfirm) {
     return (
-      <Modal isOpen={isOpen} onClose={() => setShowConfirm(false)} title="Change Assessment Type?" className="w-[min(90vw,500px)]">
-        <div className="space-y-6">
-          <div className="flex gap-4 items-start">
-            <div className="p-3 bg-red-50 text-red-600 rounded-full shrink-0">
-              <AlertTriangle className="h-6 w-6" />
-            </div>
-            <div>
-              <p className="text-sm text-foreground leading-relaxed mt-1">
-                Changing the assessment type will remove all uploaded files, mappings and generated attainment data associated with this assessment. This action cannot be undone. Do you want to continue?
-              </p>
-            </div>
-          </div>
-          
-          <div className="flex justify-end gap-3 pt-4 border-t border-border/40">
+      <Modal
+        isOpen={isOpen}
+        onClose={() => setShowConfirm(false)}
+        title="Change Assessment Type?"
+        subtitle="This cannot be undone"
+        size="sm"
+        disableClose={submitting}
+        footer={
+          <>
             <Button type="button" variant="outline" onClick={() => setShowConfirm(false)} disabled={submitting}>
               Cancel
             </Button>
-            <Button type="button" variant="primary" className="bg-red-600 hover:bg-red-700 text-white border-transparent" onClick={() => pendingFormData && executeSave(pendingFormData, true)} disabled={submitting}>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => pendingFormData && executeSave(pendingFormData, true)}
+              disabled={submitting}
+            >
               {submitting ? (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  <Loader2 className="h-4 w-4 animate-spin" />
                   Processing...
                 </>
               ) : (
                 "Yes, Change Type"
               )}
             </Button>
-          </div>
+          </>
+        }
+      >
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+          <span>
+            Changing the assessment type will remove all uploaded files, mappings and generated
+            attainment data associated with this assessment. Do you want to continue?
+          </span>
         </div>
       </Modal>
     );
   }
 
   return (
-    <FormModal
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
       title="Edit Assessment"
       subtitle="Update the assessment details"
+      size="md"
       onSubmit={handleSubmit}
       disableClose={submitting}
       footer={
         <>
-          <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={submitting}>
             {submitting ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                Saving Changes...
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Saving...
               </>
             ) : (
               "Save Changes"
@@ -172,22 +180,17 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
             setFormData({...formData, name: e.target.value});
             if (error) setError("");
           }}
+          error={error || undefined}
         />
-        {error && <p className="text-xs text-red-500 font-medium -mt-2">{error}</p>}
 
-        <div>
-          <label htmlFor="edit-type" className="mb-1.5 block text-sm font-medium text-foreground">
-            Assessment Type <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>
-          </label>
-          <CustomSelect
-            id="edit-type"
-            name="type"
-            required
-            value={formData.type}
-            onChange={(val) => setFormData({...formData, type: val})}
-            options={ASSESSMENT_TYPE_OPTIONS}
-          />
-        </div>
+        <CustomSelect
+          id="edit-type"
+          label="Assessment Type"
+          required
+          value={formData.type}
+          onChange={(val) => setFormData({...formData, type: val})}
+          options={ASSESSMENT_TYPE_OPTIONS}
+        />
 
         <Input 
           label="Total Marks" 
@@ -207,6 +210,6 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
           onChange={(val) => setFormData({...formData, date: val})}
           placeholder="Select assessment date"
         />
-    </FormModal>
+    </Modal>
   );
 }

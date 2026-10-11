@@ -1,7 +1,7 @@
 import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "cancel" | "outline";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "cancel" | "outline" | "danger";
 type ButtonSize = "sm" | "md" | "lg";
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -20,6 +20,9 @@ const variantClasses: Record<ButtonVariant, string> = {
     "bg-transparent text-foreground hover:bg-secondary-bg active:bg-border/30",
   cancel:
     "bg-[#F3F4F6] text-gray-800 hover:bg-gray-200 active:bg-gray-300",
+  // Destructive actions (delete, replace, discard): the one danger style
+  danger:
+    "bg-primary text-white hover:bg-primary/90 active:bg-primary/80 shadow-sm",
 };
 
 const sizeClasses: Record<ButtonSize, string> = {

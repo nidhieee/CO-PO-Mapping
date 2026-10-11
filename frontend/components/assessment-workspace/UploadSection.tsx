@@ -5,11 +5,12 @@ import { Card } from "@/components/shared/Card";
 import FileUpload from "@/components/shared/FileUpload";
 import { Button } from "@/components/shared/Button";
 import { Modal } from "@/components/shared/Modal";
+import { Input } from "@/components/shared/Input";
+import { ExtractionFailure, ExtractionProgress } from "@/components/shared/ExtractionStatus";
 import {
   FileUp,
   FileText,
   CheckCircle2,
-  AlertTriangle,
   AlertCircle,
   Loader2,
   Clock,
@@ -17,9 +18,10 @@ import {
   Users,
   Table,
   Lock,
+  RotateCcw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ApiError } from "@/services/apiClient";
+import { ApiError, isAiUnavailable } from "@/services/apiClient";
 import * as questionsApi from "@/services/questions";
 import * as marksUploadsApi from "@/services/marksUploads";
 import type { QuestionRead, QuestionReplaceImpact } from "@/services/questions";
@@ -78,6 +80,8 @@ export function UploadSection({
   const [uploadingQp, setUploadingQp] = useState(false);
   const [uploadingMarks, setUploadingMarks] = useState(false);
   const [initialQpError, setInitialQpError] = useState<string | null>(null);
+  // The QP failure was "Ollama is not running / model missing" (HTTP 503), not the document
+  const [qpAiUnavailable, setQpAiUnavailable] = useState(false);
   const [initialMarksError, setInitialMarksError] = useState<string | null>(null);
 
   // ─── Replace QP Modal State ───
@@ -147,6 +151,7 @@ export function UploadSection({
       onQpUploaded(res.questions, res.validation);
     } catch (err) {
       setUploadingQp(false);
+      setQpAiUnavailable(isAiUnavailable(err));
       setInitialQpError(err instanceof ApiError ? err.message : "Failed to extract Question Paper.");
     }
   };
@@ -214,6 +219,7 @@ export function UploadSection({
       onQpReplaced(res.questions, res.validation);
     } catch (err) {
       setReplacingQp(false);
+      setQpAiUnavailable(isAiUnavailable(err));
       const msg = err instanceof ApiError ? err.message : "Extraction failed.";
       setReplaceQpError(`${msg} Nothing was deleted.`);
     }
@@ -337,7 +343,10 @@ export function UploadSection({
                   label=""
                   accept=".pdf"
                   file={initialQpFile}
-                  onChange={setInitialQpFile}
+                  onChange={(file) => {
+                    setInitialQpFile(file);
+                    setInitialQpError(null);
+                  }}
                   theme="slate"
                   title="Click to select or drag & drop the Question Paper here."
                   description="Accepted format: PDF (.pdf) only"
@@ -346,9 +355,13 @@ export function UploadSection({
                 />
 
                 {initialQpError && (
-                  <div className="flex items-center gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
-                    <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span>{initialQpError}</span>
+                  <div className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      {qpAiUnavailable && <p className="font-semibold">AI service unavailable</p>}
+                      <p>{initialQpError}</p>
+                      {qpAiUnavailable && <p>Nothing was saved. Fix the above, then press Retry.</p>}
+                    </div>
                   </div>
                 )}
 
@@ -364,6 +377,11 @@ export function UploadSection({
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Extracting questions...
+                      </>
+                    ) : initialQpError ? (
+                      <>
+                        <RotateCcw className="h-4 w-4" />
+                        Retry
                       </>
                     ) : (
                       <>
@@ -520,373 +538,243 @@ export function UploadSection({
         </Card>
       </div>
 
-      {/* ─── Replace Question Paper: Warning Modal ─── */}
-      <Modal isOpen={replaceQpWarningOpen} onClose={() => setReplaceQpWarningOpen(false)}>
-        <div className="p-4 sm:p-6 space-y-5">
-          <div className="flex flex-col items-center text-center">
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-[#890000]">
-              <AlertTriangle className="h-6 w-6" />
-            </div>
-            <h3 className="text-lg font-bold font-heading text-foreground">
-              Replace Question Paper
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Replacing the question paper deletes all questions and downstream data for this assessment:
-            </p>
-          </div>
-
-          {loadingQpImpact ? (
-            <div className="flex items-center justify-center py-6 text-slate-500 gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span className="text-xs">Calculating impact...</span>
-            </div>
-          ) : qpImpact ? (
-            <div className="rounded-xl border border-red-200 bg-red-50/60 p-4 space-y-2 text-xs text-slate-700">
-              <ul className="space-y-1.5 list-disc list-inside">
-                <li>
-                  <span className="font-semibold text-slate-900">{qpImpact.questions}</span> questions &amp; question-CO mappings
-                </li>
-                <li>
-                  <span className="font-semibold text-slate-900">{qpImpact.marks_uploads}</span> marks uploads &amp; {qpImpact.student_marks} student marks
-                </li>
-                <li>
-                  <span className="font-semibold text-slate-900">{qpImpact.calculations}</span> attainment calculations
-                </li>
-                <li>
-                  <span className="font-semibold text-slate-900">{qpImpact.reports}</span> generated report files &amp; records
-                </li>
-              </ul>
-            </div>
-          ) : null}
-
-          <div className="space-y-2">
-            <label className="block text-xs font-medium text-slate-700">
-              Type <span className="font-semibold text-slate-900">&quot;{assessmentName}&quot;</span> to enable replacement:
-            </label>
-            <input
-              type="text"
-              value={typedQpName}
-              onChange={(e) => setTypedQpName(e.target.value)}
-              placeholder={assessmentName}
-              className="w-full rounded-xl border border-border/60 bg-white px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary focus:ring-1 focus:ring-primary min-h-[44px]"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-border/20">
+      {/* ─── Replace Question Paper: what will be deleted + typed confirmation ─── */}
+      <Modal
+        isOpen={replaceQpWarningOpen}
+        onClose={() => setReplaceQpWarningOpen(false)}
+        title="Replace Question Paper"
+        subtitle="This cannot be undone"
+        size="sm"
+        footer={
+          <>
             <Button variant="outline" onClick={() => setReplaceQpWarningOpen(false)}>
               Cancel
             </Button>
             <Button
-              variant="primary"
+              variant="danger"
               disabled={!isQpNameMatched || loadingQpImpact}
               onClick={handleConfirmQpWarning}
-              className="bg-[#890000] hover:bg-[#890000]/90 text-white"
             >
-              Continue to Replace
+              Continue
             </Button>
-          </div>
+          </>
+        }
+      >
+        <p className="text-sm text-gray-600">
+          Replacing the question paper deletes all questions and downstream data for this assessment:
+        </p>
+
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {loadingQpImpact ? (
+            <span className="flex items-center gap-2 text-gray-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Checking what will be deleted...
+            </span>
+          ) : qpImpact ? (
+            <ul className="space-y-1 list-disc list-inside">
+              <li>
+                <span className="font-semibold">{qpImpact.questions}</span> questions &amp; question-CO mappings
+              </li>
+              <li>
+                <span className="font-semibold">{qpImpact.marks_uploads}</span> marks uploads &amp; {qpImpact.student_marks} student marks
+              </li>
+              <li>
+                <span className="font-semibold">{qpImpact.calculations}</span> attainment calculations
+              </li>
+              <li>
+                <span className="font-semibold">{qpImpact.reports}</span> generated report files &amp; records
+              </li>
+            </ul>
+          ) : null}
         </div>
+
+        <Input
+          id="replace-qp-confirm"
+          label={`Type "${assessmentName}" to confirm`}
+          value={typedQpName}
+          onChange={(e) => setTypedQpName(e.target.value)}
+          placeholder={assessmentName}
+          autoComplete="off"
+        />
       </Modal>
 
-      {/* ─── Replace Question Paper: Upload & Extract Modal ─── */}
+      {/* ─── Replace Question Paper: upload & extract ─── */}
       <Modal
         isOpen={replaceQpUploadOpen}
-        onClose={() => !replacingQp && setReplaceQpUploadOpen(false)}
-      >
-        <div className="p-4 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-border/20 pb-3">
-            <h3 className="text-lg font-semibold text-foreground">Select New Question Paper</h3>
-          </div>
-
-          {replacingQp ? (
-            <div className="py-6 px-2 flex flex-col items-center text-center space-y-6">
-              <div className="relative flex items-center justify-center">
-                <div className="h-16 w-16 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
-                <FileText className="h-7 w-7 text-primary absolute" />
-              </div>
-
-              <div className="space-y-2">
-                <h4 className="text-base font-semibold text-foreground">
-                  Extracting New Question Paper
-                </h4>
-                <p className="text-xs font-medium text-amber-600 bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-200">
-                  ⚠️ This can take a moment. The old questions will only be replaced on success.
-                </p>
-              </div>
-
-              <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-left space-y-2 text-xs">
-                {QP_EXTRACTION_STEPS.map((stepName, idx) => {
-                  const isDone = idx < qpStepIdx;
-                  const isCurrent = idx === qpStepIdx;
-                  return (
-                    <div
-                      key={stepName}
-                      className={cn(
-                        "flex items-center gap-2.5 py-1 px-2 rounded-lg transition-colors",
-                        isCurrent && "bg-primary/10 text-primary font-medium",
-                        isDone && "text-emerald-700",
-                        !isDone && !isCurrent && "text-slate-400"
-                      )}
-                    >
-                      {isDone ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      ) : isCurrent ? (
-                        <Loader2 className="h-3.5 w-3.5 text-primary animate-spin shrink-0" />
-                      ) : (
-                        <Clock className="h-3.5 w-3.5 text-slate-300 shrink-0" />
-                      )}
-                      <span>{stepName}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground bg-slate-100 px-3 py-1 rounded-full">
-                <Clock className="h-3.5 w-3.5" />
-                <span>
-                  Elapsed: {Math.floor(qpElapsedSeconds / 60)}:
-                  {(qpElapsedSeconds % 60).toString().padStart(2, "0")}
-                </span>
-              </div>
-            </div>
-          ) : replaceQpError ? (
-            <div className="space-y-4 py-2">
-              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 space-y-2 text-sm">
-                <div className="flex items-center gap-2 font-semibold">
-                  <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
-                  <span>Extraction Failed</span>
-                </div>
-                <p className="text-xs text-red-700">{replaceQpError}</p>
-                <p className="text-xs text-emerald-800 font-medium bg-emerald-50 p-2 rounded-lg border border-emerald-200">
-                  ✓ Confirmed: Your existing questions and marks were not modified or deleted.
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setReplaceQpUploadOpen(false)}>
-                  Close
-                </Button>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    setReplaceQpError(null);
-                    setNewQpFile(null);
-                  }}
-                >
-                  Try Another File
-                </Button>
-              </div>
-            </div>
+        onClose={() => setReplaceQpUploadOpen(false)}
+        title="Replace Question Paper"
+        subtitle="The new file is extracted first; old data is deleted only if that succeeds"
+        size="md"
+        disableClose={replacingQp}
+        footer={
+          replacingQp ? undefined : replaceQpError ? (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setReplaceQpError(null);
+                  setNewQpFile(null);
+                }}
+              >
+                Choose Another File
+              </Button>
+              <Button variant="primary" onClick={handleExtractAndReplaceQp} disabled={!newQpFile}>
+                <RotateCcw className="h-4 w-4" />
+                Retry
+              </Button>
+            </>
           ) : (
-            <div className="space-y-4">
-              <p className="text-xs text-muted-foreground">
-                Upload the replacement Question Paper PDF. The new file will be extracted and validated FIRST; old questions, marks, and calculations will only be deleted once extraction succeeds.
-              </p>
-
-              <FileUpload
-                label=""
-                accept=".pdf"
-                file={newQpFile}
-                onChange={setNewQpFile}
-                theme="slate"
-                title="Click to select or drag & drop the new Question Paper here."
-                description="Accepted format: PDF (.pdf) only"
-              />
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-border/20">
-                <Button variant="outline" onClick={() => setReplaceQpUploadOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={!newQpFile}
-                  onClick={handleExtractAndReplaceQp}
-                  className="bg-[#890000] hover:bg-[#890000]/90 text-white"
-                >
-                  Extract &amp; Replace
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
+            <>
+              <Button variant="outline" onClick={() => setReplaceQpUploadOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" disabled={!newQpFile} onClick={handleExtractAndReplaceQp}>
+                <UploadCloud className="h-4 w-4" />
+                Extract &amp; Replace
+              </Button>
+            </>
+          )
+        }
+      >
+        {replacingQp ? (
+          <ExtractionProgress
+            icon={<FileText className="h-7 w-7 text-primary absolute" />}
+            title="Extracting New Question Paper"
+            notice="This can take a moment. The old questions will only be replaced on success."
+            steps={QP_EXTRACTION_STEPS}
+            currentStep={qpStepIdx}
+            elapsedSeconds={qpElapsedSeconds}
+          />
+        ) : replaceQpError ? (
+          <ExtractionFailure
+            title={qpAiUnavailable ? "AI service unavailable" : "Extraction Failed"}
+            message={replaceQpError}
+            note="Your existing questions and marks were not modified or deleted."
+          />
+        ) : (
+          <FileUpload
+            label="New Question Paper"
+            accept=".pdf"
+            file={newQpFile}
+            onChange={setNewQpFile}
+            theme="slate"
+            title="Click to select or drag & drop the new Question Paper here."
+            description="Accepted format: PDF (.pdf) only"
+          />
+        )}
       </Modal>
 
-      {/* ─── Replace Marks: Warning Modal ─── */}
-      <Modal isOpen={replaceMarksWarningOpen} onClose={() => setReplaceMarksWarningOpen(false)}>
-        <div className="p-4 sm:p-6 space-y-5">
-          <div className="flex flex-col items-center text-center">
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-[#890000]">
-              <AlertTriangle className="h-6 w-6" />
-            </div>
-            <h3 className="text-lg font-bold font-heading text-foreground">
-              Replace Student Marks
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Replacing the marks sheet deletes previous marks uploads, student marks, and calculations for this assessment:
-            </p>
-          </div>
-
-          {loadingMarksImpact ? (
-            <div className="flex items-center justify-center py-6 text-slate-500 gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span className="text-xs">Calculating impact...</span>
-            </div>
-          ) : marksImpact ? (
-            <div className="rounded-xl border border-red-200 bg-red-50/60 p-4 space-y-2 text-xs text-slate-700">
-              <ul className="space-y-1.5 list-disc list-inside">
-                <li>
-                  <span className="font-semibold text-slate-900">{marksImpact.marks_uploads}</span> marks uploads &amp; {marksImpact.student_marks} student marks
-                </li>
-                <li>
-                  <span className="font-semibold text-slate-900">{marksImpact.calculations}</span> attainment calculations
-                </li>
-                <li>
-                  <span className="font-semibold text-slate-900">{marksImpact.reports}</span> generated report files &amp; records
-                </li>
-              </ul>
-              <div className="mt-2 pt-2 border-t border-red-200/60 text-emerald-800 font-medium">
-                ✓ Student records enrolled in the class are NOT deleted.
-              </div>
-            </div>
-          ) : null}
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-border/20">
+      {/* ─── Replace Marks: what will be deleted ─── */}
+      <Modal
+        isOpen={replaceMarksWarningOpen}
+        onClose={() => setReplaceMarksWarningOpen(false)}
+        title="Replace Student Marks"
+        subtitle="This cannot be undone"
+        size="sm"
+        footer={
+          <>
             <Button variant="outline" onClick={() => setReplaceMarksWarningOpen(false)}>
               Cancel
             </Button>
-            <Button
-              variant="primary"
-              disabled={loadingMarksImpact}
-              onClick={handleConfirmMarksWarning}
-              className="bg-[#890000] hover:bg-[#890000]/90 text-white"
-            >
-              Continue to Replace
+            <Button variant="danger" disabled={loadingMarksImpact} onClick={handleConfirmMarksWarning}>
+              Continue
             </Button>
-          </div>
+          </>
+        }
+      >
+        <p className="text-sm text-gray-600">
+          Replacing the marks sheet deletes previous marks uploads, student marks, and calculations
+          for this assessment:
+        </p>
+
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {loadingMarksImpact ? (
+            <span className="flex items-center gap-2 text-gray-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Checking what will be deleted...
+            </span>
+          ) : marksImpact ? (
+            <ul className="space-y-1 list-disc list-inside">
+              <li>
+                <span className="font-semibold">{marksImpact.marks_uploads}</span> marks uploads &amp; {marksImpact.student_marks} student marks
+              </li>
+              <li>
+                <span className="font-semibold">{marksImpact.calculations}</span> attainment calculations
+              </li>
+              <li>
+                <span className="font-semibold">{marksImpact.reports}</span> generated report files &amp; records
+              </li>
+            </ul>
+          ) : null}
         </div>
+
+        <p className="text-xs text-gray-500">Student records enrolled in the class are not deleted.</p>
       </Modal>
 
-      {/* ─── Replace Marks: Upload & Validate Modal ─── */}
+      {/* ─── Replace Marks: upload & validate ─── */}
       <Modal
         isOpen={replaceMarksUploadOpen}
-        onClose={() => !replacingMarks && setReplaceMarksUploadOpen(false)}
-      >
-        <div className="p-4 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-border/20 pb-3">
-            <h3 className="text-lg font-semibold text-foreground">Select New Student Marks Sheet</h3>
-          </div>
-
-          {replacingMarks ? (
-            <div className="py-6 px-2 flex flex-col items-center text-center space-y-6">
-              <div className="relative flex items-center justify-center">
-                <div className="h-16 w-16 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
-                <Users className="h-7 w-7 text-primary absolute" />
-              </div>
-
-              <div className="space-y-2">
-                <h4 className="text-base font-semibold text-foreground">
-                  Validating New Marks Sheet
-                </h4>
-                <p className="text-xs font-medium text-amber-600 bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-200">
-                  ⚠️ Validating student IDs and question columns. Old marks will only be replaced on success.
-                </p>
-              </div>
-
-              <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-left space-y-2 text-xs">
-                {MARKS_VALIDATION_STEPS.map((stepName, idx) => {
-                  const isDone = idx < marksStepIdx;
-                  const isCurrent = idx === marksStepIdx;
-                  return (
-                    <div
-                      key={stepName}
-                      className={cn(
-                        "flex items-center gap-2.5 py-1 px-2 rounded-lg transition-colors",
-                        isCurrent && "bg-primary/10 text-primary font-medium",
-                        isDone && "text-emerald-700",
-                        !isDone && !isCurrent && "text-slate-400"
-                      )}
-                    >
-                      {isDone ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      ) : isCurrent ? (
-                        <Loader2 className="h-3.5 w-3.5 text-primary animate-spin shrink-0" />
-                      ) : (
-                        <Clock className="h-3.5 w-3.5 text-slate-300 shrink-0" />
-                      )}
-                      <span>{stepName}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground bg-slate-100 px-3 py-1 rounded-full">
-                <Clock className="h-3.5 w-3.5" />
-                <span>
-                  Elapsed: {Math.floor(marksElapsedSeconds / 60)}:
-                  {(marksElapsedSeconds % 60).toString().padStart(2, "0")}
-                </span>
-              </div>
-            </div>
-          ) : replaceMarksError ? (
-            <div className="space-y-4 py-2">
-              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 space-y-2 text-sm">
-                <div className="flex items-center gap-2 font-semibold">
-                  <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
-                  <span>Validation Failed</span>
-                </div>
-                <p className="text-xs text-red-700">{replaceMarksError}</p>
-                <p className="text-xs text-emerald-800 font-medium bg-emerald-50 p-2 rounded-lg border border-emerald-200">
-                  ✓ Confirmed: Your existing marks and calculations were not modified or deleted.
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-2">
-                <Button variant="outline" onClick={() => setReplaceMarksUploadOpen(false)}>
-                  Close
-                </Button>
-                <Button
-                  variant="primary"
-                  onClick={() => {
-                    setReplaceMarksError(null);
-                    setNewMarksFile(null);
-                  }}
-                >
-                  Try Another File
-                </Button>
-              </div>
-            </div>
+        onClose={() => setReplaceMarksUploadOpen(false)}
+        title="Replace Student Marks"
+        subtitle="The new sheet is validated first; old marks are deleted only if that succeeds"
+        size="md"
+        disableClose={replacingMarks}
+        footer={
+          replacingMarks ? undefined : replaceMarksError ? (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setReplaceMarksError(null);
+                  setNewMarksFile(null);
+                }}
+              >
+                Choose Another File
+              </Button>
+              <Button variant="primary" onClick={handleValidateAndReplaceMarks} disabled={!newMarksFile}>
+                <RotateCcw className="h-4 w-4" />
+                Retry
+              </Button>
+            </>
           ) : (
-            <div className="space-y-4">
-              <p className="text-xs text-muted-foreground">
-                Upload the replacement Student Marks Excel sheet (.xls, .xlsx). The sheet is validated FIRST; existing marks and attainment calculations will only be deleted once validation succeeds.
-              </p>
-
-              <FileUpload
-                label=""
-                accept=".xls,.xlsx"
-                file={newMarksFile}
-                onChange={setNewMarksFile}
-                theme="slate"
-                title="Click to select or drag & drop the new Marks sheet here."
-                description="Accepted formats: Excel (.xls, .xlsx) only"
-              />
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-border/20">
-                <Button variant="outline" onClick={() => setReplaceMarksUploadOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={!newMarksFile}
-                  onClick={handleValidateAndReplaceMarks}
-                  className="bg-[#890000] hover:bg-[#890000]/90 text-white"
-                >
-                  Validate &amp; Replace
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
+            <>
+              <Button variant="outline" onClick={() => setReplaceMarksUploadOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" disabled={!newMarksFile} onClick={handleValidateAndReplaceMarks}>
+                <UploadCloud className="h-4 w-4" />
+                Validate &amp; Replace
+              </Button>
+            </>
+          )
+        }
+      >
+        {replacingMarks ? (
+          <ExtractionProgress
+            icon={<Users className="h-7 w-7 text-primary absolute" />}
+            title="Validating New Marks Sheet"
+            notice="Validating student IDs and question columns. Old marks will only be replaced on success."
+            steps={MARKS_VALIDATION_STEPS}
+            currentStep={marksStepIdx}
+            elapsedSeconds={marksElapsedSeconds}
+          />
+        ) : replaceMarksError ? (
+          <ExtractionFailure
+            title="Validation Failed"
+            message={replaceMarksError}
+            note="Your existing marks and calculations were not modified or deleted."
+          />
+        ) : (
+          <FileUpload
+            label="New Student Marks sheet"
+            accept=".xls,.xlsx"
+            file={newMarksFile}
+            onChange={setNewMarksFile}
+            theme="slate"
+            title="Click to select or drag & drop the new Marks sheet here."
+            description="Accepted formats: Excel (.xls, .xlsx) only"
+          />
+        )}
       </Modal>
     </div>
   );

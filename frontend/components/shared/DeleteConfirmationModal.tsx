@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
-import { Modal } from "@/components/shared/Modal";
+import { Loader2, Trash2 } from "lucide-react";
+import { Modal, ModalError } from "@/components/shared/Modal";
 import { Button } from "@/components/shared/Button";
-import { TrashIcon } from "@/components/icons";
+import { Input } from "@/components/shared/Input";
 import { ApiError } from "@/services/apiClient";
 import {
   describeDeleteImpact,
@@ -92,86 +92,73 @@ export function DeleteConfirmationModal({
   const nameMatches = typedName.trim() === itemName.trim() && itemName.trim() !== "";
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose}>
-      <div className="flex flex-col items-center text-center pb-2 pt-4 px-2">
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#890000]/10">
-          <TrashIcon className="h-7 w-7 text-[#890000]" />
-        </div>
-        <h3 className="text-xl font-bold font-heading text-foreground mb-2">
-          {TITLES[kind]}
-        </h3>
-        <p className="text-gray-600 mb-3 font-body text-sm sm:text-base">
-          Are you sure you want to delete <span className="font-semibold text-foreground">&quot;{itemName}&quot;</span>?
-        </p>
-
-        <div className="w-full rounded-xl border border-red-200 bg-red-50/60 p-3 text-left text-xs sm:text-sm text-[#890000] font-body">
-          {loadingImpact ? (
-            <span className="flex items-center justify-center gap-2 text-slate-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Checking what will be deleted...
-            </span>
-          ) : current?.impact === null ? (
-            <span>
-              Could not load what will be deleted. Everything under this {kind} is deleted with it.
-              This cannot be undone.
-            </span>
-          ) : impactParts.length > 0 ? (
-            <span>
-              This deletes <span className="font-semibold">{impactParts.join(", ")}</span> along
-              with the {kind}. This cannot be undone.
-            </span>
-          ) : (
-            <span>Nothing else is stored under this {kind}. This cannot be undone.</span>
-          )}
-        </div>
-
-        <div className="w-full my-3 text-left">
-          <label
-            htmlFor="delete-confirm-name"
-            className="block text-xs font-medium text-slate-600 mb-1"
-          >
-            Please type <span className="font-semibold text-slate-900">&quot;{itemName}&quot;</span> to confirm:
-          </label>
-          <input
-            id="delete-confirm-name"
-            type="text"
-            value={typedName}
-            onChange={(e) => setTypedName(e.target.value)}
-            placeholder={itemName}
-            autoComplete="off"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#890000] focus:ring-1 focus:ring-[#890000]"
-          />
-        </div>
-
-        {error && (
-          <p className="mb-2 text-xs sm:text-sm text-red-600 font-medium">{error}</p>
-        )}
-        <div className="flex w-full justify-center gap-3 mt-4">
-          <Button
-            variant="cancel"
-            onClick={handleClose}
-            disabled={submitting}
-            className="flex-1 border-none transition-colors"
-          >
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      title={TITLES[kind]}
+      subtitle="This cannot be undone"
+      size="sm"
+      disableClose={submitting}
+      footer={
+        <>
+          <Button variant="outline" onClick={handleClose} disabled={submitting}>
             Cancel
           </Button>
           <Button
-            variant="primary"
+            variant="danger"
             onClick={handleDelete}
             disabled={submitting || loadingImpact || !nameMatches}
-            className="flex-1 bg-[#890000] hover:bg-[#890000]/90 text-white transition-colors disabled:opacity-50"
           >
             {submitting ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                <Loader2 className="h-4 w-4 animate-spin" />
                 Deleting...
               </>
             ) : (
-              "Delete"
+              <>
+                <Trash2 className="h-4 w-4" />
+                Delete
+              </>
             )}
           </Button>
-        </div>
+        </>
+      }
+    >
+      {error && <ModalError>{error}</ModalError>}
+
+      <p className="text-sm text-gray-600">
+        Are you sure you want to delete{" "}
+        <span className="font-semibold text-foreground">&quot;{itemName}&quot;</span>?
+      </p>
+
+      <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        {loadingImpact ? (
+          <span className="flex items-center gap-2 text-gray-500">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Checking what will be deleted...
+          </span>
+        ) : current?.impact === null ? (
+          <span>
+            Could not load what will be deleted. Everything under this {kind} is deleted with it.
+          </span>
+        ) : impactParts.length > 0 ? (
+          <span>
+            This deletes <span className="font-semibold">{impactParts.join(", ")}</span> along with
+            the {kind}.
+          </span>
+        ) : (
+          <span>Nothing else is stored under this {kind}.</span>
+        )}
       </div>
+
+      <Input
+        id="delete-confirm-name"
+        label={`Type "${itemName}" to confirm`}
+        value={typedName}
+        onChange={(e) => setTypedName(e.target.value)}
+        placeholder={itemName}
+        autoComplete="off"
+      />
     </Modal>
   );
 }

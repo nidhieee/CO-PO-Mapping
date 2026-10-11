@@ -14,10 +14,11 @@ Tasks owned by Manav. IDs match docs/PLAN.md. When a task is done: tick it here,
 - [ ] Upload handlers `async def` → plain `def`; read the upload synchronously with the size cap
 - [ ] Don't hold a DB session during LLM calls (load → close → extract → save in a new transaction)
 - [ ] Process-wide semaphore(1) around LLM calls
-- [ ] Stop launching `ollama serve`; add `/health/llm`; extraction endpoints return 503 when Ollama is down
+- [x] Stop launching `ollama serve`; add `/health/llm`; extraction endpoints return 503 when Ollama is down (done by Nidhi 2026-10-12 as T0.2a)
 - **Files:** `routes/course_policies.py`, `routes/questions.py`, `routes/marks.py`, `main.py`, `services/course_policy_service.py`, `services/question_service.py`, `modules/*/llm_client.py`
 - **Risks:** the upload request still takes minutes, so the browser or a proxy may time out (acceptable until T1.3); concurrent uploads queue behind the semaphore.
-- [ ] Tests: `GET /courses` < 200 ms during an extraction; app starts without Ollama
+- [ ] Tests: `GET /courses` < 200 ms during an extraction; ~~app starts without Ollama~~ (covered by `tests/test_t02a_llm.py`, T0.2a)
+- *Still with Manav:* plain `def` handlers, no DB session during LLM calls, the semaphore, and the latency test. T0.2a added `services/llm_health.py` (`require_llm()` is called right before `process_cp` / `process_qp`); it reads the model name and server from `modules/cp/llm_client.py`, so keep that in mind when merging the two clients (T0.11b).
 
 ## QF-4 Faster CP extraction and QF-5 CO-PO mapping accuracy
 ### 1. What we measured

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Card } from "@/components/shared/Card";
 import { InfoBadge } from "@/components/shared/InfoBadge";
 import { CardContextMenu } from "@/components/shared/CardContextMenu";
-import { UsersIcon, EditIcon, TrashIcon } from "@/components/icons";
+import { Users, Edit2, Trash2 } from "lucide-react";
 import type { Course } from "@/types/dashboard";
 import { courseLabel } from "@/lib/displayName";
 import { coursePath } from "@/lib/routes";
@@ -51,7 +51,7 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
               }}
               className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 hover:text-foreground transition-colors cursor-pointer text-left"
             >
-              <EditIcon className="h-4 w-4" /> Edit
+              <Edit2 className="h-4 w-4" /> Edit
             </button>
             <button
               onClick={(e) => {
@@ -61,7 +61,7 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
               }}
               className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[#890000] hover:bg-[#890000]/10 transition-colors cursor-pointer text-left"
             >
-              <TrashIcon className="h-4 w-4" /> Delete
+              <Trash2 className="h-4 w-4" /> Delete
             </button>
           </CardContextMenu>
         </div>
@@ -76,7 +76,7 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
 
         {/* Meta row */}
         <div className="mt-auto pt-5 flex items-center gap-1.5 text-sm font-medium text-gray-700 font-body">
-          <UsersIcon className="h-4 w-4 text-gray-500" />
+          <Users className="h-4 w-4 text-gray-500" />
           <span>
             {course.number_of_classes}{" "}
             {course.number_of_classes === 1 ? "Class" : "Classes"}
