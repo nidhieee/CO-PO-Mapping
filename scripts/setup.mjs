@@ -30,4 +30,4 @@ run("Backend dependencies", PYTHON, ["-m", "pip", "install", "-r", "backend/requ
 run("Frontend dependencies", "npm", ["install"], FRONTEND_DIR);
 
 console.log(colour.green("\n✔ Setup complete."));
-console.log("  Next: create backend/.env (see backend/.env.example), start Ollama (ollama serve), then run: npm run dev");
+console.log("  Next: create backend/.env (see backend/.env.example), then run: npm run dev  (start Ollama with `ollama serve` only when you need extraction)");

@@ -3,24 +3,23 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   FileText,
-  Clock,
-  CheckCircle2,
   AlertCircle,
   Loader2,
   UploadCloud,
   RotateCcw,
   ShieldCheck,
-  AlertTriangle,
 } from "lucide-react";
 import { Card } from "@/components/shared/Card";
 import { Button } from "@/components/shared/Button";
 import { Modal } from "@/components/shared/Modal";
+import { Input } from "@/components/shared/Input";
+import { ExtractionFailure, ExtractionProgress } from "@/components/shared/ExtractionStatus";
 import FileUpload from "@/components/shared/FileUpload";
 import { cn } from "@/lib/utils";
 import * as classesApi from "@/services/classes";
 import type { CoursePolicyReplaceImpact } from "@/services/classes";
 import type { CoursePolicySummary } from "@/services/coursePolicies";
-import { ApiError } from "@/services/apiClient";
+import { ApiError, isAiUnavailable } from "@/services/apiClient";
 import { useData } from "@/components/providers/DataProvider";
 import { CreatedAssessmentsList } from "./CreatedAssessmentsList";
 import type { CreateFromPolicyOutcome } from "./AssessmentGrid";
@@ -69,6 +68,8 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
   const [fileToUpload, setFileToUpload] = useState<File | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [extractionError, setExtractionError] = useState<string | null>(null);
+  // The failure was "Ollama is not running / model missing" (HTTP 503), not the document
+  const [aiUnavailable, setAiUnavailable] = useState(false);
   // Set once the replace succeeds: the assessment cards created from the new CP
   const [outcome, setOutcome] = useState<CreateFromPolicyOutcome | null>(null);
   const [currentStepIdx, setCurrentStepIdx] = useState(0);
@@ -197,6 +198,7 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
       await loadPolicy();
     } catch (err) {
       setExtracting(false);
+      setAiUnavailable(isAiUnavailable(err));
       setExtractionError(
         err instanceof ApiError
           ? err.message
@@ -304,220 +306,141 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
         </div>
       )}
 
-      {/* ─── Warning Modal: Permanent Deletion Confirmation ─── */}
-      <Modal isOpen={warningOpen} onClose={() => setWarningOpen(false)}>
-        <div className="p-4 sm:p-6 space-y-5">
-          <div className="flex flex-col items-center text-center">
-            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-[#890000]">
-              <AlertTriangle className="h-6 w-6" />
-            </div>
-            <h3 className="text-lg font-bold font-heading text-foreground">
-              Replace Course Policy
-            </h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Replacing the course policy permanently deletes all data in this class:
-            </p>
-          </div>
-
-          {/* Counts from replace-impact */}
-          {loadingImpact ? (
-            <div className="flex items-center justify-center py-6 text-slate-500 gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              <span className="text-xs">Calculating impact...</span>
-            </div>
-          ) : impactCounts ? (
-            <div className="rounded-xl border border-red-200 bg-red-50/60 p-4 space-y-2 text-xs text-slate-700">
-              <ul className="space-y-1.5 list-disc list-inside">
-                <li>
-                  <span className="font-semibold text-slate-900">{impactCounts.assessments}</span> assessments &amp; questions ({impactCounts.questions})
-                </li>
-                <li>
-                  <span className="font-semibold text-slate-900">{impactCounts.marks_uploads}</span> marks uploads &amp; {impactCounts.student_marks} student marks
-                </li>
-                <li>
-                  <span className="font-semibold text-slate-900">{impactCounts.students}</span> student records enrolled in class
-                </li>
-                <li>
-                  <span className="font-semibold text-slate-900">{impactCounts.calculations}</span> attainment calculations
-                </li>
-                <li>
-                  <span className="font-semibold text-slate-900">{impactCounts.reports}</span> generated report files &amp; records
-                </li>
-              </ul>
-            </div>
-          ) : null}
-
-          {/* Confirmation Input */}
-          <div className="space-y-2">
-            <label className="block text-xs font-medium text-slate-700">
-              Type <span className="font-semibold text-slate-900">&quot;{resolvedClassName}&quot;</span> to enable replacement:
-            </label>
-            <input
-              type="text"
-              value={typedConfirmation}
-              onChange={(e) => setTypedConfirmation(e.target.value)}
-              placeholder={resolvedClassName}
-              className="w-full rounded-xl border border-border/60 bg-white px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary focus:ring-1 focus:ring-primary min-h-[44px]"
-            />
-          </div>
-
-          {/* Modal Actions */}
-          <div className="flex justify-end gap-2 pt-2 border-t border-border/20">
-            <Button
-              variant="outline"
-              onClick={() => setWarningOpen(false)}
-            >
+      {/* ─── Replace: what will be deleted + typed confirmation ─── */}
+      <Modal
+        isOpen={warningOpen}
+        onClose={() => setWarningOpen(false)}
+        title="Replace Course Policy"
+        subtitle="This cannot be undone"
+        size="sm"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setWarningOpen(false)}>
               Cancel
             </Button>
             <Button
-              variant="primary"
+              variant="danger"
               disabled={!isConfirmationMatched || loadingImpact}
               onClick={handleConfirmWarning}
-              className="bg-[#890000] hover:bg-[#890000]/90 text-white"
             >
               Replace
             </Button>
-          </div>
+          </>
+        }
+      >
+        <p className="text-sm text-gray-600">
+          Replacing the course policy permanently deletes all data in this class:
+        </p>
+
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {loadingImpact ? (
+            <span className="flex items-center gap-2 text-gray-500">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Checking what will be deleted...
+            </span>
+          ) : impactCounts ? (
+            <ul className="space-y-1 list-disc list-inside">
+              <li>
+                <span className="font-semibold">{impactCounts.assessments}</span> assessments &amp; questions ({impactCounts.questions})
+              </li>
+              <li>
+                <span className="font-semibold">{impactCounts.marks_uploads}</span> marks uploads &amp; {impactCounts.student_marks} student marks
+              </li>
+              <li>
+                <span className="font-semibold">{impactCounts.students}</span> student records enrolled in class
+              </li>
+              <li>
+                <span className="font-semibold">{impactCounts.calculations}</span> attainment calculations
+              </li>
+              <li>
+                <span className="font-semibold">{impactCounts.reports}</span> generated report files &amp; records
+              </li>
+            </ul>
+          ) : null}
         </div>
+
+        <Input
+          id="replace-cp-confirm"
+          label={`Type "${resolvedClassName}" to confirm`}
+          value={typedConfirmation}
+          onChange={(e) => setTypedConfirmation(e.target.value)}
+          placeholder={resolvedClassName}
+          autoComplete="off"
+        />
       </Modal>
 
-      {/* ─── Upload & Extraction Modal ─── */}
-      <Modal isOpen={uploadModalOpen} onClose={() => !extracting && setUploadModalOpen(false)}>
-        <div className="p-4 sm:p-6 space-y-5">
-          <div className="flex items-center justify-between border-b border-border/20 pb-3">
-            <h3 className="text-lg font-semibold text-foreground">Replace Course Policy</h3>
-          </div>
-
-          {outcome ? (
-            <div className="space-y-4">
-              <CreatedAssessmentsList created={outcome.created} warning={outcome.warning} />
-              <div className="flex justify-end pt-3 border-t border-border/20">
-                <Button
-                  variant="primary"
-                  onClick={() => setUploadModalOpen(false)}
-                  className="bg-[#890000] hover:bg-[#890000]/90 text-white"
-                >
-                  Done
-                </Button>
-              </div>
-            </div>
-          ) : extracting ? (
-            <div className="py-6 px-2 flex flex-col items-center text-center space-y-6">
-              <div className="relative flex items-center justify-center">
-                <div className="h-16 w-16 rounded-full border-4 border-primary/20 border-t-primary animate-spin" />
-                <FileText className="h-7 w-7 text-primary absolute" />
-              </div>
-
-              <div className="space-y-2">
-                <h4 className="text-base font-semibold text-foreground">
-                  Extracting Course Policy
-                </h4>
-                <p className="text-xs font-medium text-amber-600 bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-200">
-                  ⚠️ This can take up to a few minutes. Don&apos;t close or leave this tab.
-                </p>
-              </div>
-
-              {/* Sequential Steps List */}
-              <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-left space-y-2 text-xs">
-                {EXTRACTION_STEPS.map((stepName, idx) => {
-                  const isDone = idx < currentStepIdx;
-                  const isCurrent = idx === currentStepIdx;
-                  return (
-                    <div
-                      key={stepName}
-                      className={cn(
-                        "flex items-center gap-2.5 py-1 px-2 rounded-lg transition-colors",
-                        isCurrent && "bg-primary/10 text-primary font-medium",
-                        isDone && "text-emerald-700",
-                        !isDone && !isCurrent && "text-slate-400"
-                      )}
-                    >
-                      {isDone ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      ) : isCurrent ? (
-                        <Loader2 className="h-3.5 w-3.5 text-primary animate-spin shrink-0" />
-                      ) : (
-                        <Clock className="h-3.5 w-3.5 text-slate-300 shrink-0" />
-                      )}
-                      <span>{stepName}</span>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Elapsed Timer */}
-              <div className="flex items-center gap-2 text-xs font-mono text-muted-foreground bg-slate-100 px-3 py-1 rounded-full">
-                <Clock className="h-3.5 w-3.5" />
-                <span>
-                  Elapsed: {Math.floor(elapsedSeconds / 60)}:
-                  {(elapsedSeconds % 60).toString().padStart(2, "0")}
-                </span>
-              </div>
-            </div>
-          ) : extractionError ? (
-            <div className="space-y-4 py-2">
-              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-red-800 space-y-2 text-sm">
-                <div className="flex items-center gap-2 font-semibold">
-                  <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
-                  <span>Extraction Failed</span>
-                </div>
-                <p className="text-xs text-red-700">{extractionError}</p>
-                <p className="text-xs text-emerald-800 font-medium bg-emerald-50 p-2 rounded-lg border border-emerald-200">
-                  ✓ Confirmed: Your existing class data was not modified or deleted.
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setFileToUpload(null);
-                    setExtractionError(null);
-                  }}
-                >
-                  Choose Another File
-                </Button>
-                <Button
-                  variant="primary"
-                  onClick={handleExtractAndReplace}
-                  className="gap-1.5 bg-[#890000] hover:bg-[#890000]/90 text-white"
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  Retry
-                </Button>
-              </div>
-            </div>
+      {/* ─── Replace: upload, extraction, result ─── */}
+      <Modal
+        isOpen={uploadModalOpen}
+        onClose={() => setUploadModalOpen(false)}
+        title="Replace Course Policy"
+        subtitle={
+          outcome
+            ? "The course policy was replaced"
+            : "The new file is extracted first; class data is deleted only if that succeeds"
+        }
+        size="md"
+        disableClose={extracting}
+        footer={
+          outcome ? (
+            <Button variant="primary" onClick={() => setUploadModalOpen(false)}>
+              Done
+            </Button>
+          ) : extracting ? undefined : extractionError ? (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setFileToUpload(null);
+                  setExtractionError(null);
+                }}
+              >
+                Choose Another File
+              </Button>
+              <Button variant="primary" onClick={handleExtractAndReplace}>
+                <RotateCcw className="h-4 w-4" />
+                Retry
+              </Button>
+            </>
           ) : (
-            <div className="space-y-4">
-              <p className="text-xs text-slate-600">
-                Upload the replacement Course Policy PDF. The system will extract it first; existing class data will only be deleted once extraction succeeds.
-              </p>
-
-              <FileUpload
-                accept=".pdf"
-                onChange={(f: File | null) => setFileToUpload(f)}
-                file={fileToUpload}
-                label="Select New Course Policy PDF"
-                description="Upload the updated PDF document (up to 25MB)"
-              />
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-border/20">
-                <Button variant="outline" onClick={() => setUploadModalOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  disabled={!fileToUpload}
-                  onClick={handleExtractAndReplace}
-                  className="gap-2 bg-[#890000] hover:bg-[#890000]/90 text-white"
-                >
-                  <UploadCloud className="h-4 w-4" />
-                  Extract &amp; Replace
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
+            <>
+              <Button variant="outline" onClick={() => setUploadModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" disabled={!fileToUpload} onClick={handleExtractAndReplace}>
+                <UploadCloud className="h-4 w-4" />
+                Extract &amp; Replace
+              </Button>
+            </>
+          )
+        }
+      >
+        {outcome ? (
+          <CreatedAssessmentsList created={outcome.created} warning={outcome.warning} />
+        ) : extracting ? (
+          <ExtractionProgress
+            icon={<FileText className="h-7 w-7 text-primary absolute" />}
+            title="Extracting Course Policy"
+            notice="This can take up to a few minutes. Don't close or leave this tab."
+            steps={EXTRACTION_STEPS}
+            currentStep={currentStepIdx}
+            elapsedSeconds={elapsedSeconds}
+          />
+        ) : extractionError ? (
+          <ExtractionFailure
+            title={aiUnavailable ? "AI service unavailable" : "Extraction Failed"}
+            message={extractionError}
+            note="Your existing class data was not modified or deleted."
+          />
+        ) : (
+          <FileUpload
+            accept=".pdf"
+            onChange={(f: File | null) => setFileToUpload(f)}
+            file={fileToUpload}
+            label="New Course Policy PDF"
+            description="Upload the updated PDF document (up to 25MB)"
+          />
+        )}
       </Modal>
     </Card>
   );

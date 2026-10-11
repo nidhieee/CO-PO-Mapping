@@ -9,10 +9,7 @@ from io import BytesIO
 from pathlib import Path
 import hmac
 import os
-import subprocess
-import time
 
-import requests
 from sqlalchemy import text
 
 from database import engine
@@ -25,6 +22,7 @@ from services.errors import (
     AIExtractionError,
     CalculationFailureError,
     ConflictError,
+    LLMUnavailableError,
     NotFoundError,
     OwnershipMismatchError,
     ParsingFailureError,
@@ -33,6 +31,7 @@ from services.errors import (
     ServiceError,
     UnsupportedFileTypeError,
 )
+from services import llm_health
 from services.file_utils import read_upload_limited
 
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -74,6 +73,7 @@ _SERVICE_ERROR_STATUS = {
     UnsupportedFileTypeError: 415,
     ParsingFailureError: 422,
     AIExtractionError: 502,
+    LLMUnavailableError: 503,
     CalculationFailureError: 422,
     ReportGenerationError: 500,
     PayloadTooLargeError: 413,
@@ -139,63 +139,9 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
     )
 
 
-OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip('/')
-OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/tags"
-OLLAMA_START_TIMEOUT_SECONDS = 30
-
-def _verify_model_exists(tags_data: dict) -> None:
-    model_name = os.environ.get("OLLAMA_MODEL", "qwen2.5:7b")
-    models = [m.get("name") for m in tags_data.get("models", [])]
-    has_model = any(m == model_name or m.startswith(model_name + ":") for m in models)
-    if not has_model:
-        raise RuntimeError(f"Model '{model_name}' not found in local Ollama. Please run: ollama pull {model_name}")
-
-def ensure_ollama_running() -> None:
-    """Start Ollama if needed and fail fast if it cannot become ready."""
-    try:
-        response = requests.get(OLLAMA_URL, timeout=5)
-        if response.ok:
-            _verify_model_exists(response.json())
-            return
-    except requests.RequestException:
-        pass
-
-    try:
-        ollama_env = os.environ.copy()
-        if "OLLAMA_MODELS" in os.environ:
-            ollama_env["OLLAMA_MODELS"] = os.environ["OLLAMA_MODELS"]
-
-        subprocess.Popen(
-            ["ollama", "serve"],
-            env=ollama_env,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
-    except FileNotFoundError as exc:
-        raise RuntimeError("Could not find the 'ollama' executable on PATH.") from exc
-
-    deadline = time.time() + OLLAMA_START_TIMEOUT_SECONDS
-    while time.time() < deadline:
-        try:
-            response = requests.get(OLLAMA_URL, timeout=2)
-            if response.ok:
-                _verify_model_exists(response.json())
-                return
-        except requests.RequestException:
-            pass
-        time.sleep(1)
-
-    raise RuntimeError(
-        "Ollama did not become ready within the timeout. Start it manually with "
-        "`ollama serve`, make sure the model is pulled (`ollama pull qwen2.5:7b`), "
-        "and check that OLLAMA_MODELS in backend/.env points to a valid models directory."
-    )
-
-
-@app.on_event("startup")
-def startup_event() -> None:
-    ensure_ollama_running()
+# The backend never checks for, starts or stops Ollama at startup (T0.2a):
+# it must come up with Ollama stopped. Extraction endpoints check for it
+# when they are called — see services/llm_health.py and GET /health/llm.
 
 
 # Setup CORS to allow Next.js frontend to communicate
@@ -237,6 +183,17 @@ async def health_db():
         return {"database": "ok"}
     except Exception:
         raise HTTPException(status_code=503, detail="Database unavailable")
+
+
+@app.get("/health/llm")
+def health_llm():
+    """
+    Whether extraction can run right now: asks Ollama's /api/tags (3 s
+    timeout) if it is up and has the extraction model. Always answers 200;
+    read `status`. The app itself does not need Ollama to run.
+    """
+    state = llm_health.check_llm()
+    return {"status": state["status"], "model": state["model"], "model_found": state["model_found"]}
 
 
 # ── Legacy endpoints (/extract, /attainment, /attainment/report) ────

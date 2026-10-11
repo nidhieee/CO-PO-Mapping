@@ -1,4 +1,4 @@
-import { FormModal } from "@/components/shared/FormModal";
+import { Modal } from "@/components/shared/Modal";
 import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
 import { FormEvent, useState } from "react";
@@ -84,26 +84,27 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
   };
 
   return (
-    <FormModal
+    <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Add New Assessment"
+      title="Add Assessment"
       subtitle="Enter the assessment details"
+      size="md"
       onSubmit={handleSubmit}
       disableClose={submitting}
       footer={
         <>
-          <Button type="button" variant="cancel" onClick={onClose} disabled={submitting}>
+          <Button type="button" variant="outline" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
           <Button type="submit" variant="primary" disabled={submitting || !isFormValid}>
             {submitting ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                <Loader2 className="h-4 w-4 animate-spin" />
                 Adding...
               </>
             ) : (
-              "Create Assessment"
+              "Add Assessment"
             )}
           </Button>
         </>
@@ -116,8 +117,8 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
           value={name}
           placeholder="e.g. Midterm Exam"
           onChange={(e) => { setName(e.target.value); if (error) setError(""); }}
+          error={error || undefined}
         />
-        {error && <p className="text-xs text-red-500 font-medium -mt-2">{error}</p>}
 
         <CustomSelect
           id="add-asmt-type"
@@ -147,6 +148,6 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
           onChange={setAssessmentDate}
           placeholder="Select assessment date"
         />
-    </FormModal>
+    </Modal>
   );
 }

@@ -15,21 +15,20 @@ def test_legacy_routes_disabled_by_default():
     """Verify S-02/S-03 & D-16: /extract, /attainment, and /attainment/report return 404 by default."""
     with patch.dict(os.environ, {}, clear=False):
         os.environ.pop("ENABLE_LEGACY_ROUTES", None)
-        with patch("main.ensure_ollama_running", return_value=None):
-            from main import app
-            client = TestClient(app, raise_server_exceptions=False)
-            
-            # /extract -> 404
-            res_extract = client.post("/extract")
-            assert res_extract.status_code == 404
+        from main import app
+        client = TestClient(app, raise_server_exceptions=False)
+        
+        # /extract -> 404
+        res_extract = client.post("/extract")
+        assert res_extract.status_code == 404
 
-            # /attainment -> 404
-            res_attainment = client.post("/attainment")
-            assert res_attainment.status_code == 404
+        # /attainment -> 404
+        res_attainment = client.post("/attainment")
+        assert res_attainment.status_code == 404
 
-            # /attainment/report -> 404
-            res_report = client.get("/attainment/report")
-            assert res_report.status_code == 404
+        # /attainment/report -> 404
+        res_report = client.get("/attainment/report")
+        assert res_report.status_code == 404
 
 
 def test_api_key_check_constant_time():

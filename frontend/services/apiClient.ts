@@ -112,3 +112,9 @@ export async function apiGetBlob(path: string): Promise<Blob> {
   }
   return response.blob();
 }
+
+/** HTTP 503 from an extraction endpoint: Ollama is not running, or the model
+ * is missing. The message says what to do; the same request can be retried. */
+export function isAiUnavailable(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 503;
+}

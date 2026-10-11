@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from models import Document, Question, QuestionCOMapping
 from modules.qp.qp_service import process_qp
+from services import llm_health
 from services.assessment_service import get_assessment
 from services.course_policy_service import get_course_policy
 from services.errors import NotFoundError, OwnershipMismatchError
@@ -81,6 +82,9 @@ def process_and_persist_questions(
     ]
 
     # 1. Extract/parse first. If it fails, raises exception before any changes.
+    # Ollama down or model missing -> 503 before anything is extracted or changed
+    llm_health.require_llm()
+
     result = process_qp(content, filename, validated_cos=validated_cos)
     qp_parsed = result.get("parsed_data") or {}
     validation = result.get("validation") or {}

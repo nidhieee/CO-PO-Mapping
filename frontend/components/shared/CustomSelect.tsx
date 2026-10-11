@@ -147,7 +147,7 @@ export function CustomSelect({
         aria-expanded={isOpen}
         aria-label={label ?? placeholder}
         className={cn(
-          "flex w-full items-center justify-between rounded-lg border bg-white px-3.5 py-2.5 text-sm transition-all duration-200 min-h-[44px] cursor-pointer",
+          "flex w-full items-center justify-between rounded-xl border bg-white px-4 py-2.5 text-sm transition-all duration-200 min-h-[44px] cursor-pointer",
           "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/20",
           isOpen
             ? "border-primary/50 ring-2 ring-primary/20"

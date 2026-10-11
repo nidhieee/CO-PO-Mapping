@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { MoreVerticalIcon } from "@/components/icons";
+import { MoreVertical } from "lucide-react";
 
 interface CardContextMenuProps {
   children: ReactNode; // The buttons for the menu
@@ -62,7 +62,7 @@ export function CardContextMenu({ children }: CardContextMenuProps) {
           aria-label="Options"
           aria-expanded={menuOpen}
         >
-          <MoreVerticalIcon className="h-4 w-4" />
+          <MoreVertical className="h-4 w-4" />
         </button>
         
         {menuOpen && (

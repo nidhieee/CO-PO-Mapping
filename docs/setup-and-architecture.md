@@ -107,7 +107,11 @@ frontend/
 - **Renames:** changing an abbreviation (or an assessment's name) changes the slug. A page showing that record replaces its URL with the new slug (`router.replace`); links copied before the rename show "not found".
 - A course slug can never be `dashboard` (or another top-level route): reserved words get a "-2" suffix.
 
-**Modal close button:** every modal and wizard uses `components/shared/ModalCloseButton.tsx`. Its circular background is always visible and does not change on hover; only the × rotates 90° on hover/focus and back (400 ms ease), and not at all under `prefers-reduced-motion`. The shared `Modal` renders it in the title bar, or in the top-right corner when there is no title.
+**Modals (one structure, DEC-35):** every modal, dialog and wizard is built with `components/shared/Modal.tsx`: a header (title, optional subtitle, the shared close button, divider), a scrolling body (24px padding, 16px between fields) and a footer (divider; secondary button left of the primary). Sizes are `sm` (confirmations, 440px), `md` (forms and upload dialogs, 600px) and `lg` (the account panel, 960px); height is capped at 90vh and the backdrop is the same everywhere. Passing `onSubmit` makes body and footer one form. Fields use the shared `Input`, `CustomSelect`, `CustomDatePicker` and `DisplayNameChoice`; a dialog-level error is `ModalError`; destructive actions use `Button variant="danger"`; extraction dialogs share `ExtractionProgress` / `ExtractionFailure` (`components/shared/ExtractionStatus.tsx`). Titles follow "Add <thing>" / "Edit <thing>". The old native-`<dialog>` modal and `FormModal` are gone.
+
+**Modal close button:** `components/shared/ModalCloseButton.tsx`, rendered by `Modal` in every header: a primary-red circle with a white × that looks the same on hover; only the × rotates 90° on hover/focus and back (300 ms ease-out), and not at all under `prefers-reduced-motion`.
+
+**Icons:** `lucide-react` only. The single hand-drawn SVG is the app logo (`components/icons/index.tsx`).
 
 **State management:** `DataProvider.tsx` keeps `courses`, `classes` and `assessments` as `Record<UUID, …>` maps. On mount it fetches all courses, then in parallel each course's classes, then in parallel each class's assessments (N+1 load; see T4.5 for the planned dashboard endpoint). CRUD actions call the real API and merge the response back into local state.
 
@@ -131,19 +135,20 @@ frontend/
 
 **Prerequisites:** Python 3.11+ (pinned in `.python-version` once T0.1 is done), Node.js 18+, Ollama installed with `qwen2.5:7b` pulled, a Supabase project.
 
-**Quick start (OPS-02, DEC-31):** start Ollama (`ollama serve`), then run `npm run dev` from the repo root; run `npm run setup` once on a new machine.
+**Quick start (OPS-02, DEC-31):** run `npm run dev` from the repo root; run `npm run setup` once on a new machine. Ollama is optional to start the app; start it yourself (`ollama serve`) only when you need extraction.
 
 - The repo root has a small private `package.json` whose only dependency is `tree-kill` (run `npm install` in the root once). `npm run setup` runs `python -m pip install -r backend/requirements.txt` and `npm install` in `frontend/`.
-- `npm run dev` (`scripts/dev.mjs`) starts **only** the backend (`<PYTHON> -m uvicorn main:app --reload --port <BACKEND_PORT>` in `backend/`) and the frontend (`npm run dev` in `frontend/`). It never starts or stops Ollama.
+- `npm run dev` (`scripts/dev.mjs`) starts **only** the backend (`<PYTHON> -m uvicorn main:app --reload --port <BACKEND_PORT>` in `backend/`) and the frontend (`npm run dev` in `frontend/`). It has nothing to do with Ollama: it never checks for, starts or stops it.
 - Before starting it checks: Python is available, `backend/.env` exists, `frontend/node_modules` exists, and both ports are free. Each failed check prints a one-line fix (for a busy port: the PID and `taskkill /PID <pid> /T /F`) and nothing is started.
-- It then calls `<OLLAMA_URL>/api/tags`. If Ollama is unreachable it prints a yellow warning and continues. Note: until T0.2 the backend's own startup (`main.py`) still tries to launch `ollama serve` when Ollama is not reachable, and fails if it cannot (B-19).
+- **Ollama is optional (T0.2a).** The backend starts with Ollama stopped and never launches it; nothing in the codebase spawns a process. `GET /health/llm` returns `{"status": "ok" | "unavailable", "model": <name>, "model_found": bool}` by calling Ollama's `/api/tags` with a 3 s timeout (`backend/services/llm_health.py`; always HTTP 200). The Course Policy and Question Paper uploads make the same check right before extracting: Ollama unreachable → 503 "AI service is not running. Start Ollama (ollama serve) and try again."; model missing → 503 "Model <name> not found in Ollama. Check OLLAMA_MODELS or run: ollama pull <name>." Nothing is extracted or saved in either case. The class wizard's step 2, "Replace course policy" and the Question Paper extract/replace show that message under "AI service unavailable" with a Retry button.
 - Log lines are prefixed with a coloured `[backend]` / `[frontend]`. Once the backend answers on `/docs` (waits up to 60 s) both URLs are printed.
 - Ctrl+C, closing the terminal, or either process exiting kills both process trees and prints what stopped. A second Ctrl+C forces exit.
-- Optional machine-specific settings live in a gitignored root `.env.dev` (documented in `.env.dev.example`): `PYTHON` (default `python` on Windows, `python3` elsewhere), `BACKEND_PORT` (8000), `FRONTEND_PORT` (3000), `OLLAMA_URL` (`http://127.0.0.1:11434`, used only for the check). A non-default `BACKEND_PORT` is passed to the frontend as `NEXT_PUBLIC_API_BASE_URL`; a non-default `FRONTEND_PORT` is blocked by the backend's CORS list (S-11).
+- Optional machine-specific settings live in a gitignored root `.env.dev` (documented in `.env.dev.example`): `PYTHON` (default `python` on Windows, `python3` elsewhere), `BACKEND_PORT` (8000), `FRONTEND_PORT` (3000). A non-default `BACKEND_PORT` is passed to the frontend as `NEXT_PUBLIC_API_BASE_URL`; a non-default `FRONTEND_PORT` is blocked by the backend's CORS list (S-11).
 - `frontend/next.config.ts` pins `turbopack.root` and `outputFileTracingRoot` to the `frontend/` folder, so the root `package.json` / lockfile cannot be mistaken for the workspace root (which causes the "React Client Manifest" error).
 
 **Troubleshooting:**
 - *Port busy:* run the `taskkill /PID <pid> /T /F` command that `npm run dev` prints; an earlier backend or frontend is usually still running.
+- *"AI service is not running" when extracting:* start Ollama (`ollama serve`) and press Retry; `GET /health/llm` shows what the backend sees.
 - *Ollama shows no models:* check `OLLAMA_MODELS`. It must point at the folder holding the models and be set for the terminal that runs `ollama serve`; pull the model (`ollama pull qwen2.5:7b`) only if it really is missing.
 - *Frontend stuck* (blank page, endless compiling, "React Client Manifest" error): stop `npm run dev`, delete `frontend/.next`, start again.
 
@@ -190,7 +195,7 @@ Tests run with `pytest` from the repository root:
 python -m pytest backend/tests -q
 ```
 - **Database isolation:** All tests use `DATABASE_URL` via the `db_session` fixture in `backend/tests/conftest.py`. Each test runs inside a connection with a nested savepoint (`join_transaction_mode="create_savepoint"`). When the test completes, the outer transaction is rolled back, guaranteeing zero residual rows in the database.
-- **LLM isolation:** Tests do not require or call Ollama. App startup Ollama checks are bypassed in tests via `conftest.py`, and `FakeLLMProvider` intercepts CP and QP calls to return recorded synthetic JSON responses from `backend/tests/fixtures/`.
+- **LLM isolation:** Tests do not require or call Ollama. There is no startup Ollama check any more (T0.2a); `conftest.py` makes the per-extraction availability check answer "ok", and `FakeLLMProvider` intercepts CP and QP calls to return recorded synthetic JSON responses from `backend/tests/fixtures/`.
 - **Data factories:** Helper factories (`make_course`, `make_class`, `make_assessment`, `make_questions`) in `conftest.py` eliminate repetitive model boilerplate across tests.
 
 ### 2.7 Resetting data
@@ -205,7 +210,7 @@ python backend/scripts/reset_data.py
 ## 3. Known issues
 
 - **B-16** — Upload routes block the event loop for minutes during LLM extraction. → [PLAN.md T0.2](PLAN.md)
-- **B-19** — The API refuses to start unless Ollama is running. → [PLAN.md T0.2](PLAN.md)
+- **B-19** — The API refuses to start unless Ollama is running. → fixed by [PLAN.md T0.2a](PLAN.md) (DONE 2026-10-12)
 - **B-23** — `requests` is missing from requirements; no pinned versions; `.xls` needs `xlrd` not listed. → [PLAN.md T0.1](PLAN.md)
 - **S-01** — No login or permission checks on any endpoint. → [PLAN.md T1.1](PLAN.md)
 - **S-02** — API key is publicly visible in browser JavaScript. → [PLAN.md T0.9](PLAN.md)
@@ -235,3 +240,6 @@ python backend/scripts/reset_data.py
 | 2026-10-11 | Repo hygiene and CI enforcement: untracked generated files (`backend/output/Attainment_Report.xlsx`, `frontend/tsconfig.tsbuildinfo`), purged dead code (`excel_utils`, `text_normalizer`, `_resolve_question_hierarchy`), added module logging replacing prints, resolved 4 ESLint errors, and removed `continue-on-error` from CI workflow (T0.11, fixes B-28). | PLAN.md T0.11, B-28 |
 | 2026-10-11 | OPS-02: one-command dev startup. Root `package.json` with `npm run dev` / `npm run setup` (`scripts/dev.mjs`, `scripts/setup.mjs`), optional root `.env.dev`, preflight checks, prefixed logs, both process trees killed on exit; Ollama is started separately (DEC-31). `next.config.ts` pins Turbopack's root to `frontend/`. Added Quick start and Troubleshooting. | PLAN.md OPS-02 |
 | 2026-10-12 | UX-04 (DEC-34): URLs use readable slugs (`/dm/btech-aids-a/mt-1`) built by `lib/routes.ts` and resolved by `useRouteRecords` plus the backend's by-slug lookups; ids no longer appear in the address bar. `ModalCloseButton` restyled (static background, rotating ×) and shown by the shared `Modal` even without a title. | PLAN.md UX-04 |
+| 2026-10-12 | T0.2a (fixes B-19): Ollama is optional. Startup Ollama check and `ollama serve` launch removed from `main.py`; `GET /health/llm` added; CP/QP uploads answer 503 with a clear message when Ollama is down or the model is missing; `npm run dev` no longer checks for Ollama; the UI shows the message with a Retry button. | PLAN.md T0.2a |
+| 2026-10-12 | Modal close button restyled: primary-red circle with a white ×, unchanged on hover; the × alone rotates 90° on hover/focus via CSS (`.modal-close-button` in `globals.css`, 250 ms, transform only), not at all under `prefers-reduced-motion`. `<html>` gained `data-scroll-behavior="smooth"` to silence Next.js's scroll-behavior warning. | UX-04 follow-up |
+| 2026-10-12 | UI consistency pass (DEC-35): one shared `Modal` structure for every modal, dialog and wizard (header / scrolling body / footer, sm-md-lg widths, 90vh cap, one backdrop), `FormModal` and the native-dialog modal removed, "Add / Edit <thing>" titles, shared `ModalError`, `ExtractionProgress` / `ExtractionFailure` and a `danger` button variant; custom inline-SVG icons replaced with `lucide-react` (only the logo SVG remains); close button rotation tuned (300 ms ease-out). | DEC-35 |
