@@ -16,6 +16,7 @@ error) with the authoritative Class year.
 """
 
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 from uuid import UUID
@@ -40,9 +41,11 @@ from models import (
     Report,
     Student,
     StudentMark,
+    User,
 )
+from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
 from modules.cp.cp_service import process_cp
-from services import assessment_service, llm_health
+from services import access, assessment_service, llm_health, provenance
 from services.class_service import get_class
 from services.errors import NotFoundError
 from services.file_utils import guess_mime_type, normalize_strength, sha256_hex
@@ -55,10 +58,10 @@ def _report_path(report_id: UUID) -> Path:
     return REPORTS_DIR / f"{report_id}.xlsx"
 
 
-def get_replace_impact(db: Session, class_id: UUID) -> dict[str, int]:
+def get_replace_impact(db: Session, user: User, class_id: UUID) -> dict[str, int]:
     """Returns counts of all dependent entities under a Class that would be wiped
     if its Course Policy is replaced."""
-    get_class(db, class_id)
+    get_class(db, user, class_id)
 
     assessments = db.scalar(
         select(func.count(Assessment.id)).where(Assessment.class_id == class_id)
@@ -184,7 +187,7 @@ def _wipe_class_dependent_data(db: Session, class_id: UUID) -> None:
 
 
 def process_and_persist_course_policy(
-    db: Session, *, class_id: UUID, content: bytes, filename: str
+    db: Session, user: User, *, class_id: UUID, content: bytes, filename: str
 ) -> tuple[CoursePolicy, dict]:
     """Runs the CP pipeline first. If successful, wipes any existing CP and dependent
     data under `class_id` in ONE transaction, then saves the new CP and creates
@@ -193,7 +196,7 @@ def process_and_persist_course_policy(
     The created assessments and any "no scheme" warning are exposed on the
     returned policy as `auto_assessments` / `assessment_warning`.
     """
-    klass = get_class(db, class_id)
+    klass = get_class(db, user, class_id)
 
     # 0. Ollama down or model missing -> 503 before anything is extracted or changed
     llm_health.require_llm()
@@ -202,6 +205,8 @@ def process_and_persist_course_policy(
     result = process_cp(content, filename)
     cp_parsed = result.get("parsed_data") or {}
     validation = result.get("validation") or {}
+    # Which step produced what, recorded on each saved row (T1.2)
+    methods = provenance.cp_methods(content, filename)
 
     # 2. On extraction success: wipe all previous class data if any exists
     _wipe_class_dependent_data(db, class_id)
@@ -234,6 +239,7 @@ def process_and_persist_course_policy(
         raw_extraction=cp_parsed,
         assessment_scheme=cp_parsed.get("assessment_scheme") or [],
         status="VALID" if validation.get("valid") else "NEEDS_REVIEW",
+        review_status=REVIEW_DRAFT,
     )
     db.add(policy)
     db.flush()
@@ -246,6 +252,7 @@ def process_and_persist_course_policy(
         row = CourseOutcome(
             course_policy_id=policy.id, class_id=class_id,
             code=code, description=co.get("description") or "", display_order=i,
+            provenance=provenance.for_outcome(co),
         )
         db.add(row)
         co_by_code[code] = row
@@ -258,6 +265,7 @@ def process_and_persist_course_policy(
         row = ProgramOutcome(
             course_policy_id=policy.id,
             code=code, description=po.get("description") or "", display_order=i,
+            provenance=provenance.for_outcome(po, from_regex=methods["po_regex"]),
         )
         db.add(row)
         po_by_code[code] = row
@@ -270,6 +278,7 @@ def process_and_persist_course_policy(
         row = ProgramSpecificOutcome(
             course_policy_id=policy.id,
             code=code, description=pso.get("description") or "", display_order=i,
+            provenance=provenance.for_outcome(pso, from_regex=methods["pso_regex"]),
         )
         db.add(row)
         pso_by_code[code] = row
@@ -290,15 +299,20 @@ def process_and_persist_course_policy(
                 continue
             po_row = po_by_code.get(target_code)
             pso_row = pso_by_code.get(target_code)
+            cell_provenance = provenance.for_mapping_cell(
+                methods, co_code, target_code, raw_strength
+            )
             if po_row is not None:
                 db.add(COPOMapping(
                     course_policy_id=policy.id, co_id=co_row.id,
                     po_id=po_row.id, pso_id=None, strength=strength,
+                    provenance=cell_provenance,
                 ))
             elif pso_row is not None:
                 db.add(COPOMapping(
                     course_policy_id=policy.id, co_id=co_row.id,
                     po_id=None, pso_id=pso_row.id, strength=strength,
+                    provenance=cell_provenance,
                 ))
             else:
                 unmapped_targets.append(f"{co_code} -> {target_code}")
@@ -314,7 +328,7 @@ def process_and_persist_course_policy(
     db.refresh(policy)
 
     # Same transaction as the CP save: a failure here rolls the CP back too.
-    auto = assessment_service.create_assessments_from_course_policy(db, class_id, policy)
+    auto = assessment_service.create_assessments_from_course_policy(db, user, class_id, policy)
     policy.auto_assessments = auto["created"]
     policy.assessment_warning = auto["warning"]
 
@@ -323,7 +337,7 @@ def process_and_persist_course_policy(
     return policy, validation
 
 
-def get_course_policy(db: Session, course_policy_id: UUID) -> CoursePolicy:
+def get_course_policy(db: Session, user: User, course_policy_id: UUID) -> CoursePolicy:
     policy = db.scalar(
         select(CoursePolicy)
         .where(CoursePolicy.id == course_policy_id)
@@ -334,15 +348,36 @@ def get_course_policy(db: Session, course_policy_id: UUID) -> CoursePolicy:
             selectinload(CoursePolicy.co_po_mappings),
         )
     )
-    if policy is None:
+    if policy is None or not access.can_access_class(db, user, policy.class_id):
         raise NotFoundError(f"Course Policy {course_policy_id} not found.")
     policy.version = 1
     policy.is_active = True
     return policy
 
 
-def list_course_policies_for_class(db: Session, class_id: UUID) -> list[CoursePolicy]:
-    get_class(db, class_id)
+def approve_course_policy(db: Session, user: User, course_policy_id: UUID) -> CoursePolicy:
+    """Marks a Course Policy as verified by `user` (its owner or an admin).
+    Flushes only — the caller owns the transaction."""
+    policy = get_course_policy(db, user, course_policy_id)
+    policy.review_status = REVIEW_APPROVED
+    policy.reviewed_by = user.id
+    policy.reviewed_at = datetime.now(timezone.utc)
+    db.flush()
+    return policy
+
+
+def reopen_course_policy(db: Session, user: User, course_policy_id: UUID) -> CoursePolicy:
+    """Puts a Course Policy back to DRAFT and clears who verified it."""
+    policy = get_course_policy(db, user, course_policy_id)
+    policy.review_status = REVIEW_DRAFT
+    policy.reviewed_by = None
+    policy.reviewed_at = None
+    db.flush()
+    return policy
+
+
+def list_course_policies_for_class(db: Session, user: User, class_id: UUID) -> list[CoursePolicy]:
+    get_class(db, user, class_id)
     policies = list(
         db.scalars(
             select(CoursePolicy)
@@ -356,8 +391,11 @@ def list_course_policies_for_class(db: Session, class_id: UUID) -> list[CoursePo
     return policies
 
 
-def get_latest_course_policy_for_class(db: Session, class_id: UUID) -> Optional[CoursePolicy]:
+def get_latest_course_policy_for_class(
+    db: Session, user: User, class_id: UUID
+) -> Optional[CoursePolicy]:
     """The Course Policy for a Class, or None."""
+    get_class(db, user, class_id)
     policy = db.scalar(
         select(CoursePolicy)
         .where(CoursePolicy.class_id == class_id)

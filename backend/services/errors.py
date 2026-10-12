@@ -53,6 +53,11 @@ class LLMUnavailableError(ServiceError):
     Ollama and retry."""
 
 
+class DatabaseUnavailableError(ServiceError):
+    """The database could not be reached or dropped the connection. Not
+    the document's fault; the user can simply try again."""
+
+
 class CalculationFailureError(ServiceError):
     """Attainment could not be computed from the available persisted
     data (e.g. no questions matched any marks columns)."""

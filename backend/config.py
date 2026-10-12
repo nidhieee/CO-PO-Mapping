@@ -1,39 +1,33 @@
-"""Minimal environment configuration loader.
+"""Environment configuration.
 
-Loads variables from backend/.env into the process environment (without
-overriding any that are already set, e.g. by the OS or a deployment
-platform) and exposes typed accessors. No secret values are ever printed,
-logged, or returned by this module.
+Every setting for the backend, the frontend and the dev scripts lives in
+ONE file: `.env` in the repository root (gitignored; `.env.example` is the
+committed template). This module loads it into the process environment —
+without overriding variables that are already set, e.g. by the OS, CI or a
+deployment platform — and exposes typed accessors. No secret values are
+ever printed, logged, or returned by this module.
 """
 
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
 from sqlalchemy.engine import URL
 
-_ENV_PATH = Path(__file__).resolve().parent / ".env"
-_env_loaded = False
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ROOT_ENV_PATH = REPO_ROOT / ".env"
 
 
-def _load_env_file(path: Path) -> None:
-    if not path.exists():
-        return
-    for raw_line in path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if key:
-            os.environ.setdefault(key, value)
+def load_root_env() -> None:
+    """Loads the root .env. Real environment variables win; a missing file
+    is fine (CI and deployments set real variables instead)."""
+    load_dotenv(ROOT_ENV_PATH, override=False)
 
 
-def _ensure_env_loaded() -> None:
-    global _env_loaded
-    if not _env_loaded:
-        _load_env_file(_ENV_PATH)
-        _env_loaded = True
+# Loaded on import, so modules that read os.environ at import time
+# (REPORTS_DIR, OLLAMA_NUM_CTX, ENABLE_LEGACY_ROUTES) see the file's values
+# as long as `config` is imported first.
+load_root_env()
 
 
 def _parse_database_url(raw: str) -> URL:
@@ -82,10 +76,19 @@ def get_database_url() -> URL:
     not configured. The driver is normalized to the installed `psycopg`
     (v3) package so callers don't need psycopg2 as well.
     """
-    _ensure_env_loaded()
     raw = os.environ.get("DATABASE_URL")
     if not raw:
         raise RuntimeError(
-            "DATABASE_URL is not set. Define it in backend/.env."
+            "DATABASE_URL is not set. Define it in the .env file in the repository root."
         )
     return _parse_database_url(raw)
+
+
+def get_env(name: str) -> str:
+    """A setting from the environment / the root .env, or "" when unset."""
+    return (os.environ.get(name) or "").strip()
+
+
+def get_supabase_url() -> str:
+    """The Supabase project URL (SUPABASE_URL) without a trailing slash, or ""."""
+    return get_env("SUPABASE_URL").rstrip("/")

@@ -13,8 +13,10 @@ added to that join table without changing the relationship shape.
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     Date,
+    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -29,6 +31,7 @@ from sqlalchemy.orm import relationship
 
 from database import Base
 from models.base import CreatedAtMixin, TimestampMixin, UUIDPKMixin
+from models.course_policy import REVIEW_DRAFT, reviewer_name
 
 
 class Assessment(Base, UUIDPKMixin, TimestampMixin):
@@ -44,8 +47,18 @@ class Assessment(Base, UUIDPKMixin, TimestampMixin):
     status = Column(String, nullable=False)
     # Readable URL segment, assigned and kept unique by models/slugs.py
     slug = Column(String, nullable=False)
+    # Teacher sign-off on this assessment's question paper (T1.2): DRAFT
+    # until verified; uploading or replacing the question paper resets it.
+    qp_review_status = Column(
+        String, nullable=False, default=REVIEW_DRAFT, server_default=REVIEW_DRAFT
+    )
+    qp_reviewed_by = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    qp_reviewed_at = Column(DateTime(timezone=True), nullable=True)
 
     class_ = relationship("Class", back_populates="assessments")
+    qp_reviewer = relationship("User", foreign_keys=[qp_reviewed_by])
 
     # Deleting an Assessment is an explicit, multi-step application-level
     # operation, not a DB cascade: each of these FKs is ON DELETE RESTRICT,
@@ -56,7 +69,14 @@ class Assessment(Base, UUIDPKMixin, TimestampMixin):
     attainment_calculations = relationship("AttainmentCalculation", back_populates="assessment")
     reports = relationship("Report", back_populates="assessment")
 
+    @property
+    def qp_reviewed_by_name(self):
+        return reviewer_name(self.qp_reviewer)
+
     __table_args__ = (
+        CheckConstraint(
+            "qp_review_status IN ('DRAFT', 'APPROVED')", name="ck_assessments_qp_review_status"
+        ),
         Index("ix_assessments_class_id", "class_id"),
         # FK target for Question.(assessment_id, class_id), MarksUpload.
         # (assessment_id, class_id), COAttainment.(assessment_id, class_id).
@@ -87,6 +107,9 @@ class Question(Base, UUIDPKMixin, CreatedAtMixin):
     )
     display_order = Column(Integer, nullable=True)
     raw_data = Column(JSONB, nullable=True)
+    # Where this row came from (T1.2), see services/provenance.py. Stored
+    # only; never returned by the API.
+    provenance = Column(JSONB, nullable=True)
 
     assessment = relationship("Assessment", back_populates="questions")
     parent_question = relationship("Question", remote_side="Question.id", backref="child_questions")

@@ -12,12 +12,11 @@ node_modules/
 frontend/.next/
 .next/
 
-# Environment files
+# Environment files: one root .env holds everything (never committed);
+# .env.example is the only committed template
 .env
-.env.dev
-.env.local
-frontend/.env.local
-backend/.env
+.env.*
+!.env.example
 
 # Output files
 backend/output/

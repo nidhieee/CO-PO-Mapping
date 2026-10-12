@@ -37,10 +37,11 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from models import Document, MarksUpload, Question, Student, StudentMark
+from models import Document, MarksUpload, Question, Student, StudentMark, User
 from modules.attainment.attainment_service import _get_parent_question_id
 from modules.marks.marks_normalizer import normalize_question_id
 from modules.marks.marks_service import process_marks
+from services import access
 from services.assessment_service import get_assessment
 from services.errors import ConflictError, NotFoundError, ParsingFailureError
 from services.file_utils import guess_mime_type, sha256_hex
@@ -70,13 +71,14 @@ def _get_or_create_student(
 
 def process_and_persist_marks_upload(
     db: Session,
+    user: User,
     *,
     assessment_id: UUID,
     content: bytes,
     filename: str,
     replace: bool = False,
 ) -> tuple[MarksUpload, dict]:
-    assessment = get_assessment(db, assessment_id)
+    assessment = get_assessment(db, user, assessment_id)
 
     existing_upload_count = db.scalar(
         select(func.count(MarksUpload.id)).where(MarksUpload.assessment_id == assessment_id)
@@ -105,7 +107,7 @@ def process_and_persist_marks_upload(
         for invalid_row in sheet.get("rows_with_marks_no_id", []):
             raise ParsingFailureError(f"Row {invalid_row['excel_row']} has marks but no student ID")
 
-    persisted_questions = list_questions_for_assessment(db, assessment_id)
+    persisted_questions = list_questions_for_assessment(db, user, assessment_id)
     question_by_norm_id = {normalize_question_id(q.question_no): q for q in persisted_questions}
 
     # B-02: Check "Max Marks" row values against questions' max_marks and warn on mismatch
@@ -181,7 +183,7 @@ def process_and_persist_marks_upload(
     # On validation success, if replace=True, wipe previous marks uploads and calculations/reports
     if replace and existing_upload_count > 0:
         _wipe_assessment_marks_and_dependents(db, assessment_id)
-        persisted_questions = list_questions_for_assessment(db, assessment_id)
+        persisted_questions = list_questions_for_assessment(db, user, assessment_id)
         question_by_norm_id = {normalize_question_id(q.question_no): q for q in persisted_questions}
 
     document = Document(
@@ -277,15 +279,17 @@ def process_and_persist_marks_upload(
     return marks_upload, validation
 
 
-def get_marks_upload(db: Session, marks_upload_id: UUID) -> MarksUpload:
+def get_marks_upload(db: Session, user: User, marks_upload_id: UUID) -> MarksUpload:
     upload = db.get(MarksUpload, marks_upload_id)
-    if upload is None:
+    if upload is None or not access.can_access_class(db, user, upload.class_id):
         raise NotFoundError(f"Marks upload {marks_upload_id} not found.")
     return upload
 
 
-def list_marks_uploads_for_assessment(db: Session, assessment_id: UUID) -> list[MarksUpload]:
-    get_assessment(db, assessment_id)
+def list_marks_uploads_for_assessment(
+    db: Session, user: User, assessment_id: UUID
+) -> list[MarksUpload]:
+    get_assessment(db, user, assessment_id)
     return list(
         db.scalars(
             select(MarksUpload)
@@ -296,18 +300,19 @@ def list_marks_uploads_for_assessment(db: Session, assessment_id: UUID) -> list[
 
 
 def count_students_for_upload(db: Session, marks_upload_id: UUID) -> int:
+    """For an upload the caller already fetched for the acting user."""
     return db.scalar(
         select(func.count(func.distinct(StudentMark.student_id)))
         .where(StudentMark.marks_upload_id == marks_upload_id)
     ) or 0
 
 
-def get_replace_impact(db: Session, assessment_id: UUID) -> dict[str, int]:
+def get_replace_impact(db: Session, user: User, assessment_id: UUID) -> dict[str, int]:
     """Returns counts of all marks uploads, student marks, calculations, and reports that
     would be deleted if this assessment's marks are replaced."""
     from models import AttainmentCalculation, Report
 
-    get_assessment(db, assessment_id)
+    get_assessment(db, user, assessment_id)
 
     marks_uploads = db.scalar(
         select(func.count(MarksUpload.id)).where(MarksUpload.assessment_id == assessment_id)
@@ -383,11 +388,11 @@ def _wipe_assessment_marks_and_dependents(db: Session, assessment_id: UUID) -> N
     db.flush()
 
 
-def delete_marks_upload(db: Session, marks_upload_id: UUID) -> None:
+def delete_marks_upload(db: Session, user: User, marks_upload_id: UUID) -> None:
     """The replacement workflow: delete this upload (CASCADEs its own
     StudentMark rows only), then call process_and_persist_marks_upload
     again with the corrected file."""
-    upload = get_marks_upload(db, marks_upload_id)
+    upload = get_marks_upload(db, user, marks_upload_id)
     db.delete(upload)
     try:
         db.flush()

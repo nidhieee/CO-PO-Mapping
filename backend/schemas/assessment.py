@@ -59,6 +59,11 @@ class AssessmentRead(BaseModel):
     # total_marks stays the raw maximum.
     scaled_marks: Optional[JsonDecimal] = None
     source_note: Optional[str] = None
+    # Teacher sign-off on the question paper (T1.2): "DRAFT" or "APPROVED"
+    qp_review_status: str = "DRAFT"
+    qp_reviewed_by: Optional[UUID] = None
+    qp_reviewed_by_name: Optional[str] = None
+    qp_reviewed_at: Optional[datetime] = None
 
 
 class AssessmentsFromCoursePolicyResult(BaseModel):

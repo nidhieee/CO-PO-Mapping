@@ -7,7 +7,7 @@ export function Footer() {
   const year = new Date().getFullYear();
 
   return (
-    <footer className="border-t font-body w-full max-w-none bg-gradient-to-r from-[#6E0000] via-[#8B0000] to-[#A30000] border-transparent text-white">
+    <footer className="border-t font-body w-full max-w-none bg-gradient-to-r from-primary-deep via-primary to-primary-bright border-transparent text-white">
       <LayoutContainer className="py-8">
         <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left">
           <div className="flex items-center gap-2">
@@ -15,7 +15,7 @@ export function Footer() {
               width={24} 
               height={24} 
               fill="#ffffff" 
-              stroke="#890000" 
+              stroke="var(--color-primary)" 
             />
             <span className="text-sm font-medium text-white">
               {APP_NAME}

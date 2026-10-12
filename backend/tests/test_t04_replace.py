@@ -351,7 +351,9 @@ def test_unique_constraint_assessment_question_no():
 # 7. Check T0.5's B-06: Parent question does not break UNIQUE or double-count
 # ══════════════════════════════════════════════════════════════════════════════
 
-def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(db_session: Session):
+def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(
+    db_session: Session, default_user
+):
     """B-06 parent question created for whole-question marks column does not break UNIQUE or double count."""
     cls = make_class(db_session, class_name="B06 Check Class")
     cp = CoursePolicy(
@@ -399,6 +401,7 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(db
     # 1. Upload marks with whole-question column -> creates parent Question Q1
     mu, val = process_and_persist_marks_upload(
         db_session,
+        default_user,
         assessment_id=assessment.id,
         content=excel_bytes,
         filename="b06_marks.xlsx",
@@ -415,6 +418,7 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(db
     # 2. Replacing marks with the same whole-question column must NOT violate UNIQUE(assessment_id, question_no)
     mu2, val2 = process_and_persist_marks_upload(
         db_session,
+        default_user,
         assessment_id=assessment.id,
         content=excel_bytes,
         filename="b06_marks_replaced.xlsx",
@@ -423,7 +427,9 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(db
     db_session.flush()
 
     # 3. Calculate attainment -> must succeed and NOT double count marks
-    calc = run_and_persist_attainment(db_session, assessment_id=assessment.id, marks_upload_id=mu2.id)
+    calc = run_and_persist_attainment(
+        db_session, default_user, assessment_id=assessment.id, marks_upload_id=mu2.id
+    )
     db_session.flush()
 
     assert calc.status == "COMPLETED"

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, ReactNode } from "react";
-import type { Course, DashboardStats, TeacherProfile } from "@/types/dashboard";
+import type { Course, DashboardStats } from "@/types/dashboard";
 import type { CourseClassesData, ClassEntry } from "@/types/classes";
 import type { Assessment, CreateFromPolicyOutcome } from "@/components/class-dashboard/AssessmentGrid";
 
@@ -13,14 +13,6 @@ import { ApiError } from "@/services/apiClient";
 import type { CourseRead } from "@/services/courses";
 import type { ClassRead } from "@/services/classes";
 import type { AssessmentRead } from "@/services/assessments";
-
-// No teacher/user/auth backend exists yet (see docs/backend code needed.md,
-// BE item on auth/profile) — this stays a local-only default rather than
-// fetched data.
-const DEFAULT_TEACHER_PROFILE: TeacherProfile = {
-  name: "Teacher",
-  id: "local-teacher",
-};
 
 function isoDatePart(iso: string | null | undefined): string {
   return iso ? iso.slice(0, 10) : "";
@@ -105,16 +97,12 @@ export interface CourseFormData {
 }
 
 export interface DataContextType {
-  teacherProfile: TeacherProfile;
   courses: Course[];
   classes: Record<string, CourseClassesData>;
   assessments: Record<string, Assessment[]>;
   stats: DashboardStats;
   loading: boolean;
   error: string | null;
-
-  // Profile actions (local-only — no backend, see DEFAULT_TEACHER_PROFILE above)
-  updateTeacherProfile: (profile: Partial<TeacherProfile>) => void;
 
   // Course actions
   addCourse: (data: CourseFormData) => Promise<void>;
@@ -151,8 +139,12 @@ export function useData() {
   return context;
 }
 
+/**
+ * Everything the signed-in user has loaded: courses, classes, assessments
+ * and totals. It holds one user's data only — AuthProvider mounts it per
+ * user and unmounts it on sign-out, so nothing here outlives a session.
+ */
 export function DataProvider({ children }: { children: ReactNode }) {
-  const [teacherProfile, setTeacherProfile] = useState<TeacherProfile>(DEFAULT_TEACHER_PROFILE);
   const [courses, setCourses] = useState<Course[]>([]);
   const [classes, setClasses] = useState<Record<string, CourseClassesData>>({});
   const [assessments, setAssessments] = useState<Record<string, Assessment[]>>({});
@@ -242,10 +234,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [reloadToken]);
-
-  const updateTeacherProfile = (profileUpdate: Partial<TeacherProfile>) => {
-    setTeacherProfile((prev) => ({ ...prev, ...profileUpdate }));
-  };
 
   // Dashboard totals and per-course counts always come from the backend
   // (never derived from client state). Call after anything that creates or
@@ -585,14 +573,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   return (
     <DataContext.Provider
       value={{
-        teacherProfile,
         courses: sortedCourses,
         classes: sortedClasses,
         assessments: sortedAssessments,
         stats,
         loading,
         error,
-        updateTeacherProfile,
         addCourse,
         updateCourse,
         deleteCourse,

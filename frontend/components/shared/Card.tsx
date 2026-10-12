@@ -14,9 +14,9 @@ const Card = forwardRef<HTMLDivElement, CardProps>(
           "rounded-xl bg-white border border-border/40 shadow-sm",
           "transition-all duration-200 ease-in-out",
           hoverable && [
-            "hover:shadow-md hover:border-border/60",
+            "hover:shadow-md hover:border-accent-blue",
             "hover:-translate-y-0.5",
-            "focus-within:shadow-md focus-within:border-primary/30",
+            "focus-within:shadow-md focus-within:border-accent-blue/40",
           ],
           className
         )}

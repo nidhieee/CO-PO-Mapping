@@ -7,6 +7,9 @@
  */
 
 export const DASHBOARD_PATH = "/dashboard";
+export const LOGIN_PATH = "/login";
+export const PROFILE_PATH = "/profile";
+export const HELP_PATH = "/help";
 
 export function coursePath(courseSlug: string): string {
   return `/${encodeURIComponent(courseSlug)}`;

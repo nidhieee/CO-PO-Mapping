@@ -2,10 +2,16 @@
  * Core fetch wrapper for the FastAPI backend (`backend/main.py`, mounted at
  * `/api/v1`). Every domain service module (courses.ts, classes.ts, ...)
  * builds on the helpers here rather than calling `fetch` directly.
+ *
+ * Every request carries the signed-in user's Supabase access token
+ * (`Authorization: Bearer ...`). A 401 gets one retry with a refreshed
+ * token; if the backend still refuses, the user is signed out and sent to
+ * /login.
  */
 
+import { endSessionAndGoToLogin, getAccessToken, refreshAccessToken } from "./session";
+
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
-const API_KEY = process.env.NEXT_PUBLIC_API_KEY;
 
 export class ApiError extends Error {
   status: number;
@@ -19,8 +25,34 @@ export class ApiError extends Error {
   }
 }
 
-function authHeaders(): Record<string, string> {
-  return API_KEY ? { "X-API-Key": API_KEY } : {};
+function bearer(token: string | null): Record<string, string> {
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/** `fetch` with the access token attached; handles an expired or refused session. */
+async function authorizedFetch(path: string, init: RequestInit = {}): Promise<Response> {
+  const send = (token: string | null) =>
+    fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers: { ...bearer(token), ...(init.headers || {}) },
+    });
+
+  let response: Response;
+  try {
+    response = await send(await getAccessToken());
+    if (response.status === 401) {
+      const refreshed = await refreshAccessToken();
+      if (refreshed) response = await send(refreshed);
+    }
+  } catch {
+    throw new ApiError(0, "NetworkError", "Could not reach the server. Contact the Admin");
+  }
+
+  if (response.status === 401) {
+    void endSessionAndGoToLogin();
+    throw new ApiError(401, "Unauthorized", "Your session has ended. Please sign in again.");
+  }
+  return response;
 }
 
 async function parseErrorResponse(response: Response): Promise<ApiError> {
@@ -49,18 +81,7 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      ...init,
-      headers: {
-        ...authHeaders(),
-        ...(init.headers || {}),
-      },
-    });
-  } catch {
-    throw new ApiError(0, "NetworkError", "Could not reach the server. Contact the Admin");
-  }
+  const response = await authorizedFetch(path, init);
 
   if (!response.ok) {
     throw await parseErrorResponse(response);
@@ -106,7 +127,7 @@ export function apiUpload<T>(path: string, file: File, fileFieldName = "file"): 
 /** Fetches a binary response (e.g. a generated .xlsx report) as a Blob,
  * carrying auth headers a plain `<a href>` download link couldn't attach. */
 export async function apiGetBlob(path: string): Promise<Blob> {
-  const response = await fetch(`${API_BASE_URL}${path}`, { headers: authHeaders() });
+  const response = await authorizedFetch(path);
   if (!response.ok) {
     throw await parseErrorResponse(response);
   }

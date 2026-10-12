@@ -3,7 +3,7 @@
 A slug is the lowercase, hyphenated form of the item's abbreviation (or
 its name when there is no abbreviation), e.g. /dm/btech-aids-a/mt-1.
 
-  course slugs      unique across all courses
+  course slugs      unique among their owner's courses (T1.1)
   class slugs       unique within their course
   assessment slugs  unique within their class
 
@@ -24,7 +24,7 @@ from models.assessment import Assessment
 from models.course import Class, Course
 
 # Top-level frontend routes a course slug must never shadow.
-RESERVED_COURSE_SLUGS = frozenset({"dashboard", "api", "login", "_next"})
+RESERVED_COURSE_SLUGS = frozenset({"dashboard", "api", "login", "profile", "help", "_next"})
 SLUG_MAX_LENGTH = 60
 
 
@@ -59,7 +59,7 @@ def _assessment_source(assessment: Assessment):
 
 
 _RULES = {
-    Course: (_course_source, None, "course", ("abbreviation", "name")),
+    Course: (_course_source, "owner_id", "course", ("abbreviation", "name")),
     Class: (_class_source, "course_id", "class", ("abbreviation", "class_name")),
     Assessment: (_assessment_source, "class_id", "assessment", ("name",)),
 }
@@ -110,3 +110,9 @@ def assign_slugs(session: Session, flush_context, instances) -> None:
             base = slugify(source(obj), fallback)
             if obj.slug != base and not re.fullmatch(re.escape(base) + r"-\d+", obj.slug or ""):
                 _assign(session, obj, pending)
+        elif type(obj) is Course and attributes.get_history(obj, "owner_id").has_changes():
+            # Handed to another owner: keep the slug unless that owner already uses it
+            if obj.slug in _taken_slugs(session, obj, "owner_id", pending):
+                _assign(session, obj, pending)
+            else:
+                pending[(Course, obj.owner_id)].add(obj.slug)

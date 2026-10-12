@@ -86,17 +86,17 @@ export default function FileUpload({
 
   const themeClasses = {
     red: {
-      activeBorder: "border-[#890000]",
-      activeBg: "bg-[#890000]/10",
-      idleBorder: "border-[#890000]/40",
-      idleBg: "bg-[#890000]/5",
-      hoverBg: "hover:bg-[#890000]/10",
-      hoverBorder: "hover:border-[#890000]/60",
+      activeBorder: "border-primary",
+      activeBg: "bg-primary/10",
+      idleBorder: "border-primary/40",
+      idleBg: "bg-primary/5",
+      hoverBg: "hover:bg-primary/10",
+      hoverBorder: "hover:border-primary/60",
       icon: "text-[#1e293b]",
-      btnText: "text-[#890000]",
-      btnBorder: "border-[#890000]/20",
-      btnHover: "hover:bg-[#890000]/5",
-      successBorder: "border-[#890000]/20"
+      btnText: "text-primary",
+      btnBorder: "border-primary/20",
+      btnHover: "hover:bg-primary/5",
+      successBorder: "border-primary/20"
     },
     slate: {
       activeBorder: "border-[#1e293b]",
@@ -120,7 +120,7 @@ export default function FileUpload({
       {label && (
         <label className="mb-1.5 block text-sm font-medium text-foreground">
           {label}
-          {required && <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>}
+          {required && <span className="text-primary ml-1 text-[13px] align-top">*</span>}
         </label>
       )}
       

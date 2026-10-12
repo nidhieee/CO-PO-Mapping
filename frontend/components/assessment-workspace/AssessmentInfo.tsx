@@ -23,7 +23,7 @@ export function AssessmentInfo({
     typeof maxMarks === "number" && !isNaN(maxMarks) && maxMarks > 0 ? maxMarks : "—";
 
   return (
-    <Card className="p-6 bg-gradient-to-br from-[#242424] via-[#333333] to-[#464646] border-none shadow-lg rounded-xl h-full font-body">
+    <Card className="p-6 bg-card-dark-gradient border-none shadow-lg rounded-xl h-full font-body">
       <div className="grid grid-cols-2 md:grid-cols-6 gap-6">
         <div className="flex flex-col items-center justify-center text-center">
           <p className="text-sm text-gray-300 mb-1">Max Marks</p>

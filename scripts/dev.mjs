@@ -12,7 +12,7 @@ import net from "node:net";
 import path from "node:path";
 import readline from "node:readline";
 import treeKill from "tree-kill";
-import { BACKEND_DIR, FRONTEND_DIR, IS_WINDOWS, colour, loadDevEnv } from "./env.mjs";
+import { BACKEND_DIR, ENV_FILE, FRONTEND_DIR, IS_WINDOWS, colour, loadDevEnv } from "./env.mjs";
 
 const config = loadDevEnv();
 const BACKEND_URL = `http://127.0.0.1:${config.BACKEND_PORT}`;
@@ -26,7 +26,7 @@ const info = (message) => console.log(`${colour.dim("[dev]")} ${message}`);
 function checkPython() {
   const result = spawnSync(config.PYTHON, ["--version"], { encoding: "utf8" });
   if (result.error || result.status !== 0) {
-    return `"${config.PYTHON}" is not available. Fix: install Python 3.13, or set PYTHON=<path to python> in .env.dev`;
+    return `"${config.PYTHON}" is not available. Fix: install Python 3.13, or set PYTHON=<path to python> in .env`;
   }
   return null;
 }
@@ -64,7 +64,7 @@ function findPidOnPort(port) {
 
 async function checkPort(name, port) {
   if (!/^\d+$/.test(port)) {
-    return `${name}=${port} is not a valid port number. Fix: correct it in .env.dev`;
+    return `${name}=${port} is not a valid port number. Fix: correct it in .env`;
   }
   if (await isPortFree(Number(port))) return null;
   const pid = findPidOnPort(port);
@@ -75,9 +75,9 @@ async function checkPort(name, port) {
 async function preflight() {
   const problems = [
     checkPython(),
-    existsSync(path.join(BACKEND_DIR, ".env"))
+    existsSync(ENV_FILE)
       ? null
-      : "backend/.env is missing. Fix: copy backend/.env.example to backend/.env and set DATABASE_URL",
+      : ".env is missing in the repo root. Fix: run npm run setup (or copy .env.example to .env), then fill it in",
     existsSync(path.join(FRONTEND_DIR, "node_modules"))
       ? null
       : "frontend/node_modules is missing. Fix: run npm run setup",

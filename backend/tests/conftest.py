@@ -1,13 +1,16 @@
 import json
 import os
 import sys
+import time
 import uuid
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Generator, List, Optional
 from unittest.mock import patch
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -17,9 +20,15 @@ backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
+from config import load_root_env
+
+load_root_env()  # the single root .env; real environment variables win
+
 from database import engine as app_engine, get_db
 from main import app
-from models import Assessment, Class, Course, CourseOutcome, CoursePolicy, Question, QuestionCOMapping
+from models import (
+    Assessment, Class, Course, CourseOutcome, CoursePolicy, Question, QuestionCOMapping, User,
+)
 
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
@@ -111,7 +120,66 @@ def fake_llm(monkeypatch) -> FakeLLMProvider:
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 3. Transactional Database Isolation
+# 3. Sign-in (never call Supabase in tests)
+# ══════════════════════════════════════════════════════════════════════════════
+
+TEST_SUPABASE_URL = "https://attainx-tests.supabase.co"
+
+# A throwaway signing key, derived from a fixed number so every import of
+# this module (pytest loads it both as `conftest` and `tests.conftest`) gets
+# the same one. It signs test tokens only and protects nothing.
+_TEST_SIGNING_KEY = ec.derive_private_key(0x5EED_A77A_1A7E_57, ec.SECP256R1())
+
+# The teacher every existing test runs as: the `client` fixture signs in as
+# them and `make_course` makes them the owner.
+DEFAULT_USER_ID = uuid.UUID("00000000-0000-4000-8000-00000000a11c")
+DEFAULT_USER_EMAIL = "default.teacher@attainx-tests.invalid"
+
+
+def make_token(
+    user_id: uuid.UUID,
+    *,
+    email: str = "someone@attainx-tests.invalid",
+    full_name: Optional[str] = None,
+    expires_in: int = 3600,
+    key: Any = None,
+    algorithm: str = "ES256",
+    **claims: Any,
+) -> str:
+    """A Supabase-style access token signed with the test key. `claims`
+    overrides any claim (e.g. aud=..., iss=...); `key` signs with another key."""
+    now = int(time.time())
+    payload = {
+        "sub": str(user_id),
+        "email": email,
+        "aud": "authenticated",
+        "iss": f"{TEST_SUPABASE_URL}/auth/v1",
+        "iat": now,
+        "exp": now + expires_in,
+        "role": "authenticated",
+        "user_metadata": {"full_name": full_name} if full_name else {},
+        **claims,
+    }
+    return jwt.encode(payload, key or _TEST_SIGNING_KEY, algorithm=algorithm)
+
+
+def auth_headers(user: User) -> dict[str, str]:
+    """The Authorization header that signs a request in as `user`."""
+    return {"Authorization": f"Bearer {make_token(user.id, email=user.email)}"}
+
+
+@pytest.fixture(autouse=True)
+def test_auth(monkeypatch):
+    """Points token verification at the test key instead of Supabase's JWKS."""
+    from auth import tokens
+
+    monkeypatch.setenv("SUPABASE_URL", TEST_SUPABASE_URL)
+    monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
+    monkeypatch.setattr(tokens, "_jwks_signing_key", lambda token: _TEST_SIGNING_KEY.public_key())
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 4. Transactional Database Isolation
 # ══════════════════════════════════════════════════════════════════════════════
 
 @pytest.fixture(scope="session")
@@ -166,6 +234,9 @@ def db_session(db_engine, schema_behind) -> Generator[Session, None, None]:
     app.dependency_overrides[get_db] = _override_get_db
 
     try:
+        make_user(
+            session, id=DEFAULT_USER_ID, email=DEFAULT_USER_EMAIL, full_name="Default Teacher"
+        )
         yield session
     finally:
         app.dependency_overrides.pop(get_db, None)
@@ -175,15 +246,58 @@ def db_session(db_engine, schema_behind) -> Generator[Session, None, None]:
 
 
 @pytest.fixture
-def client(db_session: Session) -> Generator[TestClient, None, None]:
-    """FastAPI TestClient wired to the transactional db_session fixture."""
-    with TestClient(app, raise_server_exceptions=False) as c:
+def default_user(db_session: Session) -> User:
+    return db_session.get(User, DEFAULT_USER_ID)
+
+
+@pytest.fixture
+def client(db_session: Session, default_user: User) -> Generator[TestClient, None, None]:
+    """FastAPI TestClient wired to the transactional db_session fixture and
+    signed in as the default teacher (FACULTY), who owns what `make_course` creates."""
+    with TestClient(app, raise_server_exceptions=False, headers=auth_headers(default_user)) as c:
         yield c
 
 
+@pytest.fixture
+def client_for(db_session: Session) -> Generator[Callable[[Optional[User]], TestClient], None, None]:
+    """`client_for(user)` -> a TestClient signed in as that user; `client_for(None)`
+    -> one that sends no token."""
+    clients: list[TestClient] = []
+
+    def _client_for(user: Optional[User]) -> TestClient:
+        headers = auth_headers(user) if user is not None else None
+        test_client = TestClient(app, raise_server_exceptions=False, headers=headers)
+        clients.append(test_client)
+        return test_client
+
+    yield _client_for
+    for test_client in clients:
+        test_client.close()
+
+
 # ══════════════════════════════════════════════════════════════════════════════
-# 4. Data Factories
+# 5. Data Factories
 # ══════════════════════════════════════════════════════════════════════════════
+
+def make_user(
+    db: Session,
+    *,
+    role: str = "FACULTY",
+    full_name: str = "Test Teacher",
+    email: Optional[str] = None,
+    id: Optional[uuid.UUID] = None,
+) -> User:
+    """Factory creating and persisting a User (as if they had signed in before)."""
+    user = User(
+        id=id or uuid.uuid4(),
+        email=email or f"user-{uuid.uuid4().hex[:10]}@attainx-tests.invalid",
+        full_name=full_name,
+        role=role,
+    )
+    db.add(user)
+    db.flush()
+    return user
+
 
 def make_course(
     db: Session,
@@ -195,7 +309,9 @@ def make_course(
     credits: float = 4.0,
     **kwargs: Any,
 ) -> Course:
-    """Factory creating and persisting a Course."""
+    """Factory creating and persisting a Course, owned by the default teacher
+    unless `owner_id` says otherwise (None = no owner)."""
+    kwargs.setdefault("owner_id", DEFAULT_USER_ID)
     course = Course(
         code=code or f"CS_{uuid.uuid4().hex[:6].upper()}",
         name=name,

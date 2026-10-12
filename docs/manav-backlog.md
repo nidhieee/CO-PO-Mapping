@@ -8,6 +8,7 @@ Tasks owned by Manav. IDs match docs/PLAN.md. When a task is done: tick it here,
 | QF-4 | Faster CP extraction (NEW-06, NEW-07) | High | TODO | After T0.2 |
 | QF-5 | CO-PO mapping accuracy (NEW-04, NEW-05) | High | TODO | |
 | T0.11b | Merge the two llm_client.py copies (URL, model, context configurable); replace print with logging there (S-07) | Medium | TODO | Moved from T0.11 |
+| PROV-1 | Extraction should pass page/source_text per field into provenance (columns added in T1.2) | Medium | TODO | With or after QF-4 / QF-5 |
 
 ## T0.2 Non-blocking extraction; Ollama optional at startup
 *Fixes B-16, B-19.*
@@ -96,3 +97,18 @@ Reversed legend (NEW-05): under the table the CP says "Mapping Levels: 1- High, 
 - [ ] Replace `print` with `logging.getLogger(__name__)` across the LLM client, ensuring raw LLM responses and document texts are never logged (S-07)
 - [ ] Update CP and QP parser callers to import and use the consolidated client
 
+## PROV-1 Extraction should pass page/source_text per field into provenance (columns added in T1.2)
+
+T1.2 added a nullable JSONB `provenance` column to `course_outcomes`, `program_outcomes`, `program_specific_outcomes`, `co_po_mappings` and `questions`:
+
+```json
+{"method": "llm" | "regex" | "table" | "manual", "page": 4, "source_text": "CO1: PO6 = H", "original_value": "H"}
+```
+
+Today `process_cp` / `process_qp` return only the parsed values, so `backend/services/provenance.py` has to work the method out afterwards by re-running `extract_cp`, `extract_po_pso_candidates` and `extract_matrix_pairs` on the same file. `page` is known only for mapping cells read from the table; `source_text` only for those and for regex POs. Everything from the LLM has `page: null`, `source_text: null`.
+
+- [ ] `process_cp` returns, per CO / PO / PSO / mapping cell, the method used and (where known) the page and the source text (at most 500 characters)
+- [ ] `process_qp` returns the page and source text for each question
+- [ ] For the legend fix in QF-5, keep the original cell value and the legend in provenance (`original_value`)
+- [ ] `services/provenance.py` then reads these instead of re-running the helpers (Nidhi's side; tell her the shape)
+- Done when: every extracted row's provenance has a page, and the PDF is read once per upload.

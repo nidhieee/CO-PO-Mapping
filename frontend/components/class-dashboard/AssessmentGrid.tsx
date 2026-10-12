@@ -120,7 +120,7 @@ export function AssessmentGrid({ assessments, courseSlug, classSlug, onAdd, onEd
               Create assessments from course policy
             </Button>
           )}
-          <Button onClick={() => setIsAddModalOpen(true)} className="bg-[#890000] hover:bg-[#890000]/90">
+          <Button onClick={() => setIsAddModalOpen(true)} className="bg-primary hover:bg-primary/90">
             <Plus className="mr-2 h-4 w-4" /> Add Assessment
           </Button>
         </div>

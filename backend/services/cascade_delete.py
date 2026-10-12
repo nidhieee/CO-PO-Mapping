@@ -32,6 +32,7 @@ from models import (
     Report,
     Student,
     StudentMark,
+    User,
 )
 from services.assessment_service import get_assessment
 from services.class_service import get_class
@@ -50,11 +51,11 @@ def _delete_documents(db: Session, document_ids: list[UUID]) -> None:
     db.flush()
 
 
-def delete_assessment_tree(db: Session, assessment_id: UUID) -> None:
+def delete_assessment_tree(db: Session, user: User, assessment_id: UUID) -> None:
     """Deletes an assessment with its questions (and CO mappings), marks
     uploads, student marks, calculations (and results), reports (rows,
     files and document rows)."""
-    assessment = get_assessment(db, assessment_id)
+    assessment = get_assessment(db, user, assessment_id)
 
     # Document rows are only reachable through the rows deleted below
     document_ids = [
@@ -73,16 +74,16 @@ def delete_assessment_tree(db: Session, assessment_id: UUID) -> None:
     db.flush()
 
 
-def delete_class_tree(db: Session, class_id: UUID) -> None:
+def delete_class_tree(db: Session, user: User, class_id: UUID) -> None:
     """Deletes a class with its assessments (via delete_assessment_tree),
     students, course policy (COs, POs, PSOs, CO-PO mappings) and every
     document row of the class."""
-    klass = get_class(db, class_id)
+    klass = get_class(db, user, class_id)
 
     for assessment_id in list(
         db.scalars(select(Assessment.id).where(Assessment.class_id == class_id))
     ):
-        delete_assessment_tree(db, assessment_id)
+        delete_assessment_tree(db, user, assessment_id)
 
     # T0.13 helper: students, course policies and their documents (its
     # assessment-level steps find nothing left to do)
@@ -96,12 +97,12 @@ def delete_class_tree(db: Session, class_id: UUID) -> None:
     db.flush()
 
 
-def delete_course_tree(db: Session, course_id: UUID) -> None:
+def delete_course_tree(db: Session, user: User, course_id: UUID) -> None:
     """Deletes a course with ALL of its classes — drafts included."""
-    course = get_course(db, course_id)
+    course = get_course(db, user, course_id)
 
     for class_id in list(db.scalars(select(Class.id).where(Class.course_id == course_id))):
-        delete_class_tree(db, class_id)
+        delete_class_tree(db, user, class_id)
 
     db.delete(course)
     db.flush()
@@ -143,18 +144,18 @@ _NO_IMPACT = {
 }
 
 
-def assessment_delete_impact(db: Session, assessment_id: UUID) -> dict[str, int]:
-    get_assessment(db, assessment_id)
+def assessment_delete_impact(db: Session, user: User, assessment_id: UUID) -> dict[str, int]:
+    get_assessment(db, user, assessment_id)
     return {**_NO_IMPACT, **_assessment_level_counts(db, [assessment_id])}
 
 
-def class_delete_impact(db: Session, class_id: UUID) -> dict[str, int]:
-    get_class(db, class_id)
+def class_delete_impact(db: Session, user: User, class_id: UUID) -> dict[str, int]:
+    get_class(db, user, class_id)
     return {**_NO_IMPACT, **_class_level_counts(db, [class_id])}
 
 
-def course_delete_impact(db: Session, course_id: UUID) -> dict[str, int]:
-    get_course(db, course_id)
+def course_delete_impact(db: Session, user: User, course_id: UUID) -> dict[str, int]:
+    get_course(db, user, course_id)
     class_ids = select(Class.id).where(Class.course_id == course_id)
     return {
         **_NO_IMPACT,

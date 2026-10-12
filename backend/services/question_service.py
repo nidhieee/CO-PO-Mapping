@@ -25,14 +25,16 @@ that isn't "actually represented" in the pipeline's output — the column
 exists and is ready once/if the QP pipeline is extended to expose it.
 """
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from models import Document, Question, QuestionCOMapping
+from models import Assessment, Document, Question, QuestionCOMapping, User
+from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
 from modules.qp.qp_service import process_qp
-from services import llm_health
+from services import llm_health, provenance
 from services.assessment_service import get_assessment
 from services.course_policy_service import get_course_policy
 from services.errors import NotFoundError, OwnershipMismatchError
@@ -41,6 +43,7 @@ from services.file_utils import guess_mime_type, sha256_hex
 
 def process_and_persist_questions(
     db: Session,
+    user: User,
     *,
     assessment_id: UUID,
     course_policy_id: UUID,
@@ -62,8 +65,8 @@ def process_and_persist_questions(
     """
     from services.errors import ConflictError
 
-    assessment = get_assessment(db, assessment_id)
-    course_policy = get_course_policy(db, course_policy_id)
+    assessment = get_assessment(db, user, assessment_id)
+    course_policy = get_course_policy(db, user, course_policy_id)
     if course_policy.class_id != assessment.class_id:
         raise OwnershipMismatchError(
             "The Course Policy does not belong to the same Class as this Assessment."
@@ -127,6 +130,7 @@ def process_and_persist_questions(
             choice_group=q.get("choice_group"),
             display_order=i,
             raw_data=q,
+            provenance=provenance.for_question(q),
         )
         db.add(question)
         db.flush()
@@ -141,6 +145,8 @@ def process_and_persist_questions(
                 question_id=question.id, co_id=co_row.id, class_id=assessment.class_id,
             ))
 
+    # A new or replaced question paper has not been verified by anyone yet
+    _reset_qp_review(assessment)
     db.flush()
 
     if unpersisted_no_marks or unmapped_co_tags:
@@ -153,13 +159,46 @@ def process_and_persist_questions(
     return persisted, validation
 
 
-def get_replace_impact(db: Session, assessment_id: UUID) -> dict[str, int]:
+def _reset_qp_review(assessment: Assessment) -> None:
+    assessment.qp_review_status = REVIEW_DRAFT
+    assessment.qp_reviewed_by = None
+    assessment.qp_reviewed_at = None
+
+
+def approve_questions(db: Session, user: User, assessment_id: UUID) -> Assessment:
+    """Marks an assessment's question paper as verified by `user` (the
+    owner or an admin). Flushes only — the caller owns the transaction."""
+    from services.errors import ConflictError
+
+    assessment = get_assessment(db, user, assessment_id)
+    has_questions = db.scalar(
+        select(Question.id).where(Question.assessment_id == assessment_id).limit(1)
+    ) is not None
+    if not has_questions:
+        raise ConflictError("This assessment has no question paper to verify yet.")
+    assessment.qp_review_status = REVIEW_APPROVED
+    assessment.qp_reviewed_by = user.id
+    assessment.qp_reviewed_at = datetime.now(timezone.utc)
+    db.flush()
+    return assessment
+
+
+def reopen_questions(db: Session, user: User, assessment_id: UUID) -> Assessment:
+    """Puts an assessment's question paper back to DRAFT and clears who
+    verified it."""
+    assessment = get_assessment(db, user, assessment_id)
+    _reset_qp_review(assessment)
+    db.flush()
+    return assessment
+
+
+def get_replace_impact(db: Session, user: User, assessment_id: UUID) -> dict[str, int]:
     """Returns counts of all questions, marks, calculations, and reports that
     would be deleted if this assessment's questions are replaced."""
     from sqlalchemy import func
     from models import AttainmentCalculation, MarksUpload, QuestionCOMapping, Report, StudentMark
 
-    get_assessment(db, assessment_id)
+    get_assessment(db, user, assessment_id)
 
     questions = db.scalar(
         select(func.count(Question.id)).where(Question.assessment_id == assessment_id)
@@ -239,13 +278,13 @@ def _wipe_assessment_questions_and_dependents(db: Session, assessment_id: UUID) 
     db.flush()
 
 
-def delete_questions_for_assessment(db: Session, assessment_id: UUID) -> None:
+def delete_questions_for_assessment(db: Session, user: User, assessment_id: UUID) -> None:
     """Explicitly deletes this assessment's questions. Blocked with ConflictError
     if marks or calculations use them."""
     from models import AttainmentCalculation, MarksUpload, StudentMark
     from services.errors import ConflictError
 
-    get_assessment(db, assessment_id)
+    assessment = get_assessment(db, user, assessment_id)
 
     has_marks = db.scalar(
         select(StudentMark.id).where(StudentMark.assessment_id == assessment_id).limit(1)
@@ -265,11 +304,12 @@ def delete_questions_for_assessment(db: Session, assessment_id: UUID) -> None:
     questions = list(db.scalars(select(Question).where(Question.assessment_id == assessment_id)))
     for q in questions:
         db.delete(q)
+    _reset_qp_review(assessment)
     db.flush()
 
 
-def list_questions_for_assessment(db: Session, assessment_id: UUID) -> list[Question]:
-    get_assessment(db, assessment_id)
+def list_questions_for_assessment(db: Session, user: User, assessment_id: UUID) -> list[Question]:
+    get_assessment(db, user, assessment_id)
     return list(
         db.scalars(
             select(Question)

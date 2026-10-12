@@ -16,8 +16,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import Assessment, CoursePolicy
+from models import Assessment, CoursePolicy, User
 from modules.cp.assessment_scheme import NO_SCHEME_WARNING, build_assessment_components
+from services import access
 from services.class_service import get_class
 from services.errors import NotFoundError
 
@@ -50,7 +51,7 @@ def _annotate_source(db: Session, class_id: UUID, assessments: list[Assessment])
 
 
 def create_assessments_from_course_policy(
-    db: Session, class_id: UUID, policy: Optional[CoursePolicy] = None
+    db: Session, user: User, class_id: UUID, policy: Optional[CoursePolicy] = None
 ) -> dict:
     """Creates one assessment per component of the class's Course Policy
     assessment scheme, skipping names the class already has.
@@ -58,7 +59,7 @@ def create_assessments_from_course_policy(
     Returns {"created": [Assessment], "skipped_existing": [str], "warning": str | None}.
     Flushes only — the caller owns the transaction.
     """
-    get_class(db, class_id)
+    get_class(db, user, class_id)
     if policy is None:
         policy = _latest_policy(db, class_id)
     if policy is None:
@@ -111,6 +112,7 @@ def create_assessments_from_course_policy(
 
 def create_assessment(
     db: Session,
+    user: User,
     *,
     class_id: UUID,
     name: str,
@@ -118,7 +120,7 @@ def create_assessment(
     total_marks=None,
     date=None,
 ) -> Assessment:
-    get_class(db, class_id)
+    get_class(db, user, class_id)
     assessment = Assessment(
         class_id=class_id, name=name, type=type, total_marks=total_marks,
         date=date, status="CREATED",
@@ -128,16 +130,16 @@ def create_assessment(
     return assessment
 
 
-def get_assessment(db: Session, assessment_id: UUID) -> Assessment:
+def get_assessment(db: Session, user: User, assessment_id: UUID) -> Assessment:
     assessment = db.get(Assessment, assessment_id)
-    if assessment is None:
+    if assessment is None or not access.can_access_class(db, user, assessment.class_id):
         raise NotFoundError(f"Assessment {assessment_id} not found.")
     _annotate_source(db, assessment.class_id, [assessment])
     return assessment
 
 
-def get_assessment_by_slug(db: Session, class_id: UUID, slug: str) -> Assessment:
-    get_class(db, class_id)
+def get_assessment_by_slug(db: Session, user: User, class_id: UUID, slug: str) -> Assessment:
+    get_class(db, user, class_id)
     assessment = db.scalar(
         select(Assessment).where(Assessment.class_id == class_id, Assessment.slug == slug)
     )
@@ -147,8 +149,8 @@ def get_assessment_by_slug(db: Session, class_id: UUID, slug: str) -> Assessment
     return assessment
 
 
-def list_assessments_for_class(db: Session, class_id: UUID) -> list[Assessment]:
-    get_class(db, class_id)
+def list_assessments_for_class(db: Session, user: User, class_id: UUID) -> list[Assessment]:
+    get_class(db, user, class_id)
     query = select(Assessment).where(Assessment.class_id == class_id)
     assessments = list(
         db.scalars(
@@ -159,8 +161,8 @@ def list_assessments_for_class(db: Session, class_id: UUID) -> list[Assessment]:
     return assessments
 
 
-def update_assessment(db: Session, assessment_id: UUID, **fields) -> Assessment:
-    assessment = get_assessment(db, assessment_id)
+def update_assessment(db: Session, user: User, assessment_id: UUID, **fields) -> Assessment:
+    assessment = get_assessment(db, user, assessment_id)
     for key, value in fields.items():
         setattr(assessment, key, value)
     db.flush()

@@ -1,9 +1,11 @@
 // npm run setup — one-time install on a new machine:
 //   <PYTHON> -m pip install -r backend/requirements.txt
 //   npm install            (in frontend/)
+//   .env                   (created from .env.example if it does not exist)
 
 import { spawnSync } from "node:child_process";
-import { FRONTEND_DIR, IS_WINDOWS, ROOT, colour, loadDevEnv } from "./env.mjs";
+import { copyFileSync, existsSync } from "node:fs";
+import { ENV_EXAMPLE_FILE, ENV_FILE, FRONTEND_DIR, IS_WINDOWS, ROOT, colour, loadDevEnv } from "./env.mjs";
 
 const { PYTHON } = loadDevEnv();
 
@@ -29,5 +31,19 @@ function run(label, command, args, cwd) {
 run("Backend dependencies", PYTHON, ["-m", "pip", "install", "-r", "backend/requirements.txt"], ROOT);
 run("Frontend dependencies", "npm", ["install"], FRONTEND_DIR);
 
+// Never overwrites an existing .env
+let createdEnv = false;
+if (!existsSync(ENV_FILE)) {
+  copyFileSync(ENV_EXAMPLE_FILE, ENV_FILE);
+  createdEnv = true;
+}
+
 console.log(colour.green("\n✔ Setup complete."));
-console.log("  Next: create backend/.env (see backend/.env.example), then run: npm run dev  (start Ollama with `ollama serve` only when you need extraction)");
+if (createdEnv) {
+  console.log(colour.yellow("  Created .env from .env.example — it only has placeholders."));
+  console.log("  Next: open .env in the repo root and fill it in (DATABASE_URL and the Supabase values at least), then run: npm run dev");
+} else {
+  console.log("  .env already exists — left as it is. Compare it with .env.example if a setting is missing.");
+  console.log("  Next: npm run dev");
+}
+console.log("  (start Ollama with `ollama serve` only when you need extraction)");

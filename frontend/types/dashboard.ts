@@ -1,12 +1,3 @@
-export interface TeacherProfile {
-  name: string;
-  id: string;
-  avatar?: string | null;
-  designation?: string;
-  department?: string;
-  email?: string;
-}
-
 /** Counted by the backend (GET /dashboard/stats); active classes only. */
 export interface DashboardStats {
   total_courses: number;
@@ -35,8 +26,3 @@ export interface Course {
   last_updated: string;
 }
 
-export interface DashboardData {
-  teacher_profile: TeacherProfile;
-  stats: DashboardStats;
-  courses: Course[];
-}

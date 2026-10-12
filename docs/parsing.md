@@ -32,6 +32,8 @@ The `requests.post` call to Ollama currently lacks exponential backoff or retry 
 
 Raw LLM responses and Ollama error bodies are printed to stdout, meaning document text (and potentially PII if not careful) ends up in system logs (S-07).
 
+**Database errors are not extraction errors (T1.2, NEW-09):** the CP and QP upload routes used to turn every unexpected exception into 502 "extraction failed. Please check the document and try again." A dropped database connection therefore blamed the PDF. Now a SQLAlchemy `OperationalError` / `DBAPIError` during the upload (including the commit) is rolled back and returned as 503 `DatabaseUnavailableError` with "Database unavailable, please try again". Ollama being down is still its own 503 (`LLMUnavailableError`), and a real extraction failure is still 502.
+
 ### 2.5 Marks Sheet Parsing
 
 Marks files (.xlsx) are parsed without LLMs using pandas and openpyxl (`marks_extractor.py`, `marks_parser.py`, `marks_normalizer.py`, `marks_validator.py`).
@@ -40,6 +42,22 @@ Marks files (.xlsx) are parsed without LLMs using pandas and openpyxl (`marks_ex
 - **Question ID Normalization (B-05):** Standardized across QP, marks, and attainment calculation via a single shared `normalize_question_id`. Canonical format strips "Q", "Q.", spaces, dots, and normalizes casing (e.g. `1(a)`, `Q.1(a)`, `q1 (a)`, `1a` match; numeric headers like `1` or `2(a)` are recognized).
 - **Mark Range Validation (B-09):** Every student mark is verified to satisfy `0 <= mark <= question.max_marks`. Any out-of-range mark is collected and rejected with exact Excel cell coordinates (e.g. `D12: 99 is above max 10 for Q2(a)`).
 - **Blank Names (B-10):** Blank student names are sanitized to empty strings (`""`) and never stored as literal `"nan"`.
+
+### 2.6 Provenance of extracted values (T1.2)
+
+Every saved CO, PO, PSO, CO-PO mapping cell and question keeps a `provenance` record (see database.md §2.2) saying which step produced it:
+
+| Row | `method` | `page` | `source_text` | `original_value` |
+|---|---|---|---|---|
+| Mapping cell read from the CO-PO table | `table` | the table's page | e.g. `CO1: PO6 = H` | the cell as written (`"H"`), before it became 1/2/3 |
+| Mapping cell the table step did not find | `llm` | null | null | the strength the LLM returned |
+| PO / PSO from the numbered-list regex | `regex` | null | the id and description as matched | `{id, description}` |
+| CO, and any PO / PSO from the LLM fallback | `llm` | null | null | `{id, description}` |
+| Question | `llm` | null | null | `{question_no, text, marks, co_ids}` |
+
+`manual` is reserved for rows a teacher adds or edits (T2.1). It is stored only: no endpoint returns it.
+
+The extraction modules (`modules/cp`, `modules/qp`) return the parsed values but not which step produced each one, so `backend/services/provenance.py` works the method out at save time by running the same deterministic helpers on the same file: `extract_cp` (text and tables), `extract_po_pso_candidates` (the PO regex and its confidence) and `find_co_po_tables` / `extract_matrix_pairs` (the table reader). This reads the PDF a second time (no LLM call) and never fails an upload: if it cannot work the method out, rows are recorded as `llm`. Passing page and source text per field out of the extraction itself is on Manav's backlog.
 
 ## 3. Known issues
 
@@ -66,3 +84,4 @@ Marks files (.xlsx) are parsed without LLMs using pandas and openpyxl (`marks_ex
 | 2026-09-30 | Full audit identified blocking event loop (B-16), logged documents (S-07), fabrication risk on empty PDFs (B-24). | Audit of 2026-09-30 (§6, §13) |
 | 2026-10-10 | Smoke test logged extraction speed (NEW-06) and regex flaws (NEW-07). Conflict-markers in `qp/llm_client.py` resolved. | PLAN.md H-1, H-2 |
 | 2026-10-11 | T0.5 (fixes B-01, B-02, B-05, B-06, B-09, B-10): Robust marks parsing heuristics, sub-part header detection requiring empty ID + >=50% labels, Max Marks row detection & validation, skipped ID-less rows reporting, cell-referenced out-of-range mark rejection, shared `normalize_question_id`, and nan name cleanup. | PLAN.md T0.5 |
+| 2026-10-12 | T1.2: provenance (`table` / `regex` / `llm`) recorded on every extracted row at save time (`services/provenance.py`); database errors during CP/QP upload return 503 "Database unavailable, please try again" instead of the extraction-failed message (NEW-09). Extraction modules unchanged. | PLAN.md T1.2 |

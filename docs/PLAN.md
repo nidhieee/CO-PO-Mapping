@@ -66,12 +66,16 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 4. **OPS-02** One-command dev startup — DONE (2026-10-11)
 5. **H-1** Commit the merge fix and agree a branch workflow
 6. **Phase 1** Foundations (T1.1–T1.5)
+   - **T1.1** Login and ownership (+ FEAT-02) — DONE (2026-10-12)
+   - **T1.2** Review status + provenance — DONE (2026-10-12)
+   - **UX-07** Profile page, Help/FAQ page, lucide-only icons, verification badges, colour tokens — DONE (2026-10-12)
+   - **T1.6** Admin panel — TODO
 7. **Phase 2** Human review of CP/QP (T2.1–T2.6)
 8. **Phase 5** Hardening (T5.1–T5.4)
 
 *Deferred:* the Marks & Attainment track (§6: Phase 3, Phase 4, NEW-08, T0.5 B-06 follow-up) starts only after Phases 0, 1, 2 and 5 are done (DEC-30).
 
-**In parallel:** collect the §4 decisions (decided by the team (Nidhi, Manav)); T1.1 (login) can start once D-1 and D-2 are answered. Manav owns T0.2, QF-4, QF-5 (see docs/manav-backlog.md).
+**In parallel:** collect the §4 decisions (decided by the team (Nidhi, Manav)); D-1 and D-2 are answered (DEC-36, DEC-37) and T1.1 (login) is done. Manav owns T0.2, QF-4, QF-5 (see docs/manav-backlog.md).
 
 ---
 
@@ -114,8 +118,8 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 
 | ID | Severity | Tag | Finding | Fixed by | Status |
 |---|---|---|---|---|---|
-| S-01 | Critical | C | No login and no permission checks. Every course, class, student and mark can be read and changed by anyone who can reach the API. | T1.1 | TODO |
-| S-02 | High | C | The optional API key is set as `NEXT_PUBLIC_API_KEY`, which Next.js bakes into browser JavaScript (public). Also compared with a non-constant-time check. Evidence: [main.py:49-57](../backend/main.py#L49-L57), [apiClient.ts:8](../frontend/services/apiClient.ts#L8) | T0.9 | DONE (2026-10-11) (partly; full fix in T1.1) |
+| S-01 | Critical | C | No login and no permission checks. Every course, class, student and mark can be read and changed by anyone who can reach the API. | T1.1 | DONE (2026-10-12) |
+| S-02 | High | C | The optional API key is set as `NEXT_PUBLIC_API_KEY`, which Next.js bakes into browser JavaScript (public). Also compared with a non-constant-time check. Evidence: [main.py:49-57](../backend/main.py#L49-L57), [apiClient.ts:8](../frontend/services/apiClient.ts#L8) | T0.9, T1.1 | DONE (2026-10-12) — the API key is removed; requests carry the user's Supabase access token |
 | S-03 | High | C | Legacy `/extract`, `/attainment`, `/attainment/report` routes skip the API key. `/attainment` writes one shared report file; `/attainment/report` serves it to anyone (data leak). These routes also trigger unlimited LLM work. Evidence: [main.py:170-275](../backend/main.py#L170-L275) | T0.9 | DONE (2026-10-11) |
 | S-04 | High | C | No rate limits or concurrency caps on LLM work. Together with B-16, a handful of uploads can take the service down. | T5.1 | TODO |
 | S-05 | Medium | C/L | File checks look only at the extension. 20 MB limit applies to compressed upload; a small `.xlsx` can expand far larger (zip bomb). Untrusted PDFs and spreadsheets parsed inside the API process with no timeouts. | T5.1 | TODO |
@@ -123,7 +127,7 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | S-07 | Medium | C | Raw LLM responses and Ollama error bodies are `print`ed, so document content ends up in logs. No structured logging and no request IDs. Evidence: [llm_client.py:87-104](../backend/modules/cp/llm_client.py#L87-L104) | T5.4 | TODO |
 | S-08 | Low | L | Text inside an uploaded document could try to steer the extraction (prompt injection). Damage is limited because output is just data, and human review mitigates it further. | T2.1 | TODO |
 | S-09 | Medium | C | Student personal data (IDs, names, marks) has no access control, no audit log and no retention policy. Generated reports sit on disk with no authentication. | T5.2 | TODO |
-| S-10 | Medium | L | Check whether Row Level Security is enabled on Supabase tables. If a Supabase public key is ever used from the frontend, tables without RLS would be exposed. | T1.1 | TODO |
+| S-10 | Medium | L | Check whether Row Level Security is enabled on Supabase tables. If a Supabase public key is ever used from the frontend, tables without RLS would be exposed. | T1.1 | DONE (2026-10-12) — migration `d5c2a8f4e961` enables RLS (no policies) on every table |
 | S-11 | Low | C | Allowed origins are hardcoded to localhost, with no production config. `next.config.ts` sets no security headers (CSP, etc.). | T5.4 | TODO |
 
 ### 3c. New issues found after the audit
@@ -141,9 +145,12 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | UX-02 | Low | Loading screen is too plain and gives no sense of progress. | QF-3 / T0.8 | DONE (2026-10-11) |
 | UX-03 | Medium | Add/Edit Assessment modals clip the date picker and dropdowns; the workspace lets marks be uploaded before questions and doesn't distinguish a selected file from a saved one; a redundant "Regenerate Report" button sits next to Download. | UX-03 | DONE (2026-10-11) |
 | UX-04 | Medium | URLs show UUIDs in the address bar (unreadable, unshareable); the modal close button's background only appears on hover and flashes red. | UX-04 | DONE (2026-10-12) |
+| UX-05 | Low | Close (×) rotation still lags; fix later | — | TODO |
+| UX-07 | Low | Profile page, Help/FAQ page, lucide-only icons, verification badges, colour tokens: the account lived in a modal with a mock "Save Changes" and dead Help buttons; the brand red was hard-coded in ~30 components. | UX-07 | DONE (2026-10-12) |
 | NEW-08 | High | Marks import counts 79 students; the DM MT-1 marks sheet (DM-final-MT1-in-format.xlsx) has 83. Investigate in the Marks & Attainment track. Also: extracted question count/IDs did not match the QP (DM MT-1). | Marks & Attainment track (§6) | TODO |
+| NEW-09 | Medium | DB errors during CP upload were reported as extraction failures: a dropped database connection during a CP or QP upload returned 502 "Course Policy extraction failed. Please check the document…", sending the teacher to re-check a good PDF. Now 503 "Database unavailable, please try again". | T1.2 | DONE (2026-10-12) |
 | FEAT-01 | Medium | Assessment components in the CP (e.g. Class Test 1/2, Project, Lab, Lab Exam + Viva, TEE) should automatically become assessment cards with their marks. The scheme is already extracted into `course_policies.assessment_scheme` but unused. | T0.12 | DONE (2026-10-11) |
-| FEAT-02 | Medium | Dev seed users for testing login (see T1.1). | T1.1 | TODO |
+| FEAT-02 | Medium | Dev seed users for testing login (see T1.1). | T1.1 | DONE (2026-10-12) |
 | OPS-01 | Medium | Development and testing currently hit the Supabase **production** branch. Create a separate dev project/branch before any real data is entered. | H-4 | TODO |
 | OPS-02 | Medium | No single command to start the dev stack; Ollama model location differs per machine | OPS-02 | DONE (2026-10-11) |
 
@@ -161,10 +168,10 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | Student roster | Created only as side effect of marks upload. No UI, no create/edit/delete API. | student_service.py | T3.1 |
 | History of marks uploads, calculations and reports | Backend supports it; no UI | routes | T4.4 |
 | Original uploaded files | `storage_path` is never set; can't review source or re-run extraction | services | T1.4 |
-| `template_version`, `file_hash`, `parent_question_id` | Database columns that are never written | services | T1.2 |
+| `template_version`, `file_hash`, `parent_question_id` | Database columns that are never written | services | — (not part of the reduced T1.2) |
 | NBA 12-sheet workbook | Builder exists but is never called. References template file not in repo. | [report_generator.py:606](../backend/modules/report/report_generator.py#L606) | T4.4 |
 | Average marks per question | Missing; table column shows "—" | WorkspaceTablesSection.tsx | T4.2 |
-| Profile, sign-out, help | Buttons that only change local UI state | AccountPanel.tsx | T1.1 |
+| Profile, sign-out, help | Profile is a page (`/profile`: name, email, role, member since, change password, sign out) and Help is a searchable FAQ page (`/help`) since UX-07 (2026-10-12). | `app/(teacher)/profile`, `app/(teacher)/help` | T1.1, UX-07 |
 | DOCX papers; multi-set papers | Sample files include both but pipeline only accepts PDFs and assumes a single set | [questions.py:43](../backend/routes/questions.py#L43) | T2.6 |
 | Legacy one-shot pipeline | Duplicates the `/api/v1` flow and behaves differently (B-06) | main.py | T0.9 |
 
@@ -435,42 +442,62 @@ Details and progress: docs/manav-backlog.md
 
 ### Phase 1 — Foundations
 
-**T1.1 Login and ownership (+ FEAT-02)** · Critical · L · Depends: D-1, D-2 · Status: TODO
+**T1.1 Login and ownership (+ FEAT-02)** · Critical · L · Depends: D-1, D-2 · Status: DONE (2026-10-12)
 
-*Fixes S-01, S-02, S-10.*
+*Fixes S-01, S-02, S-10. Decisions: DEC-36 (D-1), DEC-37 (D-2). How it works: setup-and-architecture.md §2.8.*
 
-**Design (Audit §13):** Supabase Auth (email or institution Google). FastAPI verifies the JWT (issuer, audience, expiry) against Supabase's JWKS in a `current_user` dependency. Roles: ADMIN (users and institution settings), COORDINATOR (program settings; can approve and view all classes in program), FACULTY (their own courses and classes), VIEWER (read-only, e.g. auditors). Either `class_members` (OWNER, EDITOR, VIEWER) or a single `courses.owner_id`, depending on D-1. Every service function receives the acting user and checks their scope. Return 404 for resources outside the user's scope so IDs can't be probed. Keep everything server-side; never use `NEXT_PUBLIC_*` for secrets.
+**Design (as built):** Supabase Auth with email + password. FastAPI verifies the access token (signature, expiry, issuer, audience `authenticated`) against the project's JWKS in a `current_user` dependency; the legacy shared secret (HS256) is accepted only when `SUPABASE_JWT_SECRET` is set. Two roles: ADMIN (sees and changes everything) and FACULTY (only the courses they own and everything under them). Ownership is a single `courses.owner_id`. Every service function receives the acting user and checks their scope; anything outside it is a 404, so ids and slugs can't be probed. The frontend holds only the public anon key.
 
-- [ ] Supabase Auth; FastAPI verifies the JWT (JWKS) in a `current_user` dependency
-- [ ] `users` table with roles ADMIN / COORDINATOR / FACULTY; ownership per D-1
-- [ ] Every service checks the acting user's scope
-- [ ] Login page, Next.js route guard, real profile and sign-out; remove the API key
-- [ ] Dev-only seed script with 5 users (dev password set in the seed script only, never in production):
+- [x] Supabase Auth; FastAPI verifies the JWT (JWKS) in a `current_user` dependency (`backend/auth/`); no or invalid token → 401
+- [x] `users` table with roles ADMIN / FACULTY (created on a person's first authenticated request, FACULTY by default); `courses.owner_id`; course code and slug unique per owner
+- [x] Every service checks the acting user's scope (`services/access.py`); out of scope → 404
+- [x] Every `/api/v1` route behind `current_user`; `/health/db` and `/health/llm` public; `GET /api/v1/me`
+- [x] Login page (`/login`), route guard (`AuthProvider` in the teacher layout), real name / email / role and a working Sign out; cached data dropped on sign-out; API key removed
+- [x] Row Level Security enabled on every table (migration `d5c2a8f4e961`), because the anon key is now in the browser
+- [x] Dev-only seed script `backend/scripts/seed_users.py` with 5 users (one dev password from `DEV_SEED_PASSWORD`, never hardcoded; refuses to run when `ENV=production`); gives ownerless courses to Admin User:
 
 | Name | Email | Role |
 |---|---|---|
 | Admin User | admin@attainx.test | ADMIN |
-| Priya Sharma | priya.coordinator@attainx.test | COORDINATOR |
+| Priya Sharma | priya@attainx.test | FACULTY |
 | Rahul Mehta | rahul.faculty@attainx.test | FACULTY |
 | Ananya Iyer | ananya.faculty@attainx.test | FACULTY |
 | Karan Desai | karan.faculty@attainx.test | FACULTY |
 
-- **Files:** new `backend/auth/`, all routes and services, `DataProvider.tsx` (becomes an auth provider), `apiClient.ts`, `frontend/middleware.ts`, `AccountPanel.tsx`
-- **Risks:** touches every endpoint; roll out behind a flag and create the first admin with a CLI command.
-- [ ] Tests: a permissions test for every endpoint × {anonymous, owner, other faculty, coordinator, admin}
-- Done when: anonymous requests get 401 and out-of-scope requests get 403 or 404.
+- **Files:** new `backend/auth/`, `models/user.py`, `services/access.py`, `routes/me.py`, `scripts/seed_users.py`, all routes and services; frontend `lib/supabase.ts`, `services/session.ts`, `services/me.ts`, `components/providers/AuthProvider.tsx`, `app/login/`, `apiClient.ts`, `Navbar.tsx`, `AccountPanel.tsx`
+- [x] Tests: `backend/tests/test_t11_auth.py` — every `/api/v1` route × {no token, garbage token, old API key} → 401; every way into another teacher's course tree → 404; owner and admin → 200; token checks (expiry, audience, issuer, signature, algorithm)
+- **Known limit:** an ADMIN sees every owner's courses, and two owners may use the same course slug. The URL `/<slug>` then opens the admin's own course, else the oldest one. Fix later with an owner-qualified admin URL if it comes up.
+- Done when: anonymous requests get 401 and out-of-scope requests get 404. ✔
 
-**T1.2 Versioned artifacts and provenance** · Critical · L · Depends: T0.4, T0.10 · Status: TODO
+**T1.2 Review status + provenance** · Critical · M · Depends: T0.4, T0.10 · Status: DONE (2026-10-12)
 
-*Evidence:* no draft or approved states; RESTRICT FKs `fk_student_marks_question_assessment` and `fk_question_attainment_question_co_mapping` block editing questions and COs once used; calculations don't record which CP or QP they used. *Note: CP versions not needed (DEC: replace wipes class data).*
+*Fixes NEW-09. Decisions: DEC-27, DEC-28 (no versioning: replacing deletes old data), DEC-37 (teachers approve their own CP/QP), DEC-39 (badges). How it works: database.md §2.2, parsing.md §2.6, courses-and-classes.md §2.2, assessments.md §2.3.*
 
-- [ ] CP lifecycle columns (DRAFT / APPROVED / SUPERSEDED), partial unique index (only one APPROVED per class); `question_sets` table, unique `(set, question_no)`
-- [ ] `provenance` JSONB + `edited_by` / `edited_at` on extracted rows
-- [ ] Calculations pin CP + question-set versions and store an input hash; back-fill existing data as DRAFT
-- **Copy-on-write versioning:** editing an APPROVED item creates a new DRAFT; old version stays referenced by old calculations. Works *with* RESTRICT FKs.
-- **Files:** `models/*`, new migrations, `services/*`
-- **Risks:** ownership FK chain must extend to `question_sets`; order the migration by hand as in `7edff4725479`; dry-run back-fill on a copy of Supabase data first.
-- Done when: every calculation points to exact approved CP and question-set versions.
+**Design (as built):** reduced scope — review status and provenance only, no versioning and no `edited_by` / `edited_at` (those arrive with the edit APIs in T2.1).
+
+- [x] Review status: `course_policies.review_status` and `assessments.qp_review_status` (`DRAFT` | `APPROVED`, CHECK-constrained, default `DRAFT`), with `reviewed_by` / `qp_reviewed_by` (FK → users, SET NULL) and `reviewed_at` / `qp_reviewed_at`. A new or replaced CP/QP starts as DRAFT; deleting an assessment's questions also resets it.
+- [x] Endpoints: `POST /course-policies/{id}/approve` and `/reopen`; `POST /assessments/{id}/questions/approve` and `/reopen`. Owner or admin; anyone else gets 404. Approving a question paper that does not exist is a 409. **No gating yet** — Generate still works on a DRAFT (T2.4).
+- [x] Provenance: nullable JSONB `provenance` on `course_outcomes`, `program_outcomes`, `program_specific_outcomes`, `co_po_mappings`, `questions`: `{"method": "llm"|"regex"|"table"|"manual", "page", "source_text" (≤ 500 chars), "original_value"}`. Stored only — no API response includes it and the UI never shows it. The method is the one actually used at save time (`services/provenance.py`): mapping cells read from the CO-PO table → `table` (with the table's page and the cell as written, e.g. "H"); POs / PSOs found by the regex → `regex`; everything else → `llm`. `page` / `source_text` are null where unknown.
+- [x] Error honesty (NEW-09): `OperationalError` / `DBAPIError` during a CP or QP upload → 503 `DatabaseUnavailableError` "Database unavailable, please try again", not the extraction-failed message.
+- [x] Migration `e7b3d9c1a4f2` (applied 2026-10-12).
+- [x] UI: verification badge and "Mark as verified" / "Reopen" on the Course Policy panel and the Question Paper card (UX-07).
+- **Files:** `models/course_policy.py`, `models/assessment.py`, `services/provenance.py` (new), `services/course_policy_service.py`, `services/question_service.py`, `services/errors.py`, `routes/course_policies.py`, `routes/questions.py`, `schemas/`, `main.py`, `alembic/versions/e7b3d9c1a4f2_review_status_and_provenance.py`
+- [x] Tests: `backend/tests/test_t12_review.py` — new CP/QP are DRAFT; approve / reopen set and clear the reviewer; replace resets to DRAFT; other faculty 404, anonymous 401, admin allowed; provenance for mapping cells (table), POs (regex), fallbacks (llm) and questions; provenance never in a response; DB error during CP / QP upload → 503 with the database message; a real extraction error is still 502.
+- **Known limit:** the extraction modules do not report which step produced a value or where in the PDF it was, so `services/provenance.py` re-runs the cheap deterministic helpers (PDF text/tables, PO regex, table reader) on the same file to work out the method. Per-field `page` / `source_text` from the extraction itself is on Manav's backlog.
+- Done when: every CP and question set is DRAFT or APPROVED, and each extracted row records how it was extracted. ✔
+
+**UX-07 Profile page, Help/FAQ page, lucide-only icons, verification badges, colour tokens** · Low · M · Owner: Agent · Status: DONE (2026-10-12)
+
+*Decision: DEC-39. How it works: setup-and-architecture.md §2.8 (Frontend).*
+
+- [x] Verification badge (`components/shared/VerificationBadge.tsx`) on the Course Policy panel and the Question Paper card: Verified → lucide `BadgeCheck`, `#216E39` on `#E6F4EA`, "Verified · <name>, <date>"; Not verified → lucide `BadgeAlert`, `#4B5563` on `#F3F4F6`. Buttons "Mark as verified" / "Reopen". "Active" badge uses `#172B4D`.
+- [x] Colours: the brand red is the `--color-primary` token, now `#C8102E`; every hard-coded `#890000` (and the navbar / footer / login gradient reds) was replaced by the token (the gradient ends are derived from it with `color-mix`). Stats / info cards use `--color-card-dark` `#334155`. Error-state reds (Tailwind `red-*` in alerts) are not the brand colour and were left alone.
+- [x] "From course policy" badge removed from assessment cards.
+- [x] Profile is a page: the profile icon opens `/profile` (name, email, role, member since; Change password via Supabase `updateUser` with a confirm field; Sign out with a confirm dialog; back arrow and breadcrumb). `GET /api/v1/me` gained `created_at`. The old account modal (`AccountPanel.tsx`) is deleted.
+- [x] Help page `/help`, linked from the profile page: searchable FAQ accordion (`constants/faq.ts`), back arrow and breadcrumb.
+- [x] `profile` and `help` added to the reserved course slugs (`models/slugs.py`) so a course can never shadow the new pages.
+- [x] Icons: lucide-react only; the logo (`components/icons/index.tsx`) is the one inline `<svg>`.
+- Done when: 0 inline `<svg>` besides the logo, 0 old red hex values, `tsc` / ESLint / `next build` clean. ✔
 
 **T1.3 Background extraction jobs** · High · L · Depends: T0.2, T1.4 · Status: TODO
 
@@ -494,6 +521,14 @@ Details and progress: docs/manav-backlog.md
 - [ ] Read endpoints per entity
 - [ ] Database grants forbid UPDATE and DELETE on the table
 - Done when: the full history of any CO, question, mark or approval can be displayed.
+
+**T1.6 Admin panel** · High · L · Depends: T1.1 · Status: TODO
+- [ ] Admin-only page (ADMIN role; everyone else gets 404) listing every user
+- [ ] Add, edit, deactivate and delete faculty
+- [ ] Change a user's role (ADMIN / FACULTY)
+- [ ] Reset a user's password
+- [ ] Transfer course ownership from one teacher to another
+- Done when: an admin can manage users and course ownership without touching Supabase or the database directly.
 
 ### Phase 2 — Human review of CP/QP
 
@@ -720,3 +755,7 @@ Add one row per finished task or significant fix, newest at the bottom.
 | 2026-10-11 | T0.15 | Abbreviations, display choice and derived fields (DEC-33): courses and classes have a full name plus a required abbreviation (max 15) and a `display_name` choice ('full' \| 'abbreviation'); Course modal and Add/Edit Class form gained "Full name", "Abbreviation" and "Show on cards"; cards, titles and breadcrumbs show the chosen name with the other as subtitle/tooltip; search matches both. `courses.program` removed (report "Program Name" falls back to the course's department). `classes.year_of_study` is derived from semester on create/update. Assessments created from the course policy are dated with the extraction date. Migration `a7d2e5b91c40` written, **not applied**. Verified: `compileall`, `tsc`, ESLint, 36 backend tests that need no database pass; the 39 database tests wait for the migration (they stop with "Database is at migration f3a9c4d7b215, the code needs a7d2e5b91c40"). | | Agent |
 | 2026-10-12 | UX-04 | Readable URLs (DEC-34): `slug` on courses, classes and assessments (from the abbreviation, else the name; unique per parent with -2/-3 suffixes; regenerated on rename) assigned by a `before_flush` hook in `models/slugs.py`; by-slug lookup endpoints for the three levels; frontend links and router pushes built only from slugs (`lib/routes.ts`), pages resolve slugs with `useRouteRecords`, unknown slugs show the shared not-found state, renames replace the URL. Close (×) button: background always visible and static, only the × rotates 90° over 400 ms, reduced motion respected; shared `Modal` shows it without a title bar too. Migration `b4e8f1a6d372` written, **not applied**. Verified: `compileall`, `tsc`, ESLint, 48 backend tests that need no database pass (including slug generation and suffix rules); the 47 database tests — all of `test_ux04_slugs.py`'s persisted cases included — wait for the migration. | | Agent |
 | 2026-10-12 | T0.2a | Ollama is optional at startup (fixes B-19; part of Manav's T0.2): removed the startup Ollama check and the code that launched `ollama serve` from `main.py` — nothing in the codebase spawns Ollama (or any process) any more. New `GET /health/llm` returns `{status: ok \| unavailable, model, model_found}` from Ollama's `/api/tags` with a 3 s timeout (`services/llm_health.py`). CP and QP uploads run the same check right before extracting and answer 503 — "AI service is not running. Start Ollama (ollama serve) and try again." or "Model <name> not found in Ollama. Check OLLAMA_MODELS or run: ollama pull <name>." — with nothing saved. `npm run dev` no longer checks for Ollama. Frontend: the class wizard step 2, CP replace and QP extract/replace show the message under "AI service unavailable" with a Retry button. Verified with `test_t02a_llm.py` (107 backend tests pass), `compileall`, `tsc`, ESLint. | | Nidhi / Agent |
+| 2026-10-12 | T1.1 | Login and ownership (fixes S-01, S-02, S-10; FEAT-02; DEC-36, DEC-37): Supabase Auth email + password; `current_user` dependency (`backend/auth/`) verifies the access token against the project's JWKS (HS256 only if `SUPABASE_JWT_SECRET` is set) on every `/api/v1` route — 401 without a valid token; health checks stay public; the API-key gate is removed. New `users` table (ADMIN / FACULTY, created on first sign-in) and `courses.owner_id`; every service function takes the acting user (`services/access.py`): FACULTY works only with their own courses and everything under them, anything else is a 404; ADMIN works with everything; course code and slug are unique per owner. `GET /api/v1/me`. Migration `d5c2a8f4e961` (users, owner_id, per-owner unique constraints, RLS on every table) written, **not applied**. Dev seed script `scripts/seed_users.py` (5 users, password from `DEV_SEED_PASSWORD`, refuses `ENV=production`). Frontend: `/login`, `AuthProvider` route guard, bearer token on every request with one refresh-and-retry then sign-out on 401, real name / email / role in Navbar and AccountPanel, working Sign out, cached data dropped on sign-out. Verified: 137 backend tests pass on a throwaway local Postgres whose schema was built from the models (the migration itself was not run; Supabase was unreachable from the dev machine), `compileall`, `tsc`, ESLint (0 errors), `next build`. Not verified: a real sign-in against Supabase and the seed script's Admin API calls. T1.2 shrunk to review status + provenance. | | Agent |
+| 2026-10-12 | — | Config cleanup (DEC-38): one root `.env` for backend, frontend and dev scripts, with root `.env.example` as the only committed template. Backend loads it with python-dotenv (`config.py`, `alembic/env.py`, `scripts/seed_users.py`, `scripts/reset_data.py`, `tests/conftest.py`); frontend loads it in `next.config.ts` with `@next/env` (only `NEXT_PUBLIC_*` reaches the browser); `scripts/dev.mjs` / `setup.mjs` read it instead of `.env.dev`, and setup creates it from the template. Existing `backend/.env` values merged into it (`OLLAMA_MODELS` dropped: set in Windows); old env and example files deleted; `.gitignore` ignores `.env` and `.env.*` but not `.env.example`. Verified: `compileall`, `tsc`, `next build` (a marker value in the root `.env` reached the bundle, a backend-only one did not), `node --check`. | | Agent |
+| 2026-10-12 | T1.2 | Review status + provenance, reduced scope (no versioning; fixes NEW-09; DEC-37, DEC-39): `course_policies.review_status` / `reviewed_by` / `reviewed_at` and `assessments.qp_review_status` / `qp_reviewed_by` / `qp_reviewed_at` (DRAFT \| APPROVED); new or replaced CP/QP start as DRAFT; `POST /course-policies/{id}/approve` \| `/reopen` and `POST /assessments/{id}/questions/approve` \| `/reopen` (owner or admin, others 404; no gating yet — T2.4). Nullable JSONB `provenance` on COs, POs, PSOs, CO-PO mappings and questions recording the method actually used (`table` / `regex` / `llm`), stored only (`services/provenance.py`). Database errors during CP/QP upload now return 503 "Database unavailable, please try again" instead of the extraction-failed message. Migration `e7b3d9c1a4f2` (applied 2026-10-12). Tests: `backend/tests/test_t12_review.py` (15 tests). Verified (2026-10-12, after the migration was applied): the 13 database tests in the new file now pass along with the 2 that need no database; full suite `python -m pytest backend/tests -q` → 152 passed; `compileall`. Follow-up the same day: the two `/me` tests check id, email, full_name, role and that `created_at` is present instead of an exact dict; the marks file picker accepts `.xlsx` only (the backend already rejected `.xls`). | | Agent |
+| 2026-10-12 | UX-07 | Profile page, Help/FAQ page, lucide-only icons, verification badges, colour tokens (DEC-39): `VerificationBadge` (green `BadgeCheck` / grey `BadgeAlert`) with "Mark as verified" / "Reopen" on the Course Policy panel and Question Paper card; brand red is the `--color-primary` token, now `#C8102E`, with every hard-coded red replaced by it; stats / info cards `#334155`; "Active" badge `#172B4D`; "From course policy" badge removed; `/profile` page (name, email, role, member since, change password, sign out) replaces the account modal (`AccountPanel.tsx` deleted; `/me` returns `created_at`); `/help` searchable FAQ; `profile` and `help` are reserved course slugs; T1.6 Admin panel added as TODO. Verified: `tsc --noEmit`, ESLint (0 errors), `next build`; inline `<svg>` left: 1 (the logo); old red hex left: 0. Not verified in a browser. | | Agent |

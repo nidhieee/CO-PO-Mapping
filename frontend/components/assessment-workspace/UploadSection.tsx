@@ -19,10 +19,14 @@ import {
   Table,
   Lock,
   RotateCcw,
+  BadgeCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ApiError, isAiUnavailable } from "@/services/apiClient";
 import * as questionsApi from "@/services/questions";
+import * as assessmentsApi from "@/services/assessments";
+import type { AssessmentRead } from "@/services/assessments";
+import { VerificationBadge } from "@/components/shared/VerificationBadge";
 import * as marksUploadsApi from "@/services/marksUploads";
 import type { QuestionRead, QuestionReplaceImpact } from "@/services/questions";
 import type { MarksUploadRead, MarksUploadResult, MarksReplaceImpact } from "@/services/marksUploads";
@@ -106,6 +110,52 @@ export function UploadSection({
   const [replaceMarksError, setReplaceMarksError] = useState<string | null>(null);
   const [marksStepIdx, setMarksStepIdx] = useState(0);
   const [marksElapsedSeconds, setMarksElapsedSeconds] = useState(0);
+
+  // ─── Question Paper verification (Mark as verified / Reopen) ───
+  const [qpReview, setQpReview] = useState<Pick<
+    AssessmentRead,
+    "qp_review_status" | "qp_reviewed_by_name" | "qp_reviewed_at"
+  > | null>(null);
+  const [qpReviewSaving, setQpReviewSaving] = useState(false);
+  const [qpReviewError, setQpReviewError] = useState<string | null>(null);
+  const qpVerified = qpReview?.qp_review_status === "APPROVED";
+  const hasSavedQuestions = savedQuestions.length > 0;
+  // Changes whenever the saved question paper does (upload, replace)
+  const savedQpKey = savedQuestions[0]?.id ?? "";
+
+  // A new or replaced question paper starts as "Not verified": read it again
+  useEffect(() => {
+    if (hideQp || !hasSavedQuestions) return;
+    let ignore = false;
+    assessmentsApi
+      .getAssessment(assessmentId)
+      .then((assessment) => {
+        if (!ignore) setQpReview(assessment);
+      })
+      .catch(() => {
+        if (!ignore) setQpReview(null);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [assessmentId, hideQp, hasSavedQuestions, savedQpKey]);
+
+  const handleToggleQpVerified = async () => {
+    setQpReviewSaving(true);
+    setQpReviewError(null);
+    try {
+      const updated = qpVerified
+        ? await questionsApi.reopenQuestions(assessmentId)
+        : await questionsApi.approveQuestions(assessmentId);
+      setQpReview(updated);
+    } catch (err) {
+      setQpReviewError(
+        err instanceof ApiError ? err.message : "Could not update the verification status."
+      );
+    } finally {
+      setQpReviewSaving(false);
+    }
+  };
 
   // Timers for progress states
   useEffect(() => {
@@ -323,17 +373,47 @@ export function UploadSection({
                   <p className="text-xs text-muted-foreground">
                     Questions and Course Outcome mappings are saved. You can inspect them in the table below.
                   </p>
+                  <div className="pt-1">
+                    <VerificationBadge
+                      verified={qpVerified}
+                      name={qpReview?.qp_reviewed_by_name}
+                      date={qpReview?.qp_reviewed_at}
+                    />
+                  </div>
                 </div>
 
-                <div className="pt-2">
+                {qpReviewError && (
+                  <div className="flex items-center gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>{qpReviewError}</span>
+                  </div>
+                )}
+
+                <div className="pt-2 flex flex-wrap items-center gap-3">
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={handleInitiateReplaceQp}
-                    className="gap-2 bg-[#890000] hover:bg-[#890000]/90 text-white"
+                    className="gap-2"
                   >
                     <UploadCloud className="h-4 w-4" />
                     Replace
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleToggleQpVerified}
+                    disabled={qpReviewSaving}
+                    className="gap-2"
+                  >
+                    {qpReviewSaving ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : qpVerified ? (
+                      <RotateCcw className="h-4 w-4" />
+                    ) : (
+                      <BadgeCheck className="h-4 w-4" />
+                    )}
+                    {qpVerified ? "Reopen" : "Mark as verified"}
                   </Button>
                 </div>
               </div>
@@ -484,7 +564,7 @@ export function UploadSection({
                   variant="primary"
                   size="sm"
                   onClick={handleInitiateReplaceMarks}
-                  className="gap-2 bg-[#890000] hover:bg-[#890000]/90 text-white"
+                  className="gap-2"
                 >
                   <UploadCloud className="h-4 w-4" />
                   Replace
@@ -495,12 +575,12 @@ export function UploadSection({
             <div className="space-y-4">
               <FileUpload
                 label=""
-                accept=".xls,.xlsx"
+                accept=".xlsx"
                 file={initialMarksFile}
                 onChange={setInitialMarksFile}
                 theme="slate"
                 title="Click to select or drag & drop Student Marks here."
-                description="Accepted formats: Excel (.xls, .xlsx) only"
+                description="Accepted format: Excel (.xlsx) only"
                 statusLabel="Not extracted yet"
                 replaceLabel="Change file"
               />
@@ -767,12 +847,12 @@ export function UploadSection({
         ) : (
           <FileUpload
             label="New Student Marks sheet"
-            accept=".xls,.xlsx"
+            accept=".xlsx"
             file={newMarksFile}
             onChange={setNewMarksFile}
             theme="slate"
             title="Click to select or drag & drop the new Marks sheet here."
-            description="Accepted formats: Excel (.xls, .xlsx) only"
+            description="Accepted format: Excel (.xlsx) only"
           />
         )}
       </Modal>

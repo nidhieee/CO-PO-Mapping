@@ -74,10 +74,10 @@ export function StatCard({ title, value, description, icon, className }: StatCar
     >
       <Card 
         hoverable 
-        className={cn("p-5 sm:p-6 bg-gradient-to-br from-[#242424] via-[#333333] to-[#464646] border-none shadow-lg hover:shadow-xl rounded-xl h-full font-body", className)}
+        className={cn("p-5 sm:p-6 bg-card-dark-gradient border-none shadow-lg hover:shadow-xl rounded-xl h-full font-body", className)}
       >
         <div className="flex items-start gap-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-red-500/80 text-white">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary text-white">
             {icon}
           </div>
           <div className="min-w-0 flex-1">

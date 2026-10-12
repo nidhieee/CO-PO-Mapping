@@ -276,7 +276,7 @@ export default function CourseClassesPage({
                 setModalOpen(true);
               }}
               aria-label="Add a new class"
-              className="transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-[#890000] hover:bg-[#890000]/90 text-white whitespace-nowrap"
+              className="transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-primary hover:bg-primary/90 text-white whitespace-nowrap"
             >
               <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">Add Class</span>

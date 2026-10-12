@@ -1,17 +1,19 @@
 import logging
 
-from fastapi import APIRouter, Depends, FastAPI, Header, Request, UploadFile, File, HTTPException
+import config  # noqa: F401  (loads the root .env before anything reads os.environ)
+
+from fastapi import APIRouter, Depends, FastAPI, Request, UploadFile, File, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from typing import Optional
 from io import BytesIO
 from pathlib import Path
-import hmac
 import os
 
 from sqlalchemy import text
 
+from auth import current_user
 from database import engine
 from modules.cp.cp_service import process_cp
 from modules.qp.qp_service import process_qp
@@ -22,6 +24,7 @@ from services.errors import (
     AIExtractionError,
     CalculationFailureError,
     ConflictError,
+    DatabaseUnavailableError,
     LLMUnavailableError,
     NotFoundError,
     OwnershipMismatchError,
@@ -43,20 +46,11 @@ logger = logging.getLogger("attainx.api")
 
 app = FastAPI(title="Document Extraction API")
 
-# Optional API-key gate for the persistent-domain API (/api/v1/*). Unset by
-# default so local development behaves exactly as before; set API_KEY in
-# backend/.env before ever exposing this beyond localhost, and every
-# /api/v1 request must then send a matching X-API-Key header.
-API_KEY = os.environ.get("API_KEY")
-
-
-async def require_api_key(x_api_key: Optional[str] = Header(default=None)) -> None:
-    if API_KEY:
-        if not x_api_key or not hmac.compare_digest(x_api_key, API_KEY):
-            raise HTTPException(status_code=401, detail="Missing or invalid API key.")
-
-
-app.include_router(api_router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
+# Every /api/v1 route needs a signed-in user (T1.1): a valid Supabase access
+# token in `Authorization: Bearer <token>`, else 401. Declared here as well
+# as on each route, so a route added later cannot be left open by mistake.
+# Only /health/db and /health/llm below are public.
+app.include_router(api_router, prefix="/api/v1", dependencies=[Depends(current_user)])
 
 
 # ── Service-layer error -> HTTP response mapping ────────────────────
@@ -74,6 +68,7 @@ _SERVICE_ERROR_STATUS = {
     ParsingFailureError: 422,
     AIExtractionError: 502,
     LLMUnavailableError: 503,
+    DatabaseUnavailableError: 503,
     CalculationFailureError: 422,
     ReportGenerationError: 500,
     PayloadTooLargeError: 413,
@@ -148,9 +143,9 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    # No cookie/session-based auth is used anywhere in this API (only the
-    # optional X-API-Key header, which doesn't require credentialed CORS) —
-    # allow_credentials=True here would be misleading, not protective.
+    # Sign-in is a bearer token in the Authorization header, never a cookie,
+    # so credentialed CORS is not needed — allow_credentials=True here would
+    # be misleading, not protective.
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -199,7 +194,7 @@ def health_llm():
 # ── Legacy endpoints (/extract, /attainment, /attainment/report) ────
 # Disabled by default (404) to secure the API against unauthenticated,
 # blocking LLM calls and local file serving (S-02, S-03, D-16).
-# Set ENABLE_LEGACY_ROUTES=true in backend/.env to re-enable them.
+# Set ENABLE_LEGACY_ROUTES=true in the root .env to re-enable them.
 legacy_router = APIRouter()
 
 
@@ -310,7 +305,8 @@ async def download_attainment_report():
 
 
 if os.environ.get("ENABLE_LEGACY_ROUTES", "").strip().lower() in ("true", "1", "yes"):
-    app.include_router(legacy_router)
+    # Even when switched on, they need a signed-in user (T1.1)
+    app.include_router(legacy_router, dependencies=[Depends(current_user)])
 
 
 if __name__ == "__main__":

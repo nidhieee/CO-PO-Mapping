@@ -1,4 +1,5 @@
-import { apiDelete, apiGet, apiUpload } from "./apiClient";
+import { apiDelete, apiGet, apiPost, apiUpload } from "./apiClient";
+import type { AssessmentRead } from "./assessments";
 
 export interface QuestionRead {
   id: string;
@@ -57,3 +58,12 @@ export function listQuestionsForAssessment(assessmentId: string): Promise<Questi
   return apiGet<QuestionRead[]>(`/api/v1/assessments/${assessmentId}/questions`);
 }
 
+/** Marks an assessment's question paper as verified by the signed-in user. */
+export function approveQuestions(assessmentId: string): Promise<AssessmentRead> {
+  return apiPost<AssessmentRead>(`/api/v1/assessments/${assessmentId}/questions/approve`);
+}
+
+/** Puts a verified question paper back to "Not verified". */
+export function reopenQuestions(assessmentId: string): Promise<AssessmentRead> {
+  return apiPost<AssessmentRead>(`/api/v1/assessments/${assessmentId}/questions/reopen`);
+}

@@ -59,6 +59,10 @@ The CP upload is a `POST /api/v1/course-policies` multipart request. The route i
 
 **Counts come from the database (T0.14):** `CourseRead` carries `class_count`, `draft_class_count` and `student_count` (computed per request in `stats_service.py`; active classes only, students = sum of class strength), and `GET /api/v1/dashboard/stats` returns `total_courses`, `total_classes`, `total_students`, `total_assessments`. Course cards, the course page's Total Classes / Total Students and the dashboard read these; `DataProvider.tsx` refetches them after every create or delete and no longer derives any count from client state. Draft classes are not counted and are listed under "Setup incomplete".
 
+**Verification (T1.2, DEC-37, DEC-39):** every Course Policy has a review status. A new or replaced policy is `DRAFT`, shown on the class page's Course Policy panel as a grey "Not verified" badge. The teacher who owns the course (or an admin) clicks **Mark as verified** (`POST /api/v1/course-policies/{id}/approve`): the status becomes `APPROVED` and the badge turns green — "Verified · <name>, <date>". **Reopen** (`…/reopen`) puts it back to DRAFT and clears the reviewer. Another teacher gets 404. Nothing is blocked on it yet: generating attainment with an unverified policy still works (gating is T2.4). The panel's "Active" and VALID / NEEDS_REVIEW badges are unchanged in meaning: the latter is the automatic validator's result, not a person's sign-off.
+
+**Database errors (T1.2):** if the database cannot be reached while a Course Policy is uploading, the response is 503 "Database unavailable, please try again", not "extraction failed" (parsing.md §2.4).
+
 ### 2.3 Frontend state
 
 `DataProvider.tsx` holds `courses: Record<UUID, Course>` and `classes: Record<UUID, Class>`. On mount it fetches all courses, then all classes in parallel (one request per course). The `addCourse`, `updateCourse`, `deleteCourse`, `addClass`, `updateClass`, `deleteClass`, and `addCoursePolicy` functions call the API and update local state.
@@ -91,6 +95,7 @@ The CP upload is a `POST /api/v1/course-policies` multipart request. The route i
 | `GET /api/v1/classes/{id}/course-policies` | — | List all CPs for a class |
 | `POST /api/v1/course-policies` | — | Upload and extract a new CP |
 | `GET /api/v1/course-policies/{id}` | — | Get one CP with its outcomes and mappings |
+| `POST /api/v1/course-policies/{id}/approve`, `POST /api/v1/course-policies/{id}/reopen` | — | Mark the CP as verified by the signed-in user / put it back to DRAFT (owner or admin; others 404) |
 | `POST /api/v1/classes/{id}/assessments/from-course-policy` | — | Create the CP's assessment cards for an existing class (skips existing names) |
 
 ## 3. Known issues
@@ -136,3 +141,4 @@ The CP upload is a `POST /api/v1/course-policies` multipart request. The route i
 | 2026-10-11 | T0.12 (FEAT-01): saving a Course Policy now also creates its assessment cards in the same transaction; upload response returns `created_assessments` / `assessment_warning`; Add Class wizard and Replace dialog show the created cards on success; `POST /classes/{id}/assessments/from-course-policy` added for existing classes. | PLAN.md T0.12 |
 | 2026-10-11 | T0.14 (DEC-32): cascading deletes for course / class / assessment in one transaction via `services/cascade_delete.py`, with `delete-impact` endpoints and one shared typed-name confirm modal; archiving removed (endpoints, UI, `archived_at`); course and dashboard counts now come from the backend and are refetched after every create/delete. | PLAN.md T0.14 |
 | 2026-10-11 | T0.15 (DEC-33): full name + required abbreviation + per-item display choice for courses and classes (forms, cards, titles, breadcrumbs, search); `courses.program` removed; `classes.year_of_study` derived from semester. Migration `a7d2e5b91c40` written, not yet applied. | PLAN.md T0.15 |
+| 2026-10-12 | T1.2 + UX-07: Course Policy review status (DRAFT / APPROVED) with approve / reopen endpoints and a verification badge on the Course Policy panel; provenance stored on COs, POs, PSOs and mapping cells; database errors during CP upload return 503 with a database message; stats / info cards and brand colour moved to theme tokens. Migration `e7b3d9c1a4f2` written (not yet applied). | PLAN.md T1.2, UX-07 |

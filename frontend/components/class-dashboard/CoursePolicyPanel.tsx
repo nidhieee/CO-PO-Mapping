@@ -8,6 +8,7 @@ import {
   UploadCloud,
   RotateCcw,
   ShieldCheck,
+  BadgeCheck,
 } from "lucide-react";
 import { Card } from "@/components/shared/Card";
 import { Button } from "@/components/shared/Button";
@@ -18,7 +19,9 @@ import FileUpload from "@/components/shared/FileUpload";
 import { cn } from "@/lib/utils";
 import * as classesApi from "@/services/classes";
 import type { CoursePolicyReplaceImpact } from "@/services/classes";
+import * as coursePoliciesApi from "@/services/coursePolicies";
 import type { CoursePolicySummary } from "@/services/coursePolicies";
+import { VerificationBadge } from "@/components/shared/VerificationBadge";
 import { ApiError, isAiUnavailable } from "@/services/apiClient";
 import { useData } from "@/components/providers/DataProvider";
 import { CreatedAssessmentsList } from "./CreatedAssessmentsList";
@@ -74,6 +77,9 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
   const [outcome, setOutcome] = useState<CreateFromPolicyOutcome | null>(null);
   const [currentStepIdx, setCurrentStepIdx] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  // Mark as verified / Reopen
+  const [reviewSaving, setReviewSaving] = useState(false);
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const stepIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -207,6 +213,30 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
     }
   };
 
+  const isVerified = policy?.review_status === "APPROVED";
+
+  const handleToggleVerified = async () => {
+    if (!policy) return;
+    setReviewSaving(true);
+    setError(null);
+    try {
+      const updated = isVerified
+        ? await coursePoliciesApi.reopenCoursePolicy(policy.id)
+        : await coursePoliciesApi.approveCoursePolicy(policy.id);
+      setPolicy({
+        ...policy,
+        review_status: updated.review_status,
+        reviewed_by: updated.reviewed_by,
+        reviewed_by_name: updated.reviewed_by_name,
+        reviewed_at: updated.reviewed_at,
+      });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not update the verification status.");
+    } finally {
+      setReviewSaving(false);
+    }
+  };
+
   const formatDate = (isoString: string) => {
     if (!isoString) return "—";
     try {
@@ -253,7 +283,7 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
           variant="primary"
           size="sm"
           onClick={handleInitiateReplace}
-          className="gap-2 shrink-0 self-start sm:self-auto bg-[#890000] hover:bg-[#890000]/90 text-white"
+          className="gap-2 shrink-0 self-start sm:self-auto"
         >
           <UploadCloud className="h-4 w-4" />
           Replace course policy
@@ -272,11 +302,11 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
         <div className="mt-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 border border-slate-200/80 p-4">
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-sm text-slate-900">
                   {policy.course_name || "Course Policy"}
                 </span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-800">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-active/10 text-active">
                   <ShieldCheck className="h-3 w-3" />
                   Active
                 </span>
@@ -290,13 +320,36 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
                 >
                   {policy.status}
                 </span>
+                <VerificationBadge
+                  verified={isVerified}
+                  name={policy.reviewed_by_name}
+                  date={policy.reviewed_at}
+                />
               </div>
               <p className="text-xs text-slate-600">
                 Uploaded {formatDate(policy.created_at)}
               </p>
             </div>
-            <div className="text-xs font-mono text-slate-500">
-              Academic Year: {policy.academic_year}
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="text-xs font-mono text-slate-500">
+                Academic Year: {policy.academic_year}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleToggleVerified}
+                disabled={reviewSaving}
+                className="gap-2 bg-white"
+              >
+                {reviewSaving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : isVerified ? (
+                  <RotateCcw className="h-4 w-4" />
+                ) : (
+                  <BadgeCheck className="h-4 w-4" />
+                )}
+                {isVerified ? "Reopen" : "Mark as verified"}
+              </Button>
             </div>
           </div>
         </div>

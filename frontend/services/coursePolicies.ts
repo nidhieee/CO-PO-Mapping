@@ -1,4 +1,6 @@
-import { apiDelete, apiGet } from "./apiClient";
+import { apiDelete, apiGet, apiPost } from "./apiClient";
+
+export type ReviewStatus = "DRAFT" | "APPROVED";
 
 export interface CourseOutcomeRead {
   id: string;
@@ -45,6 +47,11 @@ export interface CoursePolicyRead {
   academic_year_from_document: string | null;
   assessment_scheme: Record<string, unknown>[] | null;
   status: string;
+  /** Teacher sign-off: "DRAFT" until someone marks it as verified */
+  review_status: ReviewStatus;
+  reviewed_by: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
   version: number;
   is_active: boolean;
   created_at: string;
@@ -60,6 +67,11 @@ export interface CoursePolicySummary {
   academic_year: string;
   course_name: string | null;
   status: string;
+  /** Teacher sign-off: "DRAFT" until someone marks it as verified */
+  review_status: ReviewStatus;
+  reviewed_by: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
   version: number;
   is_active: boolean;
   created_at: string;
@@ -71,4 +83,14 @@ export function getCoursePolicy(coursePolicyId: string): Promise<CoursePolicyRea
 
 export function deleteCoursePolicy(coursePolicyId: string): Promise<void> {
   return apiDelete(`/api/v1/course-policies/${coursePolicyId}`);
+}
+
+/** Marks a course policy as verified by the signed-in user. */
+export function approveCoursePolicy(coursePolicyId: string): Promise<CoursePolicyRead> {
+  return apiPost<CoursePolicyRead>(`/api/v1/course-policies/${coursePolicyId}/approve`);
+}
+
+/** Puts a verified course policy back to "Not verified". */
+export function reopenCoursePolicy(coursePolicyId: string): Promise<CoursePolicyRead> {
+  return apiPost<CoursePolicyRead>(`/api/v1/course-policies/${coursePolicyId}/reopen`);
 }

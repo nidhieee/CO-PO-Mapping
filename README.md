@@ -16,18 +16,22 @@ Ollama is optional to start the app; start it yourself (`ollama serve`) only whe
 ```powershell
 # Once per machine (repo root)
 npm install            # installs the dev runner's one dependency (tree-kill)
-npm run setup          # pip install -r backend/requirements.txt + npm install in frontend/
-# Create backend/.env from backend/.env.example (DATABASE_URL), then:
+npm run setup          # pip install -r backend/requirements.txt + npm install in frontend/ + creates .env from .env.example
+# Open .env in the repo root and fill it in (DATABASE_URL and the Supabase values at least), then:
 cd backend; python -m alembic upgrade head; cd ..
+# Dev only: create the five test logins (needs SUPABASE_SERVICE_ROLE_KEY and DEV_SEED_PASSWORD in .env)
+cd backend; python scripts/seed_users.py; cd ..
 
 # Every time
 npm run dev            # backend on http://127.0.0.1:8000, frontend on http://localhost:3000
 ollama serve           # optional, in its own terminal — only when you need extraction
 ```
 
-`npm run dev` checks that Python, `backend/.env`, `frontend/node_modules` and both ports are ready (printing a one-line fix for anything that isn't), then starts the backend and frontend with `[backend]` / `[frontend]` log prefixes. Ctrl+C (or closing the terminal, or either process exiting) stops both.
+`npm run dev` checks that Python, the root `.env`, `frontend/node_modules` and both ports are ready (printing a one-line fix for anything that isn't), then starts the backend and frontend with `[backend]` / `[frontend]` log prefixes. Ctrl+C (or closing the terminal, or either process exiting) stops both.
 
-Machine-specific settings (Python executable, ports) go in an optional `.env.dev` in the repo root — see `.env.dev.example`.
+You sign in at http://localhost:3000/login with a Supabase account. Teachers see only their own courses; an admin sees all. Setup and roles: [docs/setup-and-architecture.md](docs/setup-and-architecture.md) §2.8.
+
+**One env file.** Every setting for the backend, the frontend and the dev scripts is in `.env` in the repo root (gitignored). `.env.example` is the committed template and explains each variable. Only `NEXT_PUBLIC_*` variables reach the browser. `OLLAMA_MODELS` is not in it: set it in Windows with `setx`.
 
 ### Troubleshooting
 

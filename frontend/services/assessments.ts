@@ -1,4 +1,5 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "./apiClient";
+import type { ReviewStatus } from "./coursePolicies";
 
 export interface AssessmentCreate {
   name: string;
@@ -40,6 +41,11 @@ export interface AssessmentRead {
   /** Set when the scheme scales the component (e.g. TEE 100 → 50); total_marks stays raw */
   scaled_marks: number | null;
   source_note: string | null;
+  /** Teacher sign-off on the question paper: "DRAFT" until marked as verified */
+  qp_review_status: ReviewStatus;
+  qp_reviewed_by: string | null;
+  qp_reviewed_by_name: string | null;
+  qp_reviewed_at: string | null;
 }
 
 export interface AssessmentsFromCoursePolicyResult {
