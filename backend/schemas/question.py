@@ -27,11 +27,6 @@ class QuestionRead(BaseModel):
     co_codes: list[str] = []
 
 
-class QuestionUploadResult(BaseModel):
-    questions: list[QuestionRead]
-    validation: dict[str, Any]
-
-
 class QuestionReplaceImpact(BaseModel):
     questions: int = 0
     question_co_mappings: int = 0

@@ -45,7 +45,7 @@ from models import (
 )
 from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
 from modules.cp.cp_service import process_cp
-from services import access, assessment_service, llm_health, provenance
+from services import access, assessment_service, audit, llm_health, provenance
 from services.class_service import get_class
 from services.errors import NotFoundError
 from services.file_utils import guess_mime_type, normalize_strength, sha256_hex
@@ -186,29 +186,61 @@ def _wipe_class_dependent_data(db: Session, class_id: UUID) -> None:
     db.flush()
 
 
+def extract_course_policy(content: bytes, filename: str, progress=None) -> dict:
+    """Runs the CP pipeline on the file. Touches no database, so the worker
+    calls it without holding a session (T1.3). Raises if extraction fails.
+
+    Returns {"parsed_data", "validation", "methods"} for `persist_course_policy`.
+    `progress`, if given, is called with the name of each step as it starts.
+    """
+    # Ollama down or model missing -> 503 before anything is extracted or changed
+    llm_health.require_llm()
+
+    result = process_cp(content, filename, progress=progress)
+    return {
+        "parsed_data": result.get("parsed_data") or {},
+        "validation": result.get("validation") or {},
+        # Which step produced what, recorded on each saved row (T1.2)
+        "methods": provenance.cp_methods(content, filename),
+    }
+
+
 def process_and_persist_course_policy(
     db: Session, user: User, *, class_id: UUID, content: bytes, filename: str
 ) -> tuple[CoursePolicy, dict]:
-    """Runs the CP pipeline first. If successful, wipes any existing CP and dependent
-    data under `class_id` in ONE transaction, then saves the new CP and creates
-    one assessment per component of its assessment scheme (T0.12).
+    """Extraction first, then `persist_course_policy`: a failed extraction
+    raises before anything in the database changes."""
+    get_class(db, user, class_id)
+    extraction = extract_course_policy(content, filename)
+    return persist_course_policy(
+        db, user, class_id=class_id, content=content, filename=filename, extraction=extraction
+    )
+
+
+def persist_course_policy(
+    db: Session, user: User, *, class_id: UUID, content: bytes, filename: str, extraction: dict
+) -> tuple[CoursePolicy, dict]:
+    """Saves an extracted Course Policy (`extraction` from `extract_course_policy`).
+    Wipes any existing CP and dependent data under `class_id` in ONE transaction,
+    then saves the new CP and creates one assessment per component of its
+    assessment scheme (T0.12).
 
     The created assessments and any "no scheme" warning are exposed on the
     returned policy as `auto_assessments` / `assessment_warning`.
     """
     klass = get_class(db, user, class_id)
 
-    # 0. Ollama down or model missing -> 503 before anything is extracted or changed
-    llm_health.require_llm()
+    cp_parsed = extraction["parsed_data"]
+    validation = extraction["validation"]
+    methods = extraction["methods"]
 
-    # 1. Run full extraction FIRST. If it fails, raises exception before any DB changes.
-    result = process_cp(content, filename)
-    cp_parsed = result.get("parsed_data") or {}
-    validation = result.get("validation") or {}
-    # Which step produced what, recorded on each saved row (T1.2)
-    methods = provenance.cp_methods(content, filename)
+    # For the audit entry: was there a policy to replace, and what goes with it
+    old_policy_id = db.scalar(
+        select(CoursePolicy.id).where(CoursePolicy.class_id == class_id).limit(1)
+    )
+    deleted = get_replace_impact(db, user, class_id)
 
-    # 2. On extraction success: wipe all previous class data if any exists
+    # Wipe all previous class data if any exists
     _wipe_class_dependent_data(db, class_id)
 
     document = Document(
@@ -332,9 +364,57 @@ def process_and_persist_course_policy(
     policy.auto_assessments = auto["created"]
     policy.assessment_warning = auto["warning"]
 
+    _audit_course_policy_saved(
+        db, user, policy, filename=filename, old_policy_id=old_policy_id, deleted=deleted,
+        counts={
+            "course_outcomes": len(co_by_code),
+            "program_outcomes": len(po_by_code),
+            "program_specific_outcomes": len(pso_by_code),
+            "created_assessments": len(auto["created"]),
+        },
+    )
+
     policy.version = 1
     policy.is_active = True
     return policy, validation
+
+
+_CP_DELETED_LABELS = {
+    "assessments": "assessments", "questions": "questions", "marks_uploads": "marks uploads",
+    "student_marks": "student marks", "students": "students", "calculations": "calculations",
+    "reports": "reports",
+}
+_CP_SAVED_LABELS = {
+    "course_outcomes": "COs", "program_outcomes": "POs", "program_specific_outcomes": "PSOs",
+    "created_assessments": "assessments created",
+}
+
+
+def _audit_course_policy_saved(
+    db: Session, user: User, policy: CoursePolicy, *, filename: str,
+    old_policy_id: Optional[UUID], deleted: dict, counts: dict,
+) -> None:
+    """One entry per saved course policy: cp.upload for a class's first
+    one, cp.replace when it took an old one (and the class's data) with it.
+    Counts and ids only."""
+    saved = audit.counts_text(counts, _CP_SAVED_LABELS)
+    if old_policy_id is None:
+        action, summary = "cp.upload", "Uploaded course policy"
+        if saved:
+            summary += f" — {saved}"
+    else:
+        action = "cp.replace"
+        taken = audit.counts_text(deleted, _CP_DELETED_LABELS)
+        summary = "Replaced course policy — " + (f"deleted {taken}" if taken else "nothing else was deleted")
+    audit.record(
+        db, user, action, policy,
+        before={"course_policy_id": old_policy_id, "deleted": deleted} if old_policy_id else None,
+        after={
+            "course_policy_id": policy.id, "file_name": filename, **counts,
+            "created_assessment_ids": [a.id for a in policy.auto_assessments],
+        },
+        summary=summary,
+    )
 
 
 def get_course_policy(db: Session, user: User, course_policy_id: UUID) -> CoursePolicy:
@@ -359,20 +439,32 @@ def approve_course_policy(db: Session, user: User, course_policy_id: UUID) -> Co
     """Marks a Course Policy as verified by `user` (its owner or an admin).
     Flushes only — the caller owns the transaction."""
     policy = get_course_policy(db, user, course_policy_id)
+    was = policy.review_status
     policy.review_status = REVIEW_APPROVED
     policy.reviewed_by = user.id
     policy.reviewed_at = datetime.now(timezone.utc)
     db.flush()
+    audit.record(
+        db, user, "cp.verify", policy,
+        before={"review_status": was}, after={"review_status": REVIEW_APPROVED},
+        summary="Marked the course policy as verified",
+    )
     return policy
 
 
 def reopen_course_policy(db: Session, user: User, course_policy_id: UUID) -> CoursePolicy:
     """Puts a Course Policy back to DRAFT and clears who verified it."""
     policy = get_course_policy(db, user, course_policy_id)
+    was = policy.review_status
     policy.review_status = REVIEW_DRAFT
     policy.reviewed_by = None
     policy.reviewed_at = None
     db.flush()
+    audit.record(
+        db, user, "cp.reopen", policy,
+        before={"review_status": was}, after={"review_status": REVIEW_DRAFT},
+        summary="Reopened the course policy (not verified)",
+    )
     return policy
 
 

@@ -23,11 +23,11 @@ cd backend; python -m alembic upgrade head; cd ..
 cd backend; python scripts/seed_users.py; cd ..
 
 # Every time
-npm run dev            # backend on http://127.0.0.1:8000, frontend on http://localhost:3000
+npm run dev            # backend on http://127.0.0.1:8000, extraction worker, frontend on http://localhost:3000
 ollama serve           # optional, in its own terminal — only when you need extraction
 ```
 
-`npm run dev` checks that Python, the root `.env`, `frontend/node_modules` and both ports are ready (printing a one-line fix for anything that isn't), then starts the backend and frontend with `[backend]` / `[frontend]` log prefixes. Ctrl+C (or closing the terminal, or either process exiting) stops both.
+`npm run dev` checks that Python, the root `.env`, `frontend/node_modules` and both ports are ready (printing a one-line fix for anything that isn't), then starts the backend, the extraction worker and the frontend with `[backend]` / `[worker]` / `[frontend]` log prefixes. Ctrl+C (or closing the terminal, or any of the three exiting) stops all three. The worker runs Course Policy and Question Paper extractions in the background, one at a time; uploads stay "Queued" while it is not running.
 
 You sign in at http://localhost:3000/login with a Supabase account. Teachers see only their own courses; an admin sees all. Setup and roles: [docs/setup-and-architecture.md](docs/setup-and-architecture.md) §2.8.
 
@@ -42,7 +42,7 @@ You sign in at http://localhost:3000/login with a Supabase account. Teachers see
 
 ## Manual start (Windows)
 
-The two commands `npm run dev` runs, if you need them separately.
+The three commands `npm run dev` runs, if you need them separately.
 
 ### Backend
 Open a terminal in the repository root:
@@ -51,6 +51,13 @@ python -m pip install -r backend/requirements.txt
 cd backend
 python -m alembic upgrade head
 python -m uvicorn main:app --reload --port 8000
+```
+
+### Worker
+Open a separate terminal in the repository root:
+```powershell
+cd backend
+python -m worker
 ```
 
 ### Frontend

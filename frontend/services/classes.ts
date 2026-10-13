@@ -1,6 +1,6 @@
 import { apiDelete, apiGet, apiPatch, apiPost, apiUpload } from "./apiClient";
-import type { AssessmentRead } from "./assessments";
-import type { CoursePolicyRead, CoursePolicySummary } from "./coursePolicies";
+import type { CoursePolicySummary } from "./coursePolicies";
+import type { JobAccepted } from "./jobs";
 
 export interface ClassCreate {
   academic_year: string;
@@ -86,15 +86,10 @@ export function getCoursePolicyReplaceImpact(classId: string): Promise<CoursePol
   return apiGet<CoursePolicyReplaceImpact>(`/api/v1/classes/${classId}/course-policy/replace-impact`);
 }
 
-export interface CoursePolicyUploadResult {
-  course_policy: CoursePolicyRead;
-  validation: Record<string, unknown>;
-  /** Assessment cards created from the CP's assessment scheme (T0.12) */
-  created_assessments: AssessmentRead[];
-  assessment_warning: string | null;
-}
-
-export function uploadCoursePolicy(classId: string, file: File): Promise<CoursePolicyUploadResult> {
+/** Queues the extraction of a Course Policy (first upload or replace) and
+ * resolves with the job to follow (hooks/useJob.ts). Rejects with 503 when
+ * the AI service is not running and 409 when the class already has one going. */
+export function uploadCoursePolicy(classId: string, file: File): Promise<JobAccepted> {
   return apiUpload(`/api/v1/classes/${classId}/course-policy`, file);
 }
 

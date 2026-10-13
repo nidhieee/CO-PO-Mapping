@@ -2,7 +2,7 @@
 
 import { use, useState, useMemo, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
-import { Plus, GraduationCap, Users, Book, AlertCircle, RotateCcw, Clock, Trash2, ArrowRight } from "lucide-react";
+import { Plus, GraduationCap, Users, Book, AlertCircle, RotateCcw, Clock, Trash2, ArrowRight, Loader2 } from "lucide-react";
 import { Button } from "@/components/shared/Button";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -21,6 +21,75 @@ import { useRouteRecords } from "@/hooks/useRouteRecords";
 import { NotFoundState } from "@/components/shared/NotFoundState";
 import { DASHBOARD_PATH } from "@/lib/routes";
 import { classLabel, courseLabel } from "@/lib/displayName";
+import { useClassPolicyJob } from "@/hooks/useClassPolicyJob";
+import { isJobActive } from "@/services/jobs";
+
+/** One class in the "Setup incomplete" list. Shows "Extracting…" while its
+ * Course Policy is being extracted in the background (the class becomes
+ * active, and leaves this list, when that succeeds). */
+function DraftClassRow({
+  draft,
+  onContinue,
+  onDiscard,
+}: {
+  draft: ClassEntry;
+  onContinue: () => void;
+  onDiscard: () => void;
+}) {
+  const cpJob = useClassPolicyJob(draft.id);
+  const extracting = isJobActive(cpJob.job);
+  const failed = cpJob.job?.status === "failed";
+  const names = classLabel(draft);
+
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200/80 bg-white p-3.5 shadow-sm">
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-sm text-foreground truncate" title={names.secondary || undefined}>
+          {names.primary}
+        </p>
+        <p className="text-xs text-muted-foreground truncate">
+          {draft.division ? `Div ${draft.division} · ` : ""}
+          {draft.semester ? `Sem ${draft.semester} · ` : ""}
+          {draft.academic_year}
+        </p>
+        {extracting ? (
+          <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-amber-700">
+            <Loader2 className="h-3 w-3 animate-spin motion-reduce:animate-none" />
+            <span className="truncate">
+              Extracting…{cpJob.job?.status === "running" && cpJob.job.step ? ` ${cpJob.job.step}` : ""}
+            </span>
+          </p>
+        ) : failed ? (
+          <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-red-600">
+            <AlertCircle className="h-3 w-3" />
+            <span className="truncate">Extraction failed</span>
+          </p>
+        ) : null}
+      </div>
+      <div className="flex items-center gap-1.5 shrink-0">
+        <Button
+          size="sm"
+          variant="primary"
+          onClick={onContinue}
+          className="text-xs px-2.5 py-1 h-8 gap-1 bg-amber-600 hover:bg-amber-700 text-white"
+        >
+          <span>{extracting ? "View" : "Continue"}</span>
+          <ArrowRight className="h-3 w-3" />
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onDiscard}
+          disabled={extracting}
+          className="text-xs px-2 py-1 h-8 text-slate-500 hover:text-red-600 hover:border-red-200"
+          title={extracting ? "Wait for the extraction to finish" : "Discard draft"}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 export default function CourseClassesPage({
   params,
@@ -208,48 +277,16 @@ export default function CourseClassesPage({
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {draftClasses.map((draft) => (
-                <div
+                <DraftClassRow
                   key={draft.id}
-                  className="flex items-center justify-between gap-3 rounded-xl border border-amber-200/80 bg-white p-3.5 shadow-sm"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p
-                      className="font-semibold text-sm text-foreground truncate"
-                      title={classLabel(draft).secondary || undefined}
-                    >
-                      {classLabel(draft).primary}
-                    </p>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {draft.division ? `Div ${draft.division} · ` : ""}
-                      {draft.semester ? `Sem ${draft.semester} · ` : ""}
-                      {draft.academic_year}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      onClick={() => {
-                        setEditingClass(draft);
-                        setModalStep(2);
-                        setModalOpen(true);
-                      }}
-                      className="text-xs px-2.5 py-1 h-8 gap-1 bg-amber-600 hover:bg-amber-700 text-white"
-                    >
-                      <span>Continue</span>
-                      <ArrowRight className="h-3 w-3" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setClassToDelete(draft)}
-                      className="text-xs px-2 py-1 h-8 text-slate-500 hover:text-red-600 hover:border-red-200"
-                      title="Discard draft"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                </div>
+                  draft={draft}
+                  onContinue={() => {
+                    setEditingClass(draft);
+                    setModalStep(2);
+                    setModalOpen(true);
+                  }}
+                  onDiscard={() => setClassToDelete(draft)}
+                />
               ))}
             </div>
           </div>

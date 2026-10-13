@@ -34,6 +34,7 @@ from models import (
     StudentMark,
     User,
 )
+from services import audit
 from services.assessment_service import get_assessment
 from services.class_service import get_class
 from services.course_policy_service import _wipe_class_dependent_data
@@ -51,11 +52,36 @@ def _delete_documents(db: Session, document_ids: list[UUID]) -> None:
     db.flush()
 
 
-def delete_assessment_tree(db: Session, user: User, assessment_id: UUID) -> None:
+# What a delete took with it, for the audit entry's summary
+_DELETED_LABELS = {
+    "classes": "classes", "course_policies": "course policies", "assessments": "assessments",
+    "students": "students", "questions": "questions", "marks_uploads": "marks uploads",
+    "student_marks": "student marks", "calculations": "calculations", "reports": "reports",
+}
+
+
+def _deleted_summary(what: str, counts: dict) -> str:
+    taken = audit.counts_text(counts, _DELETED_LABELS)
+    return f"Deleted {what} — {taken}" if taken else f"Deleted {what}"
+
+
+def delete_assessment_tree(
+    db: Session, user: User, assessment_id: UUID, *, _audit: bool = True
+) -> None:
     """Deletes an assessment with its questions (and CO mappings), marks
     uploads, student marks, calculations (and results), reports (rows,
-    files and document rows)."""
+    files and document rows).
+
+    One audit entry for the delete the user asked for: `_audit=False` when
+    this is a step of deleting the class above it."""
     assessment = get_assessment(db, user, assessment_id)
+    if _audit:
+        counts = _assessment_level_counts(db, [assessment_id])
+        audit.record(
+            db, user, "assessment.delete", assessment,
+            before={"name": assessment.name, "type": assessment.type, "deleted": counts},
+            summary=_deleted_summary(f"assessment {assessment.name}", counts),
+        )
 
     # Document rows are only reachable through the rows deleted below
     document_ids = [
@@ -74,16 +100,26 @@ def delete_assessment_tree(db: Session, user: User, assessment_id: UUID) -> None
     db.flush()
 
 
-def delete_class_tree(db: Session, user: User, class_id: UUID) -> None:
+def delete_class_tree(db: Session, user: User, class_id: UUID, *, _audit: bool = True) -> None:
     """Deletes a class with its assessments (via delete_assessment_tree),
     students, course policy (COs, POs, PSOs, CO-PO mappings) and every
     document row of the class."""
     klass = get_class(db, user, class_id)
+    if _audit:
+        counts = _class_level_counts(db, [class_id])
+        audit.record(
+            db, user, "class.delete", klass,
+            before={
+                "class_name": klass.class_name, "abbreviation": klass.abbreviation,
+                "academic_year": klass.academic_year, "deleted": counts,
+            },
+            summary=_deleted_summary(f"class {klass.abbreviation}", counts),
+        )
 
     for assessment_id in list(
         db.scalars(select(Assessment.id).where(Assessment.class_id == class_id))
     ):
-        delete_assessment_tree(db, user, assessment_id)
+        delete_assessment_tree(db, user, assessment_id, _audit=False)
 
     # T0.13 helper: students, course policies and their documents (its
     # assessment-level steps find nothing left to do)
@@ -100,9 +136,21 @@ def delete_class_tree(db: Session, user: User, class_id: UUID) -> None:
 def delete_course_tree(db: Session, user: User, course_id: UUID) -> None:
     """Deletes a course with ALL of its classes — drafts included."""
     course = get_course(db, user, course_id)
+    counts = {
+        "classes": _count(db, Class.id, Class.course_id == course_id),
+        **_class_level_counts(db, select(Class.id).where(Class.course_id == course_id)),
+    }
+    audit.record(
+        db, user, "course.delete", course,
+        before={
+            "code": course.code, "name": course.name, "abbreviation": course.abbreviation,
+            "deleted": counts,
+        },
+        summary=_deleted_summary(f"course {course.abbreviation}", counts),
+    )
 
     for class_id in list(db.scalars(select(Class.id).where(Class.course_id == course_id))):
-        delete_class_tree(db, user, class_id)
+        delete_class_tree(db, user, class_id, _audit=False)
 
     db.delete(course)
     db.flush()

@@ -22,9 +22,21 @@ The current extraction logic (`cp_extractor.py`, `pdf_utils.py`) swallows every 
 
 ### 2.3 Extraction Pipeline Architecture
 
-The upload routes (`course_policies.py`, `questions.py`) are defined as `async def`, but they call the blocking LLM functions synchronously without yielding to the event loop. Consequently, every extraction stalls the entire FastAPI server for all users until it finishes (B-16).
+Extraction runs as a background job in the worker process, not in the upload request (T1.3, DEC-40; the whole flow is in [setup-and-architecture.md §2.9](setup-and-architecture.md)). The upload route checks the request, stores the PDF in the temp folder and queues a job; the worker (`backend/worker/runner.py`) then:
 
-If `DATABASE_URL` is configured but Ollama is not running on port 11434 at startup, `main.py` explicitly tries to start it via `subprocess`. If that fails, it crashes the server completely. (B-19).
+1. reads the file and calls `extract_course_policy` / `extract_questions` (`services/course_policy_service.py`, `services/question_service.py`), which check Ollama once more and run the unchanged pipelines `process_cp` / `process_qp` — with no database session open;
+2. saves the result with `persist_course_policy` / `persist_questions` in one transaction.
+
+So an extraction no longer stalls the API (B-16), and only one runs at a time: there is a single worker and it takes one job at a time.
+
+**Steps.** The pipelines report which step they are on through an optional `progress` callback (default `None`, added in T1.3 without changing any extraction logic); the worker writes it to the job, and the UI lists the steps:
+
+| Kind | Steps | Where the step starts |
+|---|---|---|
+| Course Policy | Reading PDF → Course details → Course outcomes → Program outcomes → CO-PO mapping → Assessment scheme → Saving | `process_cp` (PDF text and tables), then one step per call in `parse_cp_ai` (metadata, COs, POs/PSOs — regex first, LLM only if needed —, mapping, scheme); "Saving" is the worker's database transaction |
+| Question Paper | Reading PDF → Questions → CO tags → Saving | `process_qp` (PDF text), the one LLM call in `parse_qp_ai`, then normalising and validating the CO tags; "Saving" is the worker's database transaction |
+
+The backend starts without Ollama and never launches it (T0.2a, fixes B-19). Ollama is checked when a file is uploaded (503, nothing queued) and again by the worker right before it extracts (the job fails with the same message).
 
 ### 2.4 Error Handling & Retries
 
@@ -32,7 +44,7 @@ The `requests.post` call to Ollama currently lacks exponential backoff or retry 
 
 Raw LLM responses and Ollama error bodies are printed to stdout, meaning document text (and potentially PII if not careful) ends up in system logs (S-07).
 
-**Database errors are not extraction errors (T1.2, NEW-09):** the CP and QP upload routes used to turn every unexpected exception into 502 "extraction failed. Please check the document and try again." A dropped database connection therefore blamed the PDF. Now a SQLAlchemy `OperationalError` / `DBAPIError` during the upload (including the commit) is rolled back and returned as 503 `DatabaseUnavailableError` with "Database unavailable, please try again". Ollama being down is still its own 503 (`LLMUnavailableError`), and a real extraction failure is still 502.
+**Database errors are not extraction errors (T1.2, NEW-09; job errors since T1.3):** a failed job carries a user-safe `error`, never a stack trace or a raw database / LLM message. A SQLAlchemy `OperationalError` / `DBAPIError` while the worker extracts or saves → "Database unavailable, please try again"; a typed service error (e.g. Ollama not running, the assessment was deleted meanwhile) → its own message; anything else → "Course Policy extraction failed. Please check the document and try again." (or "Question Paper …"). In every case the save transaction is rolled back. While queueing, the upload route still answers 503 `DatabaseUnavailableError` for a database error and 503 `LLMUnavailableError` when Ollama is down.
 
 ### 2.5 Marks Sheet Parsing
 
@@ -61,8 +73,8 @@ The extraction modules (`modules/cp`, `modules/qp`) return the parsed values but
 
 ## 3. Known issues
 
-- **B-16** — Upload routes block the event loop. → [PLAN.md T0.2](PLAN.md)
-- **B-19** — The API refuses to start unless Ollama is running. → [PLAN.md T0.2](PLAN.md)
+- **B-16** — Upload routes block the event loop. → fixed for CP and QP by [PLAN.md T1.3](PLAN.md) (DONE 2026-10-12)
+- **B-19** — The API refuses to start unless Ollama is running. → fixed by [PLAN.md T0.2a](PLAN.md) (DONE 2026-10-12)
 - **B-24** — Scanned/encrypted PDFs silently produce empty text; the LLM is still called. → [PLAN.md T2.6](PLAN.md)
 - **B-25** — Duplicate CO or PO codes from the LLM cause an unhandled 502. → [PLAN.md T2.6](PLAN.md)
 - **B-28** — `llm_client.py` is duplicated between `cp/` and `qp/`. → [PLAN.md T0.11](PLAN.md)
@@ -85,3 +97,4 @@ The extraction modules (`modules/cp`, `modules/qp`) return the parsed values but
 | 2026-10-10 | Smoke test logged extraction speed (NEW-06) and regex flaws (NEW-07). Conflict-markers in `qp/llm_client.py` resolved. | PLAN.md H-1, H-2 |
 | 2026-10-11 | T0.5 (fixes B-01, B-02, B-05, B-06, B-09, B-10): Robust marks parsing heuristics, sub-part header detection requiring empty ID + >=50% labels, Max Marks row detection & validation, skipped ID-less rows reporting, cell-referenced out-of-range mark rejection, shared `normalize_question_id`, and nan name cleanup. | PLAN.md T0.5 |
 | 2026-10-12 | T1.2: provenance (`table` / `regex` / `llm`) recorded on every extracted row at save time (`services/provenance.py`); database errors during CP/QP upload return 503 "Database unavailable, please try again" instead of the extraction-failed message (NEW-09). Extraction modules unchanged. | PLAN.md T1.2 |
+| 2026-10-12 | T1.3 (DEC-40): CP and QP extraction moved out of the upload request into a background job run by the worker (`backend/worker/`), one at a time, with no DB session held during LLM calls. `process_cp`, `parse_cp_ai`, `process_qp` and `parse_qp_ai` gained an optional `progress` callback that names each step; extraction logic unchanged. Failures become a failed job with a user-safe error. | PLAN.md T1.3 |

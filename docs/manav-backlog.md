@@ -1,25 +1,26 @@
 # Manav's backlog (backend)
 
-Tasks owned by Manav. IDs match docs/PLAN.md. When a task is done: tick it here, set its status in PLAN.md, add a PLAN.md Done-log row, and update the module doc it changed (How it works now + Implementation timeline). Do T0.2 first, then QF-4: they change the same files.
+Tasks owned by Manav. IDs match docs/PLAN.md. When a task is done: tick it here, set its status in PLAN.md, add a PLAN.md Done-log row, and update the module doc it changed (How it works now + Implementation timeline). T0.2 is covered (T0.2a + T1.3), so QF-4 is next.
 
 | ID | Task | Priority | Status | Notes |
 |---|---|---|---|---|
-| T0.2 | Non-blocking extraction; Ollama optional at startup | Critical | TODO | Do first |
-| QF-4 | Faster CP extraction (NEW-06, NEW-07) | High | TODO | After T0.2 |
+| T0.2 | Non-blocking extraction; Ollama optional at startup | Critical | DONE (2026-10-12) | Covered by T0.2a (Ollama) and T1.3 (background jobs); nothing left for Manav |
+| QF-4 | Faster CP extraction (NEW-06, NEW-07) | High | TODO | Do first; keep the `progress(...)` calls (see T0.2 note) |
 | QF-5 | CO-PO mapping accuracy (NEW-04, NEW-05) | High | TODO | |
 | T0.11b | Merge the two llm_client.py copies (URL, model, context configurable); replace print with logging there (S-07) | Medium | TODO | Moved from T0.11 |
 | PROV-1 | Extraction should pass page/source_text per field into provenance (columns added in T1.2) | Medium | TODO | With or after QF-4 / QF-5 |
 
 ## T0.2 Non-blocking extraction; Ollama optional at startup
 *Fixes B-16, B-19.*
-- [ ] Upload handlers `async def` → plain `def`; read the upload synchronously with the size cap
-- [ ] Don't hold a DB session during LLM calls (load → close → extract → save in a new transaction)
-- [ ] Process-wide semaphore(1) around LLM calls
+- [x] ~~Upload handlers `async def` → plain `def`; read the upload synchronously with the size cap~~ — covered by T1.3 (2026-10-12): the CP and QP upload handlers no longer extract. They check the request and queue a job (the database and Ollama checks run in the threadpool), so they return in well under a second.
+- [x] ~~Don't hold a DB session during LLM calls (load → close → extract → save in a new transaction)~~ — covered by T1.3: the worker reads what it needs, closes the session, extracts, then saves in a new transaction (`backend/worker/runner.py`).
+- [x] ~~Process-wide semaphore(1) around LLM calls~~ — covered by T1.3: one worker process runs one job at a time, so only one extraction talks to Ollama.
 - [x] Stop launching `ollama serve`; add `/health/llm`; extraction endpoints return 503 when Ollama is down (done by Nidhi 2026-10-12 as T0.2a)
 - **Files:** `routes/course_policies.py`, `routes/questions.py`, `routes/marks.py`, `main.py`, `services/course_policy_service.py`, `services/question_service.py`, `modules/*/llm_client.py`
-- **Risks:** the upload request still takes minutes, so the browser or a proxy may time out (acceptable until T1.3); concurrent uploads queue behind the semaphore.
-- [ ] Tests: `GET /courses` < 200 ms during an extraction; ~~app starts without Ollama~~ (covered by `tests/test_t02a_llm.py`, T0.2a)
-- *Still with Manav:* plain `def` handlers, no DB session during LLM calls, the semaphore, and the latency test. T0.2a added `services/llm_health.py` (`require_llm()` is called right before `process_cp` / `process_qp`); it reads the model name and server from `modules/cp/llm_client.py`, so keep that in mind when merging the two clients (T0.11b).
+- Tests: ~~`GET /courses` < 200 ms during an extraction~~ (not written: extraction now runs in the worker process, not in the API); ~~app starts without Ollama~~ (covered by `tests/test_t02a_llm.py`, T0.2a)
+- *Nothing is left with Manav here.* Not covered, and not an LLM call: the marks upload (`routes/marks.py`) still parses its Excel file inside the request.
+- **What T1.3 changed in `modules/cp` and `modules/qp` (keep it when you touch these files for QF-4 / QF-5):** `process_cp`, `parse_cp_ai`, `process_qp` and `parse_qp_ai` take an optional `progress=None` callback and call it with the step name as each step starts — CP: "Reading PDF", "Course details", "Course outcomes", "Program outcomes", "CO-PO mapping", "Assessment scheme"; QP: "Reading PDF", "Questions", "CO tags". The worker turns these into the job's `step` / `step_index` (names must match `CP_STEPS` / `QP_STEPS` in `services/job_service.py`; an unknown name is ignored). No extraction logic was changed. If QF-4 merges, drops or reorders calls, keep one `progress(...)` call per step that still exists and tell Nidhi if the step list changes.
+- `services/llm_health.py` (`require_llm()`, called before queueing and again by the worker right before extracting) reads the model name and server from `modules/cp/llm_client.py`, so keep that in mind when merging the two clients (T0.11b).
 
 ## QF-4 Faster CP extraction and QF-5 CO-PO mapping accuracy
 ### 1. What we measured

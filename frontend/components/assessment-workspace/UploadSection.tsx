@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/shared/Card";
 import FileUpload from "@/components/shared/FileUpload";
 import { Button } from "@/components/shared/Button";
 import { Modal } from "@/components/shared/Modal";
 import { Input } from "@/components/shared/Input";
-import { ExtractionFailure, ExtractionProgress } from "@/components/shared/ExtractionStatus";
+import { ExtractionFailure, ExtractionProgress, JobProgress } from "@/components/shared/ExtractionStatus";
 import {
   FileUp,
   FileText,
@@ -30,14 +30,8 @@ import { VerificationBadge } from "@/components/shared/VerificationBadge";
 import * as marksUploadsApi from "@/services/marksUploads";
 import type { QuestionRead, QuestionReplaceImpact } from "@/services/questions";
 import type { MarksUploadRead, MarksUploadResult, MarksReplaceImpact } from "@/services/marksUploads";
-
-const QP_EXTRACTION_STEPS = [
-  "Parsing question paper document...",
-  "Extracting question numbers and text...",
-  "Mapping questions to Course Outcomes...",
-  "Validating marks distribution...",
-  "Finalizing question set...",
-];
+import { QP_JOB_STEPS, getActiveJobForAssessment, qpJobResult } from "@/services/jobs";
+import { getJobSnapshot, primeJob, useJob } from "@/hooks/useJob";
 
 const MARKS_VALIDATION_STEPS = [
   "Reading Excel workbook...",
@@ -81,7 +75,8 @@ export function UploadSection({
   // ─── Initial Upload States ───
   const [initialQpFile, setInitialQpFile] = useState<File | null>(null);
   const [initialMarksFile, setInitialMarksFile] = useState<File | null>(null);
-  const [uploadingQp, setUploadingQp] = useState(false);
+  // The upload request itself (quick: it only queues the extraction)
+  const [startingQp, setStartingQp] = useState(false);
   const [uploadingMarks, setUploadingMarks] = useState(false);
   const [initialQpError, setInitialQpError] = useState<string | null>(null);
   // The QP failure was "Ollama is not running / model missing" (HTTP 503), not the document
@@ -95,10 +90,100 @@ export function UploadSection({
   const [qpImpact, setQpImpact] = useState<QuestionReplaceImpact | null>(null);
   const [typedQpName, setTypedQpName] = useState("");
   const [newQpFile, setNewQpFile] = useState<File | null>(null);
-  const [replacingQp, setReplacingQp] = useState(false);
+  const [startingReplaceQp, setStartingReplaceQp] = useState(false);
   const [replaceQpError, setReplaceQpError] = useState<string | null>(null);
-  const [qpStepIdx, setQpStepIdx] = useState(0);
-  const [qpElapsedSeconds, setQpElapsedSeconds] = useState(0);
+
+  // ─── Question Paper extraction job (first upload or replace) ───
+  // Extraction runs in the background; this follows it, also when the job
+  // was already running as the page was opened.
+  const [qpTracked, setQpTracked] = useState<{ id: string; replace: boolean } | null>(null);
+  const qpJob = useJob(qpTracked?.id ?? null);
+  // The job finished but the saved questions could not be read back
+  const [qpLoadError, setQpLoadError] = useState<string | null>(null);
+  const qpJobError =
+    qpJob.job?.status === "failed"
+      ? qpJob.job.error || "Question Paper extraction failed."
+      : qpJob.error ?? qpLoadError;
+  // Until the result is on the page: queued, running, or just succeeded
+  const qpJobGoing = qpTracked !== null && !qpJobError;
+  const uploadingQp = startingQp || (qpJobGoing && !qpTracked.replace);
+  const replacingQp = startingReplaceQp || (qpJobGoing && qpTracked.replace);
+  const firstQpError =
+    initialQpError ?? (qpTracked && !qpTracked.replace && !uploadingQp ? qpJobError : null);
+  const replaceError =
+    replaceQpError ??
+    (qpTracked?.replace && !replacingQp && qpJobError ? `${qpJobError} Nothing was deleted.` : null);
+
+  useEffect(() => {
+    if (hideQp || !assessmentId) return;
+    let ignore = false;
+    getActiveJobForAssessment(assessmentId)
+      .then((active) => {
+        if (ignore || !active) return;
+        primeJob(active);
+        setQpTracked({ id: active.id, replace: active.replace });
+      })
+      .catch(() => {
+        // Not reachable right now: the page simply shows no progress
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [assessmentId, hideQp]);
+
+  // The parent's handlers are new functions on every render
+  const qpHandlers = useRef({ onQpUploaded, onQpReplaced });
+  useEffect(() => {
+    qpHandlers.current = { onQpUploaded, onQpReplaced };
+  });
+
+  // The job succeeded: read the saved questions and hand them to the page
+  const succeededQpJobId = qpJob.job?.status === "succeeded" ? qpJob.job.id : null;
+  const succeededQpJobReplaced = qpTracked?.replace ?? false;
+  useEffect(() => {
+    if (!succeededQpJobId) return;
+    let ignore = false;
+    const validation = qpJobResult(getJobSnapshot(succeededQpJobId).job)?.validation;
+    questionsApi
+      .listQuestionsForAssessment(assessmentId)
+      .then((questions) => {
+        if (ignore) return;
+        setQpTracked(null);
+        setInitialQpFile(null);
+        setNewQpFile(null);
+        setReplaceQpUploadOpen(false);
+        if (succeededQpJobReplaced) qpHandlers.current.onQpReplaced(questions, validation);
+        else qpHandlers.current.onQpUploaded(questions, validation);
+      })
+      .catch(() => {
+        if (!ignore) {
+          setQpLoadError("The questions were extracted, but could not be loaded. Reload the page.");
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [succeededQpJobId, succeededQpJobReplaced, assessmentId]);
+
+  /** Queues the extraction and starts following its job. */
+  const startQpJob = async (file: File, policyId: string, replace: boolean) => {
+    setQpLoadError(null);
+    try {
+      const { job_id } = await questionsApi.uploadQuestions(assessmentId, policyId, file, replace);
+      setQpTracked({ id: job_id, replace });
+    } catch (err) {
+      // Already being extracted (started in another tab): follow that one
+      if (err instanceof ApiError && err.status === 409) {
+        const active = await getActiveJobForAssessment(assessmentId).catch(() => null);
+        if (active) {
+          primeJob(active);
+          setQpTracked({ id: active.id, replace: active.replace });
+          return;
+        }
+      }
+      throw err;
+    }
+  };
 
   // ─── Replace Marks Modal State ───
   const [replaceMarksWarningOpen, setReplaceMarksWarningOpen] = useState(false);
@@ -157,20 +242,7 @@ export function UploadSection({
     }
   };
 
-  // Timers for progress states
-  useEffect(() => {
-    let interval: NodeJS.Timeout | null = null;
-    if (replacingQp) {
-      interval = setInterval(() => {
-        setQpElapsedSeconds((s) => s + 1);
-        setQpStepIdx((prev) => (prev < QP_EXTRACTION_STEPS.length - 1 ? prev + 1 : prev));
-      }, 3000);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [replacingQp]);
-
+  // Timer for the marks validation progress state
   useEffect(() => {
     let interval: NodeJS.Timeout | null = null;
     if (replacingMarks) {
@@ -192,17 +264,17 @@ export function UploadSection({
       }
       return;
     }
-    setUploadingQp(true);
+    setStartingQp(true);
     setInitialQpError(null);
+    setQpAiUnavailable(false);
     try {
-      const res = await questionsApi.uploadQuestions(assessmentId, coursePolicyId, initialQpFile, false);
-      setInitialQpFile(null);
-      setUploadingQp(false);
-      onQpUploaded(res.questions, res.validation);
+      // The job is then followed by `qpJob`; its result reaches onQpUploaded
+      await startQpJob(initialQpFile, coursePolicyId, false);
     } catch (err) {
-      setUploadingQp(false);
       setQpAiUnavailable(isAiUnavailable(err));
-      setInitialQpError(err instanceof ApiError ? err.message : "Failed to extract Question Paper.");
+      setInitialQpError(err instanceof ApiError ? err.message : "Failed to upload the Question Paper.");
+    } finally {
+      setStartingQp(false);
     }
   };
 
@@ -251,28 +323,33 @@ export function UploadSection({
     setReplaceQpWarningOpen(false);
     setNewQpFile(null);
     setReplaceQpError(null);
+    setQpAiUnavailable(false);
+    forgetFailedQpJob();
     setReplaceQpUploadOpen(true);
   };
 
   // Run QP Replace
   const handleExtractAndReplaceQp = async () => {
     if (!newQpFile || !coursePolicyId) return;
-    setReplacingQp(true);
+    setStartingReplaceQp(true);
     setReplaceQpError(null);
-    setQpStepIdx(0);
-    setQpElapsedSeconds(0);
+    setQpAiUnavailable(false);
     try {
-      const res = await questionsApi.uploadQuestions(assessmentId, coursePolicyId, newQpFile, true);
-      setReplacingQp(false);
-      setReplaceQpUploadOpen(false);
-      setNewQpFile(null);
-      onQpReplaced(res.questions, res.validation);
+      // The job is then followed by `qpJob`; its result reaches onQpReplaced
+      await startQpJob(newQpFile, coursePolicyId, true);
     } catch (err) {
-      setReplacingQp(false);
       setQpAiUnavailable(isAiUnavailable(err));
-      const msg = err instanceof ApiError ? err.message : "Extraction failed.";
+      const msg = err instanceof ApiError ? err.message : "Upload failed.";
       setReplaceQpError(`${msg} Nothing was deleted.`);
+    } finally {
+      setStartingReplaceQp(false);
     }
+  };
+
+  // Stops showing a failed job (the next upload starts a new one)
+  const forgetFailedQpJob = () => {
+    if (!qpJobGoing) setQpTracked(null);
+    setQpLoadError(null);
   };
 
   // ─── Initiate Replace Marks ───
@@ -353,6 +430,11 @@ export function UploadSection({
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
                   Saved
                 </span>
+              ) : uploadingQp ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 shrink-0">
+                  <Loader2 className="h-3.5 w-3.5 text-amber-700 animate-spin motion-reduce:animate-none" />
+                  Extracting
+                </span>
               ) : initialQpFile ? (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 shrink-0">
                   <Clock className="h-3.5 w-3.5 text-amber-700" />
@@ -361,7 +443,17 @@ export function UploadSection({
               ) : null}
             </div>
 
-            {savedQuestions.length > 0 ? (
+            {savedQuestions.length === 0 && uploadingQp ? (
+              <div className="mt-4">
+                <JobProgress
+                  icon={<FileText className="h-7 w-7 text-primary absolute" />}
+                  title="Extracting Question Paper"
+                  job={qpJob.job}
+                  fallbackSteps={QP_JOB_STEPS}
+                  elapsedSeconds={qpJob.elapsedSeconds}
+                />
+              </div>
+            ) : savedQuestions.length > 0 ? (
               <div className="space-y-4 mt-4">
                 <div className="rounded-xl border border-border/60 bg-slate-50/80 p-4 space-y-2 text-sm">
                   <div className="flex items-center gap-2 font-medium text-slate-800">
@@ -389,11 +481,41 @@ export function UploadSection({
                   </div>
                 )}
 
+                {/* A replace is running in the background (also after coming back to this page) */}
+                {replacingQp && !replaceQpUploadOpen && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 p-3 text-xs text-foreground">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none text-primary" />
+                      <span className="truncate">
+                        Extracting the new question paper
+                        {qpJob.job?.status === "running" && qpJob.job.step ? ` — ${qpJob.job.step}` : "…"}
+                      </span>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={() => setReplaceQpUploadOpen(true)}>
+                      View progress
+                    </Button>
+                  </div>
+                )}
+
+                {/* It failed while nobody was watching the dialog */}
+                {replaceError && !replaceQpUploadOpen && qpTracked !== null && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>Replacing the question paper failed: {replaceError}</span>
+                    </div>
+                    <Button variant="outline" size="sm" onClick={forgetFailedQpJob}>
+                      Dismiss
+                    </Button>
+                  </div>
+                )}
+
                 <div className="pt-2 flex flex-wrap items-center gap-3">
                   <Button
                     variant="primary"
                     size="sm"
                     onClick={handleInitiateReplaceQp}
+                    disabled={replacingQp}
                     className="gap-2"
                   >
                     <UploadCloud className="h-4 w-4" />
@@ -426,6 +548,8 @@ export function UploadSection({
                   onChange={(file) => {
                     setInitialQpFile(file);
                     setInitialQpError(null);
+                    setQpAiUnavailable(false);
+                    forgetFailedQpJob();
                   }}
                   theme="slate"
                   title="Click to select or drag & drop the Question Paper here."
@@ -434,13 +558,17 @@ export function UploadSection({
                   replaceLabel="Change file"
                 />
 
-                {initialQpError && (
+                {firstQpError && (
                   <div className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
                     <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                     <div className="space-y-1">
                       {qpAiUnavailable && <p className="font-semibold">AI service unavailable</p>}
-                      <p>{initialQpError}</p>
-                      {qpAiUnavailable && <p>Nothing was saved. Fix the above, then press Retry.</p>}
+                      <p>{firstQpError}</p>
+                      {qpAiUnavailable ? (
+                        <p>Nothing was saved. Fix the above, then press Retry.</p>
+                      ) : (
+                        !initialQpFile && <p>Nothing was saved. Choose the file again to retry.</p>
+                      )}
                     </div>
                   </div>
                 )}
@@ -458,7 +586,7 @@ export function UploadSection({
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Extracting questions...
                       </>
-                    ) : initialQpError ? (
+                    ) : firstQpError ? (
                       <>
                         <RotateCcw className="h-4 w-4" />
                         Retry
@@ -685,23 +813,31 @@ export function UploadSection({
         title="Replace Question Paper"
         subtitle="The new file is extracted first; old data is deleted only if that succeeds"
         size="md"
-        disableClose={replacingQp}
         footer={
-          replacingQp ? undefined : replaceQpError ? (
+          replacingQp ? (
+            <Button variant="outline" onClick={() => setReplaceQpUploadOpen(false)}>
+              Close
+            </Button>
+          ) : replaceError ? (
             <>
               <Button
                 variant="outline"
                 onClick={() => {
                   setReplaceQpError(null);
                   setNewQpFile(null);
+                  setQpAiUnavailable(false);
+                  forgetFailedQpJob();
                 }}
               >
                 Choose Another File
               </Button>
-              <Button variant="primary" onClick={handleExtractAndReplaceQp} disabled={!newQpFile}>
-                <RotateCcw className="h-4 w-4" />
-                Retry
-              </Button>
+              {/* After a reload the browser no longer has the file: it must be chosen again */}
+              {newQpFile && (
+                <Button variant="primary" onClick={handleExtractAndReplaceQp}>
+                  <RotateCcw className="h-4 w-4" />
+                  Retry
+                </Button>
+              )}
             </>
           ) : (
             <>
@@ -717,18 +853,17 @@ export function UploadSection({
         }
       >
         {replacingQp ? (
-          <ExtractionProgress
+          <JobProgress
             icon={<FileText className="h-7 w-7 text-primary absolute" />}
             title="Extracting New Question Paper"
-            notice="This can take a moment. The old questions will only be replaced on success."
-            steps={QP_EXTRACTION_STEPS}
-            currentStep={qpStepIdx}
-            elapsedSeconds={qpElapsedSeconds}
+            job={qpJob.job}
+            fallbackSteps={QP_JOB_STEPS}
+            elapsedSeconds={qpJob.elapsedSeconds}
           />
-        ) : replaceQpError ? (
+        ) : replaceError ? (
           <ExtractionFailure
             title={qpAiUnavailable ? "AI service unavailable" : "Extraction Failed"}
-            message={replaceQpError}
+            message={replaceError}
             note="Your existing questions and marks were not modified or deleted."
           />
         ) : (

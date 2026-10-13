@@ -16,7 +16,7 @@ backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
-from conftest import make_assessment, make_class, make_course, make_questions
+from conftest import finish_job, make_assessment, make_class, make_course, make_questions
 from models import (
     Assessment,
     AttainmentCalculation,
@@ -212,10 +212,11 @@ def test_qp_replace_wipes_questions_marks_calc_reports(client: TestClient, db_se
         files = {"file": ("new_qp.pdf", fake_pdf, "application/pdf")}
         params = {"course_policy_id": str(cp.id), "replace": "true"}
         response = client.post(f"/api/v1/assessments/{assessment.id}/questions", files=files, params=params)
+        # The upload only queues a job (T1.3); the worker extracts and replaces
+        job = finish_job(client, response)
 
-    assert response.status_code == 201, response.text
-    res_json = response.json()
-    assert len(res_json["questions"]) == 3
+    assert job["status"] == "succeeded", job
+    assert job["result"]["question_count"] == 3
 
     # Verify old dependent rows are wiped
     assert db_session.query(Question).filter(Question.assessment_id == assessment.id).count() == 3
@@ -306,8 +307,10 @@ def test_failed_qp_replace_changes_nothing(client: TestClient, db_session: Sessi
         files = {"file": ("corrupt.pdf", fake_pdf, "application/pdf")}
         params = {"course_policy_id": str(cp.id), "replace": "true"}
         response = client.post(f"/api/v1/assessments/{assessment.id}/questions", files=files, params=params)
+        job = finish_job(client, response)
 
-    assert response.status_code == 502
+    assert job["status"] == "failed"
+    assert job["error"] == "LLM failed"
     # Verify everything was preserved
     assert db_session.query(Question).filter(Question.assessment_id == assessment.id).count() == 2
     assert db_session.query(MarksUpload).filter(MarksUpload.assessment_id == assessment.id).count() == 1

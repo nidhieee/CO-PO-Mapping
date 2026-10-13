@@ -58,7 +58,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
       {
         question: "Why does an upload take so long?",
         answer:
-          "Course policies and question papers are read by an AI model running on this computer. A course policy can take a few minutes. Keep the tab open until it finishes; closing or leaving the page stops the upload.",
+          "Course policies and question papers are read by an AI model running on this computer. A course policy can take a few minutes. Extraction runs in the background and the page shows each step as it happens: you can leave the page or close the tab, and the progress (or the finished result) is there when you come back.",
       },
       {
         question: 'What does "AI service unavailable" mean?',

@@ -5,7 +5,8 @@ import time
 import uuid
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable, Generator, List, Optional
+from contextlib import contextmanager
+from typing import Any, Callable, Generator, Iterator, List, Optional
 from unittest.mock import patch
 
 import jwt
@@ -276,7 +277,66 @@ def client_for(db_session: Session) -> Generator[Callable[[Optional[User]], Test
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# 5. Data Factories
+# 5. Background jobs (the worker loop function, never a worker process)
+# ══════════════════════════════════════════════════════════════════════════════
+
+@pytest.fixture(autouse=True)
+def job_tmp_dir(tmp_path, monkeypatch) -> Path:
+    """Uploaded files waiting for the worker go to a per-test folder."""
+    folder = tmp_path / "tmp_jobs"
+    monkeypatch.setenv("JOB_TMP_DIR", str(folder))
+    return folder
+
+
+def run_worker() -> int:
+    """Runs the worker's loop function until nothing is queued, on the
+    running test's transactional session (the worker's "own sessions" are
+    that one session here, so everything is rolled back with the test).
+    No heartbeat thread is started. Returns how many jobs ran.
+
+    Call it while any `patch(...)` of the extraction is still active."""
+    from worker.runner import run_next_job
+
+    session = next(app.dependency_overrides[get_db]())
+
+    @contextmanager
+    def test_session() -> Iterator[Session]:
+        try:
+            yield session
+        except BaseException:
+            session.rollback()
+            raise
+
+    ran = 0
+    while run_next_job(test_session, heartbeat_seconds=None) is not None:
+        ran += 1
+    return ran
+
+
+def finish_job(client: TestClient, response) -> dict:
+    """For an upload that answered 202: runs the worker and returns the
+    finished job as GET /jobs/{id} reports it."""
+    assert response.status_code == 202, response.text
+    run_worker()
+    job = client.get(f"/api/v1/jobs/{response.json()['job_id']}")
+    assert job.status_code == 200, job.text
+    return job.json()
+
+
+def finish_cp_upload(client: TestClient, response) -> dict:
+    """For a Course Policy upload that answered 202: runs the worker, checks
+    the job succeeded and returns its result plus the saved policy:
+    {"course_policy", "course_policy_id", "validation", "created_assessments",
+    "assessment_warning"}."""
+    job = finish_job(client, response)
+    assert job["status"] == "succeeded", job
+    policy = client.get(f"/api/v1/course-policies/{job['result']['course_policy_id']}")
+    assert policy.status_code == 200, policy.text
+    return {"course_policy": policy.json(), **job["result"]}
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 6. Data Factories
 # ══════════════════════════════════════════════════════════════════════════════
 
 def make_user(

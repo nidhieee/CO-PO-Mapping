@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import {
   FileText,
@@ -12,17 +12,18 @@ import {
 import { Button } from "@/components/shared/Button";
 import { Modal, ModalError } from "@/components/shared/Modal";
 import { Input } from "@/components/shared/Input";
-import { ExtractionFailure, ExtractionProgress } from "@/components/shared/ExtractionStatus";
+import { ExtractionFailure, JobProgress } from "@/components/shared/ExtractionStatus";
 import { CustomSelect } from "@/components/shared/CustomSelect";
 import FileUpload from "@/components/shared/FileUpload";
 import type { ClassEntry } from "@/types/classes";
-import { useData } from "@/components/providers/DataProvider";
+import { outcomeFromCpResult, useData } from "@/components/providers/DataProvider";
+import { useClassPolicyJob } from "@/hooks/useClassPolicyJob";
+import { CP_JOB_STEPS, cpJobResult } from "@/services/jobs";
 import { ApiError, isAiUnavailable } from "@/services/apiClient";
 import { classPath } from "@/lib/routes";
 import { DisplayNameChoice } from "@/components/shared/DisplayNameChoice";
 import { ABBREVIATION_MAX_LENGTH, type DisplayNameChoice as DisplayChoice } from "@/lib/displayName";
 import { CreatedAssessmentsList } from "@/components/class-dashboard/CreatedAssessmentsList";
-import type { CreateFromPolicyOutcome } from "@/components/class-dashboard/AssessmentGrid";
 
 interface AddClassModalProps {
   isOpen: boolean;
@@ -55,15 +56,6 @@ const STREAM_OPTIONS = [
   { value: "MBA Tech", label: "MBA Tech" },
 ];
 
-const EXTRACTION_STEPS = [
-  "Reading PDF",
-  "Course details",
-  "Course outcomes",
-  "Program outcomes",
-  "CO-PO mapping",
-  "Assessment scheme",
-];
-
 export function AddClassModal({
   isOpen,
   onClose,
@@ -73,7 +65,7 @@ export function AddClassModal({
   initialStep = 1,
 }: AddClassModalProps) {
   const router = useRouter();
-  const { classes, createDraftClass, uploadClassPolicy, updateClass, deleteClass } = useData();
+  const { classes, createDraftClass, updateClass, deleteClass } = useData();
 
   // Wizard state: 1 = Class details, 2 = Course policy
   const [step, setStep] = useState<1 | 2>(initialStep);
@@ -91,63 +83,30 @@ export function AddClassModal({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [step1Submitting, setStep1Submitting] = useState(false);
 
-  // Step 2: Extraction state
+  // Step 2: the upload request itself (quick: it only queues the extraction)
   const [policyFile, setPolicyFile] = useState<File | null>(null);
-  const [extracting, setExtracting] = useState(false);
-  const [extractionError, setExtractionError] = useState<string | null>(null);
-  // The failure was "Ollama is not running / model missing" (HTTP 503), not the document
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  // The upload was refused because Ollama is not running / the model is missing (HTTP 503)
   const [aiUnavailable, setAiUnavailable] = useState(false);
+
+  // Step 2: the background extraction job of this draft class. Also picks up
+  // a job that was already running when the dialog was opened again.
+  const cpJob = useClassPolicyJob(isOpen && step === 2 ? draftClass?.id ?? null : null);
+  const jobFailed = cpJob.job?.status === "failed";
   // Set once extraction succeeds: the assessment cards created from the CP
-  const [outcome, setOutcome] = useState<CreateFromPolicyOutcome | null>(null);
-  const [currentStepIdx, setCurrentStepIdx] = useState(0);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const stepIntervalRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Navigation / close guard while extracting
-  useEffect(() => {
-    if (!extracting) return;
-
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-    };
-  }, [extracting]);
-
-  // Elapsed timer & step progression animation while extracting
-  useEffect(() => {
-    if (extracting) {
-      setElapsedSeconds(0);
-      setCurrentStepIdx(0);
-
-      timerRef.current = setInterval(() => {
-        setElapsedSeconds((s) => s + 1);
-      }, 1000);
-
-      // Sequence through steps without fake percentages
-      stepIntervalRef.current = setInterval(() => {
-        setCurrentStepIdx((idx) => {
-          if (idx < EXTRACTION_STEPS.length - 1) {
-            return idx + 1;
-          }
-          return idx;
-        });
-      }, 12000);
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (stepIntervalRef.current) clearInterval(stepIntervalRef.current);
-    }
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (stepIntervalRef.current) clearInterval(stepIntervalRef.current);
-    };
-  }, [extracting]);
+  const outcome = useMemo(() => {
+    const result = cpJobResult(cpJob.job);
+    return result ? outcomeFromCpResult(result) : null;
+  }, [cpJob.job]);
+  const extracting =
+    uploading || (cpJob.jobId !== null && !outcome && !jobFailed && !cpJob.error);
+  const extractionError = extracting
+    ? null
+    : uploadError ??
+      (jobFailed
+        ? cpJob.job?.error || "Course Policy extraction failed. Please try again."
+        : cpJob.error);
 
   const resetForm = useCallback(() => {
     setClassName("");
@@ -162,17 +121,16 @@ export function AddClassModal({
     setErrors({});
     setStep(1);
     setDraftClass(null);
-    setExtracting(false);
-    setExtractionError(null);
-    setOutcome(null);
-    setElapsedSeconds(0);
+    setUploading(false);
+    setUploadError(null);
+    setAiUnavailable(false);
   }, []);
 
+  // Closing is always allowed: a running extraction continues in the background
   const handleClose = useCallback(() => {
-    if (extracting) return; // Block closing while extracting
     resetForm();
     onClose();
-  }, [extracting, onClose, resetForm]);
+  }, [onClose, resetForm]);
 
   useEffect(() => {
     if (isOpen) {
@@ -388,25 +346,34 @@ export function AddClassModal({
     const file = fileToUpload || policyFile;
     if (!file || !draftClass) return;
 
-    setExtracting(true);
-    setExtractionError(null);
+    setUploading(true);
+    setUploadError(null);
+    setAiUnavailable(false);
 
     try {
-      const result = await uploadClassPolicy(draftClass.id, file);
-      // Success: backend sets setup_status='active' and creates the CP's assessment cards
-      setExtracting(false);
-      setOutcome(result);
+      // Queues the extraction; the job is then followed by `cpJob`. On success
+      // the backend sets setup_status='active' and creates the CP's assessment cards.
+      await cpJob.start(file);
     } catch (err) {
-      setExtracting(false);
       setAiUnavailable(isAiUnavailable(err));
-      setExtractionError(
-        err instanceof ApiError ? err.message : "Course Policy extraction failed. Please try again."
+      setUploadError(
+        err instanceof ApiError ? err.message : "Could not upload the Course Policy. Please try again."
       );
+    } finally {
+      setUploading(false);
     }
+  };
+
+  const handleChooseAnotherFile = () => {
+    setPolicyFile(null);
+    setUploadError(null);
+    setAiUnavailable(false);
+    cpJob.forget();
   };
 
   const handleOpenClass = () => {
     const classSlug = draftClass?.class_slug;
+    cpJob.forget();
     resetForm();
     onClose();
     if (classSlug) router.push(classPath(courseSlug, classSlug));
@@ -462,7 +429,11 @@ export function AddClassModal({
           )}
         </Button>
       </>
-    ) : extracting ? undefined : outcome ? (
+    ) : extracting ? (
+      <Button type="button" variant="outline" onClick={handleClose}>
+        Close
+      </Button>
+    ) : outcome ? (
       <Button type="button" variant="primary" onClick={handleOpenClass} className="group">
         Open class
         <ArrowRight className="h-4 w-4 transition-transform duration-200 ease-out group-hover:translate-x-1 motion-reduce:transform-none motion-reduce:transition-none" />
@@ -479,20 +450,16 @@ export function AddClassModal({
         </div>
         {extractionError ? (
           <>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setPolicyFile(null);
-                setExtractionError(null);
-              }}
-            >
+            <Button type="button" variant="outline" onClick={handleChooseAnotherFile}>
               Choose Another File
             </Button>
-            <Button type="button" variant="primary" onClick={() => handleExtractAndFinish()}>
-              <RotateCcw className="h-4 w-4" />
-              Retry
-            </Button>
+            {/* After a reload the browser no longer has the file: it must be chosen again */}
+            {policyFile && (
+              <Button type="button" variant="primary" onClick={() => handleExtractAndFinish()}>
+                <RotateCcw className="h-4 w-4" />
+                Retry
+              </Button>
+            )}
           </>
         ) : (
           <Button
@@ -515,7 +482,6 @@ export function AddClassModal({
       title={title}
       subtitle={subtitle}
       size="md"
-      disableClose={extracting}
       onSubmit={step === 1 ? handleStep1Next : undefined}
       footer={footer}
     >
@@ -638,13 +604,12 @@ export function AddClassModal({
         (outcome ? (
           <CreatedAssessmentsList created={outcome.created} warning={outcome.warning} />
         ) : extracting ? (
-          <ExtractionProgress
+          <JobProgress
             icon={<FileText className="h-7 w-7 text-primary absolute" />}
             title="Extracting Course Policy"
-            notice="This can take up to a few minutes. Don't close or leave this tab."
-            steps={EXTRACTION_STEPS}
-            currentStep={currentStepIdx}
-            elapsedSeconds={elapsedSeconds}
+            job={cpJob.job}
+            fallbackSteps={CP_JOB_STEPS}
+            elapsedSeconds={cpJob.elapsedSeconds}
           />
         ) : extractionError ? (
           <>
@@ -654,7 +619,7 @@ export function AddClassModal({
               note={
                 aiUnavailable
                   ? "Your file is fine and nothing was saved. Fix the above, then press Retry."
-                  : undefined
+                  : "Nothing was saved."
               }
             />
             <p className="text-xs text-gray-500">

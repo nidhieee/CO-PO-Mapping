@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, ReactNode } from "react";
+import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, useRef, ReactNode } from "react";
 import type { Course, DashboardStats } from "@/types/dashboard";
 import type { CourseClassesData, ClassEntry } from "@/types/classes";
 import type { Assessment, CreateFromPolicyOutcome } from "@/components/class-dashboard/AssessmentGrid";
@@ -13,6 +13,8 @@ import { ApiError } from "@/services/apiClient";
 import type { CourseRead } from "@/services/courses";
 import type { ClassRead } from "@/services/classes";
 import type { AssessmentRead } from "@/services/assessments";
+import { cpJobResult, isJobFinished, type CpJobResult } from "@/services/jobs";
+import { getJobSnapshot, watchJob } from "@/hooks/useJob";
 
 function isoDatePart(iso: string | null | undefined): string {
   return iso ? iso.slice(0, 10) : "";
@@ -78,6 +80,14 @@ function mapAssessment(a: AssessmentRead): Assessment {
   };
 }
 
+/** What a finished Course Policy job created, in the shape the UI lists it. */
+export function outcomeFromCpResult(result: CpJobResult): CreateFromPolicyOutcome {
+  return {
+    created: result.created_assessments.map(mapAssessment),
+    warning: result.assessment_warning,
+  };
+}
+
 const EMPTY_STATS: DashboardStats = {
   total_courses: 0,
   total_classes: 0,
@@ -112,8 +122,14 @@ export interface DataContextType {
   // Class actions
   addClass: (courseId: string, cls: ClassEntry, policyFile?: File | null) => Promise<ClassEntry>;
   createDraftClass: (courseId: string, cls: Partial<ClassEntry>) => Promise<ClassEntry>;
-  /** Uploads/replaces the class's CP; resolves with the assessment cards created from it. */
-  uploadClassPolicy: (classId: string, file: File) => Promise<CreateFromPolicyOutcome>;
+  /** Class id -> the Course Policy extraction job last started for it (running
+   * or finished). Follow one with hooks/useClassPolicyJob.ts. */
+  classPolicyJobs: Record<string, string>;
+  /** Starts following a class's CP job; its result is applied here when it
+   * succeeds, whichever page the user is on by then. */
+  trackClassPolicyJob: (classId: string, jobId: string) => void;
+  /** Forgets a class's CP job (it keeps running if it has not finished). */
+  clearClassPolicyJob: (classId: string) => void;
   /** Creates the CP's assessment cards for a class that doesn't have them yet. */
   createAssessmentsFromPolicy: (classId: string) => Promise<CreateFromPolicyOutcome>;
   /** Resolves with the saved class — its slug changes when the abbreviation does. */
@@ -540,9 +556,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return { created, warning: result.warning };
   }, [refreshCounts]);
 
-  const uploadClassPolicy = useCallback(async (classId: string, file: File) => {
-    const result = await classesApi.uploadCoursePolicy(classId, file);
-    const created = result.created_assessments.map(mapAssessment);
+  // ── Course Policy extraction jobs ───────────────────────────────
+  const [classPolicyJobs, setClassPolicyJobs] = useState<Record<string, string>>({});
+  // Job ids whose result is already in the state below
+  const appliedJobs = useRef<Set<string>>(new Set());
+
+  const trackClassPolicyJob = useCallback((classId: string, jobId: string) => {
+    setClassPolicyJobs((prev) => (prev[classId] === jobId ? prev : { ...prev, [classId]: jobId }));
+  }, []);
+
+  const clearClassPolicyJob = useCallback((classId: string) => {
+    setClassPolicyJobs((prev) => {
+      if (!(classId in prev)) return prev;
+      const next = { ...prev };
+      delete next[classId];
+      return next;
+    });
+  }, []);
+
+  const applyClassPolicyResult = useCallback((classId: string, result: CpJobResult) => {
+    const { created } = outcomeFromCpResult(result);
     // A CP upload/replace wipes the class's assessments; only the cards
     // created from the new policy exist afterwards.
     setAssessments((prev) => ({ ...prev, [classId]: created }));
@@ -559,9 +592,28 @@ export function DataProvider({ children }: { children: ReactNode }) {
       return next;
     });
     // The class may have just become active, and its assessments changed
-    await refreshCounts();
-    return { created, warning: result.assessment_warning };
+    void refreshCounts();
   }, [refreshCounts]);
+
+  // Extraction runs in the background: the job is watched here, not on a
+  // page, so the class becomes active and gets its assessment cards even if
+  // the user has moved elsewhere in the app by the time it finishes.
+  useEffect(() => {
+    const stops = Object.entries(classPolicyJobs).map(([classId, jobId]) => {
+      const applyWhenFinished = () => {
+        const { job } = getJobSnapshot(jobId);
+        if (!isJobFinished(job) || appliedJobs.current.has(jobId)) return;
+        appliedJobs.current.add(jobId);
+        const result = cpJobResult(job);
+        if (result) applyClassPolicyResult(classId, result);
+      };
+      const stop = watchJob(jobId, applyWhenFinished);
+      // It may have finished before anything here was watching
+      queueMicrotask(applyWhenFinished);
+      return stop;
+    });
+    return () => stops.forEach((stop) => stop());
+  }, [classPolicyJobs, applyClassPolicyResult]);
 
   const resetClassData = useCallback((classId: string) => {
     setAssessments((prev) => ({
@@ -584,7 +636,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
         deleteCourse,
         addClass,
         createDraftClass,
-        uploadClassPolicy,
+        classPolicyJobs,
+        trackClassPolicyJob,
+        clearClassPolicyJob,
         createAssessmentsFromPolicy,
         updateClass,
         deleteClass,

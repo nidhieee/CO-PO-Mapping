@@ -1,6 +1,7 @@
-// npm run dev — starts the backend (uvicorn) and the frontend (next dev)
-// together, prefixes their logs, and stops both when either one exits or
-// the terminal is interrupted/closed.
+// npm run dev — starts the backend (uvicorn), the extraction worker
+// (python -m worker) and the frontend (next dev) together, prefixes their
+// logs, and stops all three when any one exits or the terminal is
+// interrupted/closed.
 //
 // It has nothing to do with Ollama: it never checks for, starts or stops it.
 // The app runs without Ollama; start it yourself (ollama serve) only when you
@@ -183,7 +184,9 @@ if (config.FRONTEND_PORT !== "3000") {
   );
 }
 
-info(`Starting backend on ${BACKEND_URL} and frontend on ${FRONTEND_URL} (Ctrl+C stops both)`);
+info(
+  `Starting backend on ${BACKEND_URL}, the extraction worker and frontend on ${FRONTEND_URL} (Ctrl+C stops all three)`
+);
 
 start(
   "backend",
@@ -192,6 +195,12 @@ start(
   ["-m", "uvicorn", "main:app", "--reload", "--port", config.BACKEND_PORT],
   { cwd: BACKEND_DIR, env: { ...process.env, PYTHONUNBUFFERED: "1" } }
 );
+
+// Runs the queued Course Policy / Question Paper extractions, one at a time
+start("worker", colour.blue, config.PYTHON, ["-m", "worker"], {
+  cwd: BACKEND_DIR,
+  env: { ...process.env, PYTHONUNBUFFERED: "1" },
+});
 
 const frontendEnv = { ...process.env, PORT: config.FRONTEND_PORT };
 if (config.BACKEND_PORT !== "8000") {

@@ -69,13 +69,16 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
    - **T1.1** Login and ownership (+ FEAT-02) — DONE (2026-10-12)
    - **T1.2** Review status + provenance — DONE (2026-10-12)
    - **UX-07** Profile page, Help/FAQ page, lucide-only icons, verification badges, colour tokens — DONE (2026-10-12)
+   - **T1.3** Background extraction jobs — DONE (2026-10-12)
+   - **T1.4** Source file storage — DROPPED (2026-10-12)
+   - **T1.5** Audit log — DONE (2026-10-13)
    - **T1.6** Admin panel — TODO
 7. **Phase 2** Human review of CP/QP (T2.1–T2.6)
 8. **Phase 5** Hardening (T5.1–T5.4)
 
 *Deferred:* the Marks & Attainment track (§6: Phase 3, Phase 4, NEW-08, T0.5 B-06 follow-up) starts only after Phases 0, 1, 2 and 5 are done (DEC-30).
 
-**In parallel:** collect the §4 decisions (decided by the team (Nidhi, Manav)); D-1 and D-2 are answered (DEC-36, DEC-37) and T1.1 (login) is done. Manav owns T0.2, QF-4, QF-5 (see docs/manav-backlog.md).
+**In parallel:** collect the §4 decisions (decided by the team (Nidhi, Manav)); D-1 and D-2 are answered (DEC-36, DEC-37) and T1.1 (login) is done. Manav owns QF-4, QF-5 (see docs/manav-backlog.md); T0.2's remaining items were covered by T1.3.
 
 ---
 
@@ -100,7 +103,7 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | B-13 | Low | C | Each question's % is rounded to 1 decimal before CO average, so CO values can't be exactly reproduced by a spreadsheet formula. | attainment_service.py | T4.2 | TODO |
 | B-14 | Medium | C | In the report's Question Attainment sheet, a question tagged with several COs appears once per CO. | [report_service.py:52-63](../backend/services/report_service.py#L52-L63) | T0.6 | DONE (2026-10-11) |
 | B-15 | Medium | C | Reports are written to a relative `output/reports` path (depends on working directory) on local disk. Every Download click generates and stores a new report. | [report_service.py:29](../backend/services/report_service.py#L29), [DownloadSection.tsx:24](../frontend/components/assessment-workspace/DownloadSection.tsx#L24) | T0.6 | DONE (2026-10-11) |
-| B-16 | Critical | C | Upload routes are `async def` but call blocking LLM, pandas and DB code, which stalls the server's single event loop. **The entire API freezes** for every user during each extraction. | [course_policies.py:29-43](../backend/routes/course_policies.py#L29-L43), [questions.py:37](../backend/routes/questions.py#L37), [marks.py:41](../backend/routes/marks.py#L41) | T0.2 | TODO |
+| B-16 | Critical | C | Upload routes are `async def` but call blocking LLM, pandas and DB code, which stalls the server's single event loop. **The entire API freezes** for every user during each extraction. | [course_policies.py:29-43](../backend/routes/course_policies.py#L29-L43), [questions.py:37](../backend/routes/questions.py#L37), [marks.py:41](../backend/routes/marks.py#L41) | T0.2, T1.3 | DONE (2026-10-12) for CP and QP: the upload only queues a job and the worker process extracts (T1.3). The marks upload still parses its Excel file inside the request (no LLM, seconds). |
 | B-17 | High | C | CP and QP routes catch every `Exception` and re-raise as 502 "extraction failed" including raw error text. A missing class (should be 404), ownership mismatch (409), DB integrity error all appear as extraction failures. | [course_policies.py:40-43](../backend/routes/course_policies.py#L40-L43), [questions.py:52-55](../backend/routes/questions.py#L52-L55) | T0.3 | DONE |
 | B-18 | High | R | Unexpected 500 errors go out without CORS headers, so the browser shows "Failed to fetch" instead of the error message. | [main.py:91-97](../backend/main.py#L91-L97) | T0.3 | DONE |
 | B-19 | High | C | The API refuses to start unless Ollama is running, and it launches `ollama serve` itself. If Ollama isn't ready within 30 s, even plain CRUD endpoints are down. | [main.py:103-141](../backend/main.py#L103-L141) | T0.2a | DONE (2026-10-12) |
@@ -167,7 +170,7 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | Viewing, history and re-upload of a CP | Backend supports it; no UI, no way to upload CP for an existing class (B-20) | services/classes.ts | T0.8 |
 | Student roster | Created only as side effect of marks upload. No UI, no create/edit/delete API. | student_service.py | T3.1 |
 | History of marks uploads, calculations and reports | Backend supports it; no UI | routes | T4.4 |
-| Original uploaded files | `storage_path` is never set; can't review source or re-run extraction | services | T1.4 |
+| Original uploaded files | `storage_path` is never set; can't review source or re-run extraction | services | — (T1.4 dropped, DEC-41: originals are not kept) |
 | `template_version`, `file_hash`, `parent_question_id` | Database columns that are never written | services | — (not part of the reduced T1.2) |
 | NBA 12-sheet workbook | Builder exists but is never called. References template file not in repo. | [report_generator.py:606](../backend/modules/report/report_generator.py#L606) | T4.4 |
 | Average marks per question | Missing; table column shows "—" | WorkspaceTablesSection.tsx | T4.2 |
@@ -243,9 +246,9 @@ Details and progress: docs/manav-backlog.md
 
 ### Phase 0 — Stabilize (today's flow gives correct numbers or fails loudly)
 
-**T0.2 Non-blocking extraction; Ollama optional at startup** · Critical · S · Owner: Manav · Status: TODO
+**T0.2 Non-blocking extraction; Ollama optional at startup** · Critical · S · Owner: Manav · Status: DONE (2026-10-12) — covered by T0.2a and T1.3
 
-*T0.2a (the Ollama part: no startup check, never launch `ollama serve`, `/health/llm`, 503 from extraction endpoints) was done by Nidhi on 2026-10-12 and fixes B-19. The rest — plain `def` handlers, no DB session during LLM calls, the semaphore (B-16) — stays with Manav.*
+*T0.2a (the Ollama part: no startup check, never launch `ollama serve`, `/health/llm`, 503 from extraction endpoints) was done by Nidhi on 2026-10-12 and fixes B-19. The rest (B-16) was covered by T1.3 on 2026-10-12: the upload handlers only queue a job, the worker holds no DB session during LLM calls, and one worker runs one job — so one LLM call — at a time.*
 
 Details and progress: docs/manav-backlog.md
 
@@ -499,28 +502,49 @@ Details and progress: docs/manav-backlog.md
 - [x] Icons: lucide-react only; the logo (`components/icons/index.tsx`) is the one inline `<svg>`.
 - Done when: 0 inline `<svg>` besides the logo, 0 old red hex values, `tsc` / ESLint / `next build` clean. ✔
 
-**T1.3 Background extraction jobs** · High · L · Depends: T0.2, T1.4 · Status: TODO
+**T1.3 Background extraction jobs** · High · L · Depends: T0.2 · Status: DONE (2026-10-12)
 
-- [ ] `jobs` table + `python -m worker` (`FOR UPDATE SKIP LOCKED`, heartbeats, retries with backoff)
-- [ ] Uploads return `202 {job_id}`; `GET /jobs/{id}` with step-by-step progress and user-safe error
-- [ ] Frontend `useJob` hook; QF-3's loading screen switches to real progress
-- [ ] `ExtractionProvider` interface that records which model and prompt version ran
-- **Files:** `backend/worker/`, `models/job.py`, `routes/jobs.py`, upload routes, frontend hook
-- **Risks:** GPU memory allows one job at a time; very long CPs may need splitting.
-- Done when: uploads return in under a second and the UI shows live progress.
+*Decision: DEC-40 (and DEC-18). How it works: setup-and-architecture.md §2.9, parsing.md §2.3, database.md §2.2 (`jobs`). Covers the rest of T0.2 (B-16).*
 
-**T1.4 Source file storage** · High · M · Depends: T1.1 · Status: TODO
-- [ ] Private Supabase bucket; `documents.storage_path` and `uploaded_by` always set
-- [ ] Signed-URL endpoint for the PDF viewer
-- [ ] Warning when an identical file (SHA-256) was already uploaded
-- [ ] Reports move into storage too; use a local-filesystem adapter for development
-- Done when: every approved artifact links to its original file.
+- [x] `jobs` table (migration `a9c4e2f7b618`): kind (`cp_extract` | `qp_extract`), status (`queued` | `running` | `succeeded` | `failed`), owner, target ids, replace flag, temp file path, original filename, step / step_index / steps_total, user-safe error, JSONB result, attempts, heartbeat and timestamps. Partial unique indexes allow one queued/running job per class (CP) and per assessment (QP).
+- [x] Uploads are jobs: `POST /classes/{id}/course-policy` and `POST /assessments/{id}/questions` (first upload and replace) check the request (exists and owned, PDF, 20 MB, the QP rules, Ollama reachable → else 503 as before), save the file to `JOB_TMP_DIR` (default `backend/tmp_jobs`, gitignored), insert a queued job and answer `202 {job_id}`. A second upload for the same class / assessment while one is queued or running → 409.
+- [x] Worker `python -m worker` (`backend/worker/`): claims the oldest queued job with `SELECT … FOR UPDATE SKIP LOCKED`, runs one job at a time, writes step + heartbeat while running (heartbeat thread every 30 s), holds no DB session during LLM calls, saves with the existing persist / replace code in one transaction together with the job's result, deletes the temp file, marks the job succeeded / failed. A failed job leaves no partial data.
+- [x] Stale jobs (no heartbeat for 10 minutes) are re-queued once, then failed. This replaces the "retries with backoff" first planned: a failed extraction is not retried automatically, the teacher presses Retry.
+- [x] Steps reported — CP: Reading PDF, Course details, Course outcomes, Program outcomes, CO-PO mapping, Assessment scheme, Saving. QP: Reading PDF, Questions, CO tags, Saving. `modules/cp` and `modules/qp` gained only an optional `progress` callback (default `None`); extraction logic is unchanged.
+- [x] `GET /jobs/{id}` (uploader, owner of the class, admin; anyone else 404) → status, step, step_index, steps_total, steps, error, result, elapsed_seconds. `GET /classes/{id}/jobs/active` and `GET /assessments/{id}/jobs/active` → the queued/running job or `null`.
+- [x] `npm run dev` starts the worker as a third process with a `[worker]` log prefix and stops it with the others.
+- [x] Frontend: `useJob(jobId)` polls every 2 s until the job finishes. The class wizard step 2, CP replace, QP extract and QP replace show the job's real steps (done ✓ / running spinner / pending) and the elapsed time; the "don't close this tab" guard is gone and the screen says "You can leave this page — extraction continues in the background." Pages re-attach to an active job on load; draft classes with a running job show "Extracting…" in the Setup incomplete list; a failed job shows its error with Retry.
+- [ ] `ExtractionProvider` interface that records which model and prompt version ran — not part of this task; still open (the extraction modules are Manav's area).
+- **Files:** `backend/worker/` (new), `models/job.py` (new), `schemas/job.py` (new), `services/job_service.py` (new), `routes/jobs.py` (new), `routes/course_policies.py`, `routes/questions.py`, `services/course_policy_service.py`, `services/question_service.py`, `modules/cp/cp_service.py`, `modules/cp/cp_parser_ai.py`, `modules/qp/qp_service.py`, `modules/qp/qp_parser_ai.py`, `alembic/versions/a9c4e2f7b618_jobs.py`, `scripts/dev.mjs`; frontend `hooks/useJob.ts` (new), `hooks/useClassPolicyJob.ts` (new), `services/jobs.ts` (new), `components/shared/ExtractionStatus.tsx`, `components/providers/DataProvider.tsx`, `components/classes/AddClassModal.tsx`, `components/class-dashboard/CoursePolicyPanel.tsx`, `components/assessment-workspace/UploadSection.tsx`, `app/(teacher)/[courseSlug]/page.tsx`
+- [x] Tests: `backend/tests/test_t13_jobs.py` (fake LLM; the worker's loop function is called directly, never as a process) — upload returns 202 and creates a queued job; the worker runs it to succeeded with the right result and data saved; a failed extraction or a failure halfway through saving → failed job, nothing saved, temp file removed; second job for the same class / assessment → 409; stale job re-queued once, then failed; other faculty cannot read the job (404). The older upload tests now run the worker too.
+- **Known limits:** one worker on one machine; the backend and the worker must share `JOB_TMP_DIR`. Uploads stay "Queued" while the worker is not running. A job that failed while nobody was watching is shown on return only within the same browser session (the `/jobs/active` endpoints return queued/running jobs only). Marks uploads are not jobs.
+- Done when: uploads return in under a second and the UI shows live progress. ✔ (not checked in a browser by the agent)
 
-**T1.5 Audit log** · High · M · Depends: T1.1 · Status: TODO
-- [ ] Append-only `audit_log`, written in same transaction through a service helper, with before/after JSON, reason and request ID
-- [ ] Read endpoints per entity
-- [ ] Database grants forbid UPDATE and DELETE on the table
-- Done when: the full history of any CO, question, mark or approval can be displayed.
+**T1.4 Source file storage** · High · M · Depends: T1.1 · Status: DROPPED (2026-10-12): replace deletes old data, so originals aren't kept; jobs use a temp folder
+
+*Decision: DEC-41. The uploaded PDF lives in `JOB_TMP_DIR` only until its job finishes (T1.3) and is then deleted; `documents` keeps the file name, size and SHA-256 only. T2.2's "PDF beside editable tabs" and T4.4 listed this task as a dependency: they need their own answer for where the PDF comes from when they are planned.*
+
+- ~~Private Supabase bucket; `documents.storage_path` and `uploaded_by` always set~~
+- ~~Signed-URL endpoint for the PDF viewer~~
+- ~~Warning when an identical file (SHA-256) was already uploaded~~
+- ~~Reports move into storage too; use a local-filesystem adapter for development~~
+
+**T1.5 Audit log** · High · M · Depends: T1.1 · Status: DONE (2026-10-13)
+
+*Decision: DEC-43. How it works: setup-and-architecture.md §2.10, database.md §2.2 (`audit_log`).*
+
+- [x] `audit_log` table (migration `c3f8a1d6e925`): id, occurred_at, actor_id (FK users, SET NULL; null = the system), actor_email (a copy that survives the user), action, entity_type, entity_id, course_id and class_id (plain UUIDs, no foreign keys, so entries survive cascading deletes), before / after (JSONB), summary, request_id. Indexes on (class_id, occurred_at desc), (entity_type, entity_id), (actor_id).
+- [x] Append-only: a Postgres trigger raises on UPDATE and DELETE of `audit_log` rows (this replaces the "database grants" first planned). The one update it lets through is `actor_id` becoming NULL with nothing else changed, which is what removing a user does through the foreign key. TRUNCATE in `scripts/reset_data.py` stays allowed.
+- [x] One helper, `services/audit.record(db, user, action, entity, before=, after=, summary=, course_id=, class_id=)`, called in the same transaction as the change from every service write: `course.create` / `course.update` / `course.delete`, `class.create` / `class.update` / `class.delete`, `assessment.create` / `assessment.update` / `assessment.delete`, `cp.upload`, `cp.replace`, `qp.extract`, `qp.replace`, `marks.upload`, `marks.replace`, `cp.verify`, `cp.reopen`, `qp.verify`, `qp.reopen`, `attainment.generate`, `report.download`. The worker's job completion writes `cp.upload` / `cp.replace` / `qp.extract` / `qp.replace` with the job's owner as actor.
+- [x] Simple edits store only the changed fields; bulk data (course policy contents, questions, marks) stores counts and ids — never mark sheets or student names. An edit that changes nothing, a refused request and a failed job write no entry.
+- [x] `request_id`: the HTTP middleware gives every request a UUID, returns it in `X-Request-ID` and the helper stores it (null for the worker).
+- [x] Read endpoints: `GET /classes/{id}/audit` and `GET /assessments/{id}/audit` (owner / admin, others 404; newest first; `?limit=&before=`, the answer carries `next_before`); `GET /audit` (admin only, others 404; filters `actor`, `action`, `course`, `date_from`, `date_to`) for T1.6.
+- [x] UI: a collapsible "History" panel (lucide `History`), collapsed by default, on the class page and the assessment workspace: the last 20 entries as a compact timeline — an icon per kind of action, the summary, who, a relative time ("2 h ago", exact time on hover) — with "Load more".
+- **Also logged, beyond the brief:** the remaining delete endpoints (`qp.delete`, `marks.delete`, `attainment.delete`, `report.delete`), and one `assessment.create` per card made by the "Create assessments from course policy" button.
+- **Not done:** the free-text "reason" from the first plan (there is no place in the UI that asks for one yet). Edits to a single CO, question or mark do not exist until T2.1 / T3.4; they must call `audit.record` when they are built.
+- **Files:** `models/audit_log.py` (new), `services/audit.py` (new), `schemas/audit.py` (new), `routes/audit.py` (new), `alembic/versions/c3f8a1d6e925_audit_log.py` (new), `main.py`, `services/course_service.py`, `class_service.py`, `assessment_service.py`, `cascade_delete.py`, `course_policy_service.py`, `question_service.py`, `marks_upload_service.py`, `attainment_calc_service.py`, `report_service.py`, `routes/reports.py`; frontend `services/audit.ts` (new), `components/shared/HistoryPanel.tsx` (new), the class page and the assessment workspace page
+- [x] Tests: `backend/tests/test_t15_audit.py` — each listed action writes exactly one entry with the right actor, action and summary; entries survive deleting the class and the course (and the user); UPDATE / DELETE on `audit_log` is rejected, TRUNCATE is not; other faculty get 404 on a class's and an assessment's audit; the admin `/audit` filters; pagination; the worker's job completion is logged with the owner as actor; no student name, roll number or mark value is in the log.
+- Done when: the history of a class or an assessment can be displayed. ✔ (not checked in a browser by the agent)
 
 **T1.6 Admin panel** · High · L · Depends: T1.1 · Status: TODO
 - [ ] Admin-only page (ADMIN role; everyone else gets 404) listing every user
@@ -530,7 +554,23 @@ Details and progress: docs/manav-backlog.md
 - [ ] Transfer course ownership from one teacher to another
 - Done when: an admin can manage users and course ownership without touching Supabase or the database directly.
 
+### End-of-phase verification (pending, needs a network that reaches Supabase)
+
+Phase 1 was built on a machine that could not reach the Supabase database: T1.3 and T1.5 were verified only on a throwaway local Postgres, and nothing was opened in a browser. Before Phase 1 is called finished:
+
+- [x] T1.3 migration `a9c4e2f7b618` (`jobs`) applied to Supabase
+- [ ] Run the full `python -m pytest backend/tests -q` against Supabase
+- [ ] T1.3 app checks (with `npm run dev` and Ollama running):
+  - [ ] upload a Course Policy and watch the worker's steps change live in the class wizard
+  - [ ] close the tab mid-extraction and return: the progress (or the finished class) is shown
+  - [ ] extract a Question Paper and watch its steps change live
+  - [ ] with Ollama stopped, an upload shows the "AI service is not running" message
+- [ ] T1.5: apply migration `c3f8a1d6e925` (`audit_log`), then open the History panel on a class page and on an assessment workspace and check that the actions just made are listed
+
+
 ### Phase 2 — Human review of CP/QP
+
+*Note (2026-10-12): CP review = full page (decided, DEC-42) — the Course Policy review screen is its own page, not a modal or a side panel. Uploads are already background jobs (T1.3); original files are not stored (DEC-41).*
 
 **Design (Audit §8):**
 
@@ -759,3 +799,5 @@ Add one row per finished task or significant fix, newest at the bottom.
 | 2026-10-12 | — | Config cleanup (DEC-38): one root `.env` for backend, frontend and dev scripts, with root `.env.example` as the only committed template. Backend loads it with python-dotenv (`config.py`, `alembic/env.py`, `scripts/seed_users.py`, `scripts/reset_data.py`, `tests/conftest.py`); frontend loads it in `next.config.ts` with `@next/env` (only `NEXT_PUBLIC_*` reaches the browser); `scripts/dev.mjs` / `setup.mjs` read it instead of `.env.dev`, and setup creates it from the template. Existing `backend/.env` values merged into it (`OLLAMA_MODELS` dropped: set in Windows); old env and example files deleted; `.gitignore` ignores `.env` and `.env.*` but not `.env.example`. Verified: `compileall`, `tsc`, `next build` (a marker value in the root `.env` reached the bundle, a backend-only one did not), `node --check`. | | Agent |
 | 2026-10-12 | T1.2 | Review status + provenance, reduced scope (no versioning; fixes NEW-09; DEC-37, DEC-39): `course_policies.review_status` / `reviewed_by` / `reviewed_at` and `assessments.qp_review_status` / `qp_reviewed_by` / `qp_reviewed_at` (DRAFT \| APPROVED); new or replaced CP/QP start as DRAFT; `POST /course-policies/{id}/approve` \| `/reopen` and `POST /assessments/{id}/questions/approve` \| `/reopen` (owner or admin, others 404; no gating yet — T2.4). Nullable JSONB `provenance` on COs, POs, PSOs, CO-PO mappings and questions recording the method actually used (`table` / `regex` / `llm`), stored only (`services/provenance.py`). Database errors during CP/QP upload now return 503 "Database unavailable, please try again" instead of the extraction-failed message. Migration `e7b3d9c1a4f2` (applied 2026-10-12). Tests: `backend/tests/test_t12_review.py` (15 tests). Verified (2026-10-12, after the migration was applied): the 13 database tests in the new file now pass along with the 2 that need no database; full suite `python -m pytest backend/tests -q` → 152 passed; `compileall`. Follow-up the same day: the two `/me` tests check id, email, full_name, role and that `created_at` is present instead of an exact dict; the marks file picker accepts `.xlsx` only (the backend already rejected `.xls`). | | Agent |
 | 2026-10-12 | UX-07 | Profile page, Help/FAQ page, lucide-only icons, verification badges, colour tokens (DEC-39): `VerificationBadge` (green `BadgeCheck` / grey `BadgeAlert`) with "Mark as verified" / "Reopen" on the Course Policy panel and Question Paper card; brand red is the `--color-primary` token, now `#C8102E`, with every hard-coded red replaced by it; stats / info cards `#334155`; "Active" badge `#172B4D`; "From course policy" badge removed; `/profile` page (name, email, role, member since, change password, sign out) replaces the account modal (`AccountPanel.tsx` deleted; `/me` returns `created_at`); `/help` searchable FAQ; `profile` and `help` are reserved course slugs; T1.6 Admin panel added as TODO. Verified: `tsc --noEmit`, ESLint (0 errors), `next build`; inline `<svg>` left: 1 (the logo); old red hex left: 0. Not verified in a browser. | | Agent |
+| 2026-10-12 | T1.3 | Background extraction jobs (DEC-40; covers the rest of T0.2 / B-16): new `jobs` table (migration `a9c4e2f7b618`, written, **not applied**); CP and QP uploads (first and replace) validate, save the PDF to `JOB_TMP_DIR` (default `backend/tmp_jobs`) and answer `202 {job_id}`, 409 while a job for the same class / assessment is queued or running; worker `python -m worker` (`backend/worker/`) claims the oldest queued job with `FOR UPDATE SKIP LOCKED`, runs one at a time, reports steps and a heartbeat, holds no DB session during LLM calls, saves with the existing persist / replace rules in one transaction, deletes the temp file; stale jobs (10 min without heartbeat) re-queued once, then failed; `GET /jobs/{id}`, `GET /classes/{id}/jobs/active`, `GET /assessments/{id}/jobs/active`; `modules/cp` / `modules/qp` gained only an optional `progress` callback; `npm run dev` starts the worker as a third `[worker]` process. Frontend: `useJob` hook (2 s polling), real step lists and elapsed time in the class wizard, CP replace, QP extract and QP replace, the "don't close this tab" guard removed, pages re-attach to an active job on load, "Extracting…" on draft classes. T1.4 dropped (DEC-41); CP review is a full page (DEC-42). Verified: on a throwaway local Postgres (the migration chain applied there, `alembic check` clean) `python -m pytest backend/tests -q` → 176 passed; `compileall`, `tsc --noEmit`, ESLint (0 errors), `next build`, `node --check scripts/dev.mjs`. Not verified: the project's Supabase database was unreachable from the dev machine, so the tests were not run against it and the migration is not applied there; nothing was checked in a browser, and the worker was never run as a process. | | Agent |
+| 2026-10-13 | T1.5 | Append-only audit log (DEC-43): new `audit_log` table (migration `c3f8a1d6e925`, written, **not applied**) with a trigger that rejects UPDATE and DELETE; `services/audit.record` writes one entry in the same transaction as every course / class / assessment create, update and delete, course policy upload and replace, question paper extract and replace, marks upload and replace, verify and reopen, attainment generation and report download (the worker's jobs as the job's owner); changed fields for edits, counts and ids for bulk data, never marks or student names; `course_id` / `class_id` without foreign keys so entries survive deletes; `X-Request-ID` on every response and on each entry; `GET /classes/{id}/audit`, `GET /assessments/{id}/audit`, admin `GET /audit` with filters. Frontend: collapsible "History" timeline on the class page and the assessment workspace. Added the "End-of-phase verification" checklist. Verified: Supabase was unreachable from the dev machine (pooler timed out), so on a throwaway local Postgres (the whole migration chain applied there, `alembic check` clean) `python -m pytest backend/tests -q` → 197 passed; `compileall`, `tsc --noEmit`, ESLint (0 errors). Not verified: against Supabase; in a browser. | | Agent |

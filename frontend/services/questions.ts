@@ -1,5 +1,6 @@
 import { apiDelete, apiGet, apiPost, apiUpload } from "./apiClient";
 import type { AssessmentRead } from "./assessments";
+import type { JobAccepted } from "./jobs";
 
 export interface QuestionRead {
   id: string;
@@ -16,11 +17,6 @@ export interface QuestionRead {
   co_codes: string[];
 }
 
-export interface QuestionUploadResult {
-  questions: QuestionRead[];
-  validation: Record<string, unknown>;
-}
-
 export interface QuestionReplaceImpact {
   questions: number;
   question_co_mappings: number;
@@ -30,12 +26,15 @@ export interface QuestionReplaceImpact {
   reports: number;
 }
 
+/** Queues the extraction of a Question Paper and resolves with the job to
+ * follow (hooks/useJob.ts). Rejects with 503 when the AI service is not
+ * running and 409 when the assessment already has one going. */
 export function uploadQuestions(
   assessmentId: string,
   coursePolicyId: string,
   file: File,
   replace: boolean = false
-): Promise<QuestionUploadResult> {
+): Promise<JobAccepted> {
   const query = new URLSearchParams({
     course_policy_id: coursePolicyId,
     ...(replace ? { replace: "true" } : {}),

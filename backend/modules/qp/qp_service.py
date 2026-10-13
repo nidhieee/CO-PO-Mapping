@@ -8,7 +8,11 @@ def process_qp(
     content: bytes,
     filename: str,
     validated_cos: list[dict] | None = None,
+    progress=None,
 ) -> dict:
+    # `progress`, if given, is called with the name of each step as it starts.
+    if progress:
+        progress("Reading PDF")
 
     extracted_data = (
         extract_pdf_text(
@@ -19,6 +23,7 @@ def process_qp(
     parsed_data = parse_qp_ai(
         extracted_data,
         validated_cos=validated_cos,
+        progress=progress,
     )
 
     validation_data = validate_qp(

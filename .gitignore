@@ -20,6 +20,8 @@ frontend/.next/
 
 # Output files
 backend/output/
+# Uploaded files waiting for the extraction worker (JOB_TMP_DIR default)
+backend/tmp_jobs/
 *.tsbuildinfo
 frontend/next-env.d.ts
 

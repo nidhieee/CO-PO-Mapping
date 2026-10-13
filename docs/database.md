@@ -23,7 +23,7 @@ Ownership is enforced at the database level via composite foreign keys, not just
 | `classes` | `id` UUID PK, `course_id` FK→courses, `academic_year` TEXT, `class_name` TEXT (full name), `abbreviation` TEXT NOT NULL, `display_name` TEXT ('full' \| 'abbreviation', default 'full'), `division` TEXT, `semester` TEXT, `year_of_study` INT (derived from semester), `setup_status` TEXT ('draft' \| 'active'), `slug` TEXT NOT NULL | A specific offering of a course. Draft offerings hidden until CP extracted (T0.8). |
 | `students` | `id` UUID PK, `class_id` FK→classes, `roll_number` TEXT, `name` TEXT | `roll_number` is unique within a `class_id`. Created implicitly from marks uploads (see assessments.md). |
 | `assessments` | `id` UUID PK, `class_id` FK→classes, `name` TEXT, `type` TEXT (free-form, DEC-14), `total_marks` INTEGER, `status` TEXT, `slug` TEXT NOT NULL | Archived rows hidden from default lists (T0.8). Status accepts any string today (B-22). |
-| `documents` | `id` UUID PK, `class_id` FK→classes NULLABLE, `name` TEXT, `storage_path` TEXT NULLABLE | `storage_path` is never set (linked to T1.4). Report documents have `class_id = NULL`, creating orphans. |
+| `documents` | `id` UUID PK, `class_id` FK→classes NULLABLE, `name` TEXT, `storage_path` TEXT NULLABLE | `storage_path` is never set: original files are not stored (T1.4 dropped, DEC-41); the row keeps the file name, size and SHA-256. Report documents have `class_id = NULL`, creating orphans. |
 
 #### Course Policy and outcomes
 
@@ -52,6 +52,18 @@ Ownership is enforced at the database level via composite foreign keys, not just
 | `question_attainments` | `id` UUID PK, `calculation_id` FK, `question_id` FK, `attempted_count` INTEGER, `passed_count` INTEGER, `attainment_pct` NUMERIC | |
 | `co_attainments` | `id` UUID PK, `calculation_id` FK, `co_id` FK, `attainment_pct` NUMERIC | No `level` or `target_met` columns yet (T4.2). |
 | `reports` | `id` UUID PK, `assessment_id` FK, `calculation_id` FK, `file_path` TEXT NULLABLE | `file_path` is a relative local-disk path (B-15). No `kind`, `version` or `generated_by`. |
+
+#### Background jobs
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `jobs` | `id` UUID PK, `kind` TEXT ('cp_extract' \| 'qp_extract', CHECK), `status` TEXT ('queued' \| 'running' \| 'succeeded' \| 'failed', default 'queued', CHECK), `owner_id` FK→users (CASCADE), `class_id` FK→classes NULLABLE (CASCADE), `assessment_id` FK→assessments NULLABLE (CASCADE), `replace` BOOLEAN, `temp_file_path` TEXT NULLABLE, `original_filename` TEXT, `step` TEXT NULLABLE, `steps_total` INT, `step_index` INT, `error` TEXT NULLABLE, `result` JSONB NULLABLE, `attempts` INT, `heartbeat_at`, `created_at`, `started_at`, `finished_at` TIMESTAMPTZ | One row per Course Policy / Question Paper extraction (T1.3). `owner_id` is who uploaded; the worker saves as that user. A CP job targets `class_id`; a QP job targets `assessment_id` (with `class_id` = the assessment's class). `error` is user-safe text; `result` holds what was saved (ids, validation, auto-created assessments). `temp_file_path` is cleared when the job finishes and the file is deleted. Deleting the class / assessment deletes its jobs (database-level CASCADE, unlike the RESTRICT keys elsewhere: a job is not academic history). Partial unique indexes `uq_jobs_active_cp_per_class` (`class_id` WHERE kind = 'cp_extract' AND status IN ('queued','running')) and `uq_jobs_active_qp_per_assessment` (`assessment_id`, same for 'qp_extract') allow one active job per target; `ix_jobs_status_created_at` serves the worker's "oldest queued" lookup. RLS enabled, no policies. |
+
+#### Audit log
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `audit_log` | `id` UUID PK, `occurred_at` TIMESTAMPTZ, `actor_id` FK→users NULLABLE (SET NULL), `actor_email` TEXT NULLABLE, `action` TEXT, `entity_type` TEXT, `entity_id` UUID NULLABLE, `course_id` UUID NULLABLE, `class_id` UUID NULLABLE, `before` JSONB NULLABLE, `after` JSONB NULLABLE, `summary` TEXT, `request_id` UUID NULLABLE | One row per write (T1.5, DEC-43), added in the same transaction as the change. **Append-only:** the trigger `audit_log_append_only` raises on UPDATE and DELETE; it lets through only `actor_id` becoming NULL with every other column unchanged (a removed user). TRUNCATE is not a row operation and still works (`scripts/reset_data.py`). **No foreign keys** on `entity_id`, `course_id`, `class_id`, so entries survive the cascading delete of what they describe; `actor_email` is a copy for the same reason. `actor_id` NULL = the system or a removed user. `action` is e.g. `course.create`, `cp.replace`, `marks.upload`; `entity_type` is `course`, `class`, `assessment` or `course_policy` (marks, attainment and report actions are entries of their assessment). `before` / `after`: changed fields for edits, counts and ids for bulk data — never marks or student names. `occurred_at` is the clock time of the write, not the transaction's start. Indexes: `ix_audit_log_class_occurred` (`class_id`, `occurred_at` DESC), `ix_audit_log_entity` (`entity_type`, `entity_id`), `ix_audit_log_actor` (`actor_id`). RLS enabled, no policies. |
 
 ### 2.3 Foreign key constraints and ownership
 
@@ -85,6 +97,8 @@ RESTRICT is used on all child FK relationships. This is intentional for accredit
 | `b4e8f1a6d372` | UX-04: adds `slug` to `courses`, `classes` and `assessments`; backfills existing rows (oldest row keeps the plain slug, later clashes get "-2", "-3"); makes it NOT NULL; adds `uq_courses_slug`, `uq_classes_course_slug`, `uq_assessments_class_slug`. **Written but not yet applied** — run `python -m alembic upgrade head`. |
 | `d5c2a8f4e961` | T1.1: creates `users`; adds `courses.owner_id` (nullable FK → users, SET NULL) and `ix_courses_owner_id`; replaces `uq_courses_code` / `uq_courses_slug` with `uq_courses_owner_code` / `uq_courses_owner_slug`; enables Row Level Security on every table. Existing courses stay ownerless until `scripts/seed_users.py` gives them to Admin User. **Written but not yet applied** — run `python -m alembic upgrade head`. |
 | `e7b3d9c1a4f2` | T1.2: adds `review_status` (default `'DRAFT'`, CHECK), `reviewed_by` (FK → users, SET NULL), `reviewed_at` to `course_policies`; `qp_review_status`, `qp_reviewed_by`, `qp_reviewed_at` to `assessments`; nullable JSONB `provenance` to `course_outcomes`, `program_outcomes`, `program_specific_outcomes`, `co_po_mappings`, `questions`. Existing rows become DRAFT with NULL provenance. No new table. Applied 2026-10-12. |
+| `a9c4e2f7b618` | T1.3: creates `jobs` with its CHECK constraints, `ix_jobs_status_created_at`, `ix_jobs_owner_id` and the two partial unique indexes; enables Row Level Security on it. No existing table changes. Applied. |
+| `c3f8a1d6e925` | T1.5: creates `audit_log` with `ix_audit_log_class_occurred`, `ix_audit_log_entity`, `ix_audit_log_actor`; creates the function and trigger `audit_log_append_only` (BEFORE UPDATE OR DELETE, FOR EACH ROW) that raises; enables Row Level Security on it. No existing table changes. **Written but not yet applied** — run `python -m alembic upgrade head`. |
 
 The repo `.venv` is empty; migrations must be run after installing dependencies in a virtualenv. On Windows:
 ```powershell
@@ -99,8 +113,8 @@ python -m alembic upgrade head
 The following changes are planned but not yet implemented — see [PLAN.md](PLAN.md) for full subtasks:
 
 - **T2.1:** `edited_by` / `edited_at` on extracted rows (left out of the reduced T1.2).
-- **T1.3:** New `jobs` table.
-- **T1.5:** New `audit_log` (append-only, no UPDATE/DELETE grants).
+- ~~**T1.3:** New `jobs` table.~~ Done (§2.2, migration `a9c4e2f7b618`).
+- ~~**T1.5:** New `audit_log`.~~ Done (§2.2, migration `c3f8a1d6e925`; append-only by trigger rather than by grants).
 - **T4.1:** New `attainment_configs` table.
 - **T4.2:** `level` and `target_met` on `co_attainments`; `average_marks` on `question_attainments`; new `po_attainment` and `class_attainment_rollups` tables.
 
@@ -110,8 +124,8 @@ The following changes are planned but not yet implemented — see [PLAN.md](PLAN
 - **B-21** — RESTRICT FKs make deletion impossible once any data exists. → [PLAN.md T0.8](PLAN.md), solved by application-level cascading deletes in [T0.14](PLAN.md) (DONE)
 - **B-22** — `Assessment.status` accepts any string; no field-level validation. → [PLAN.md T0.3](PLAN.md)
 - **B-28** — `parent_question_id` and `template_version` / `file_hash` columns are never written. → [PLAN.md T0.11, T1.2](PLAN.md)
-- Orphaned `documents` rows when `class_id` is NULL (from report documents). → [PLAN.md T1.4](PLAN.md)
-- `storage_path` on `documents` is never set. → [PLAN.md T1.4](PLAN.md)
+- Orphaned `documents` rows when `class_id` is NULL (from report documents). → no task (T1.4 dropped, DEC-41)
+- `storage_path` on `documents` is never set. → by decision: original files are not stored (T1.4 dropped, DEC-41)
 
 ## 4. Open questions
 
@@ -134,3 +148,5 @@ The following changes are planned but not yet implemented — see [PLAN.md](PLAN
 | 2026-10-12 | UX-04 (DEC-34): `slug` columns on `courses`, `classes`, `assessments` with per-parent unique constraints, assigned by `models/slugs.py`; migration `b4e8f1a6d372` written (not yet applied). | PLAN.md UX-04 |
 | 2026-10-12 | T1.1 (DEC-36): new `users` table; `courses.owner_id`; course code and slug unique per owner; RLS enabled on every table; migration `d5c2a8f4e961` written (not yet applied). | PLAN.md T1.1 |
 | 2026-10-12 | T1.2: review status columns on `course_policies` and `assessments`, nullable JSONB `provenance` on COs, POs, PSOs, CO-PO mappings and questions; migration `e7b3d9c1a4f2` written (not yet applied). | PLAN.md T1.2 |
+| 2026-10-12 | T1.3 (DEC-40): new `jobs` table for background CP / QP extraction, with one-active-job-per-target partial unique indexes and RLS; migration `a9c4e2f7b618` written (not yet applied). `documents.storage_path` stays unused: original files are not stored (DEC-41). | PLAN.md T1.3 |
+| 2026-10-13 | T1.5 (DEC-43): new append-only `audit_log` table (trigger rejects UPDATE / DELETE; no foreign keys to course / class / entity; RLS); migration `c3f8a1d6e925` written (not yet applied). T1.3's migration `a9c4e2f7b618` is applied. | PLAN.md T1.5 |

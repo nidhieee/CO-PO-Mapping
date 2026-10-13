@@ -41,7 +41,7 @@ from models import Document, MarksUpload, Question, Student, StudentMark, User
 from modules.attainment.attainment_service import _get_parent_question_id
 from modules.marks.marks_normalizer import normalize_question_id
 from modules.marks.marks_service import process_marks
-from services import access
+from services import access, audit
 from services.assessment_service import get_assessment
 from services.errors import ConflictError, NotFoundError, ParsingFailureError
 from services.file_utils import guess_mime_type, sha256_hex
@@ -182,6 +182,7 @@ def process_and_persist_marks_upload(
 
     # On validation success, if replace=True, wipe previous marks uploads and calculations/reports
     if replace and existing_upload_count > 0:
+        marks_deleted = get_replace_impact(db, user, assessment_id)
         _wipe_assessment_marks_and_dependents(db, assessment_id)
         persisted_questions = list_questions_for_assessment(db, user, assessment_id)
         question_by_norm_id = {normalize_question_id(q.question_no): q for q in persisted_questions}
@@ -210,6 +211,7 @@ def process_and_persist_marks_upload(
 
     student_cache: dict[str, Student] = {}
     persisted_mark_count = 0
+    replacing = existing_upload_count > 0
 
     for sheet_name, sheet in sheets.items():
         students_by_row = {s["row_index"]: s for s in sheet.get("students", [])}
@@ -268,6 +270,24 @@ def process_and_persist_marks_upload(
         db.rollback()
         raise ConflictError("Duplicate student/question mark detected in the upload.") from exc
 
+    # Counts only: never the marks themselves, never a student's name or id
+    saved = f"{len(student_cache)} students, {persisted_mark_count} marks"
+    if replacing:
+        taken = audit.counts_text(marks_deleted, _MARKS_DELETED_LABELS)
+        summary = f"Replaced marks ({saved})" + (f" — deleted {taken}" if taken else "")
+    else:
+        summary = f"Uploaded marks — {saved}"
+    audit.record(
+        db, user, "marks.replace" if replacing else "marks.upload", assessment,
+        before={"deleted": marks_deleted} if replacing else None,
+        after={
+            "marks_upload_id": marks_upload.id, "file_name": filename,
+            "students": len(student_cache), "marks": persisted_mark_count,
+            "status": marks_upload.status,
+        },
+        summary=summary,
+    )
+
     validation = {
         "sheets": {name: sheet.get("validation") for name, sheet in sheets.items()},
         "students_matched": len(student_cache),
@@ -277,6 +297,12 @@ def process_and_persist_marks_upload(
         "max_marks_warnings": max_marks_warnings,
     }
     return marks_upload, validation
+
+
+_MARKS_DELETED_LABELS = {
+    "marks_uploads": "marks uploads", "student_marks": "student marks",
+    "calculations": "calculations", "reports": "reports",
+}
 
 
 def get_marks_upload(db: Session, user: User, marks_upload_id: UUID) -> MarksUpload:
@@ -393,6 +419,15 @@ def delete_marks_upload(db: Session, user: User, marks_upload_id: UUID) -> None:
     StudentMark rows only), then call process_and_persist_marks_upload
     again with the corrected file."""
     upload = get_marks_upload(db, user, marks_upload_id)
+    assessment = get_assessment(db, user, upload.assessment_id)
+    mark_count = db.scalar(
+        select(func.count(StudentMark.id)).where(StudentMark.marks_upload_id == marks_upload_id)
+    ) or 0
+    audit.record(
+        db, user, "marks.delete", assessment,
+        before={"marks_upload_id": upload.id, "student_marks": mark_count},
+        summary=f"Deleted the marks of {assessment.name} — {mark_count} student marks",
+    )
     db.delete(upload)
     try:
         db.flush()

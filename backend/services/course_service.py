@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models import Course, User
-from services import access
+from services import access, audit
 from services.errors import ConflictError, NotFoundError
 
 
@@ -37,6 +37,11 @@ def create_course(
     except IntegrityError as exc:
         db.rollback()
         raise ConflictError(f"You already have a course with code '{code}'.") from exc
+    audit.record(
+        db, user, "course.create", course,
+        after={"code": code, "name": name, "abbreviation": abbreviation},
+        summary=f"Created course {abbreviation} ({name})",
+    )
     return course
 
 
@@ -67,6 +72,7 @@ def list_courses(db: Session, user: User) -> list[Course]:
 
 def update_course(db: Session, user: User, course_id: UUID, **fields) -> Course:
     course = get_course(db, user, course_id)
+    before, after = audit.changes(course, fields)
     for key, value in fields.items():
         setattr(course, key, value)
     try:
@@ -74,4 +80,9 @@ def update_course(db: Session, user: User, course_id: UUID, **fields) -> Course:
     except IntegrityError as exc:
         db.rollback()
         raise ConflictError("Update would violate a uniqueness constraint.") from exc
+    if after:
+        audit.record(
+            db, user, "course.update", course, before=before, after=after,
+            summary=f"Updated course {course.abbreviation}: {', '.join(after)}",
+        )
     return course

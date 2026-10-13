@@ -27,7 +27,7 @@ from models import (
     User,
 )
 from services import provenance
-from tests.conftest import make_class, make_user
+from tests.conftest import finish_cp_upload, finish_job, make_class, make_user
 
 PROVENANCE_KEYS = {"method", "page", "source_text", "original_value"}
 
@@ -52,15 +52,17 @@ def _upload_cp(client: TestClient, class_id, extracted: dict = EXTRACTED_PLAIN) 
     with patch("modules.cp.cp_service.extract_cp", return_value=extracted):
         files = {"file": ("cp.pdf", io.BytesIO(b"%PDF-1.4 fake"), "application/pdf")}
         response = client.post(f"/api/v1/classes/{class_id}/course-policy", files=files)
-    assert response.status_code == 201, response.text
-    return response.json()
+        # The upload only queues a job (T1.3); the worker extracts and saves
+        return finish_cp_upload(client, response)
 
 
-def _upload_qp(client: TestClient, assessment_id, course_policy_id, *, replace: bool = False):
+def _upload_qp(client: TestClient, assessment_id, course_policy_id, *, replace: bool = False) -> dict:
+    """Uploads a QP and runs the worker; returns the finished job."""
     with patch("modules.qp.qp_service.extract_pdf_text", return_value={"raw_text": "Synthetic QP"}):
         files = {"file": ("qp.pdf", io.BytesIO(b"%PDF-1.4 fake"), "application/pdf")}
         params = {"course_policy_id": str(course_policy_id), "replace": str(replace).lower()}
-        return client.post(f"/api/v1/assessments/{assessment_id}/questions", files=files, params=params)
+        response = client.post(f"/api/v1/assessments/{assessment_id}/questions", files=files, params=params)
+        return finish_job(client, response)
 
 
 def _class_with_cp_and_qp(client: TestClient, db: Session):
@@ -68,8 +70,8 @@ def _class_with_cp_and_qp(client: TestClient, db: Session):
     cls = make_class(db)
     policy_id = _upload_cp(client, cls.id)["course_policy"]["id"]
     assessment = db.query(Assessment).filter(Assessment.class_id == cls.id).first()
-    response = _upload_qp(client, assessment.id, policy_id)
-    assert response.status_code == 201, response.text
+    job = _upload_qp(client, assessment.id, policy_id)
+    assert job["status"] == "succeeded", job
     return cls, policy_id, assessment
 
 
@@ -88,7 +90,7 @@ def test_new_cp_and_qp_start_as_draft(client: TestClient, db_session: Session):
     assert policy["reviewed_at"] is None
 
     assessment = db_session.query(Assessment).filter(Assessment.class_id == cls.id).first()
-    assert _upload_qp(client, assessment.id, policy["id"]).status_code == 201
+    assert _upload_qp(client, assessment.id, policy["id"])["status"] == "succeeded"
 
     read = client.get(f"/api/v1/assessments/{assessment.id}").json()
     assert read["qp_review_status"] == "DRAFT"
@@ -150,7 +152,7 @@ def test_replacing_a_cp_or_qp_goes_back_to_draft(client: TestClient, db_session:
     cls, policy_id, assessment = _class_with_cp_and_qp(client, db_session)
 
     assert client.post(f"/api/v1/assessments/{assessment.id}/questions/approve").status_code == 200
-    assert _upload_qp(client, assessment.id, policy_id, replace=True).status_code == 201
+    assert _upload_qp(client, assessment.id, policy_id, replace=True)["status"] == "succeeded"
     read = client.get(f"/api/v1/assessments/{assessment.id}").json()
     assert read["qp_review_status"] == "DRAFT"
     assert read["qp_reviewed_by"] is None
@@ -321,10 +323,9 @@ def _db_error() -> OperationalError:
     return OperationalError("SELECT 1", {}, Exception("server closed the connection unexpectedly"))
 
 
-def test_db_error_during_cp_upload_returns_503(client: TestClient, db_session: Session):
+def test_db_error_while_queueing_a_cp_upload_returns_503(client: TestClient, db_session: Session):
     cls = make_class(db_session)
-    with patch("modules.cp.cp_service.extract_cp", return_value=EXTRACTED_PLAIN), \
-         patch("services.course_policy_service._wipe_class_dependent_data", side_effect=_db_error()):
+    with patch("services.job_service.get_class", side_effect=_db_error()):
         files = {"file": ("cp.pdf", io.BytesIO(b"%PDF-1.4 fake"), "application/pdf")}
         response = client.post(f"/api/v1/classes/{cls.id}/course-policy", files=files)
 
@@ -332,27 +333,50 @@ def test_db_error_during_cp_upload_returns_503(client: TestClient, db_session: S
     error = response.json()["error"]
     assert error["type"] == "DatabaseUnavailableError"
     assert error["message"] == "Database unavailable, please try again"
-    assert "extraction failed" not in response.text.lower()
     assert "server closed the connection" not in response.text
 
 
-def test_db_error_during_qp_upload_returns_503(client: TestClient, db_session: Session):
+def test_db_error_while_saving_a_cp_fails_the_job_with_the_database_message(
+    client: TestClient, db_session: Session
+):
+    """Since T1.3 the extraction runs in the worker: the same honest
+    message, now as the job's error."""
+    cls = make_class(db_session)
+    db_session.commit()
+    with patch("modules.cp.cp_service.extract_cp", return_value=EXTRACTED_PLAIN), \
+         patch("services.course_policy_service._wipe_class_dependent_data", side_effect=_db_error()):
+        files = {"file": ("cp.pdf", io.BytesIO(b"%PDF-1.4 fake"), "application/pdf")}
+        job = finish_job(client, client.post(f"/api/v1/classes/{cls.id}/course-policy", files=files))
+
+    assert job["status"] == "failed"
+    assert job["error"] == "Database unavailable, please try again"
+    assert "extraction failed" not in job["error"].lower()
+    assert db_session.query(CoursePolicy).filter(CoursePolicy.class_id == cls.id).count() == 0
+
+
+def test_db_error_during_qp_extraction_fails_the_job_with_the_database_message(
+    client: TestClient, db_session: Session
+):
     cls = make_class(db_session)
     policy_id = _upload_cp(client, cls.id)["course_policy"]["id"]
     assessment = db_session.query(Assessment).filter(Assessment.class_id == cls.id).first()
 
     with patch("services.question_service.process_qp", side_effect=_db_error()):
-        response = _upload_qp(client, assessment.id, policy_id)
+        job = _upload_qp(client, assessment.id, policy_id)
 
-    assert response.status_code == 503, response.text
-    assert response.json()["error"]["message"] == "Database unavailable, please try again"
+    assert job["status"] == "failed"
+    assert job["error"] == "Database unavailable, please try again"
 
 
-def test_extraction_error_during_cp_upload_is_still_502(client: TestClient, db_session: Session):
+def test_extraction_error_fails_the_cp_job_with_the_extraction_message(
+    client: TestClient, db_session: Session
+):
     cls = make_class(db_session)
+    db_session.commit()
     with patch("services.course_policy_service.process_cp", side_effect=ValueError("bad LLM output")):
         files = {"file": ("cp.pdf", io.BytesIO(b"%PDF-1.4 fake"), "application/pdf")}
-        response = client.post(f"/api/v1/classes/{cls.id}/course-policy", files=files)
+        job = finish_job(client, client.post(f"/api/v1/classes/{cls.id}/course-policy", files=files))
 
-    assert response.status_code == 502
-    assert response.json()["error"]["type"] == "AIExtractionError"
+    assert job["status"] == "failed"
+    assert job["error"] == "Course Policy extraction failed. Please check the document and try again."
+    assert "bad LLM output" not in job["error"]

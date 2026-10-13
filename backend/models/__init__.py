@@ -10,6 +10,7 @@ only declares the ORM mappings.
 """
 
 from models.assessment import Assessment, Question, QuestionCOMapping
+from models.audit_log import AuditLog
 from models.attainment import AttainmentCalculation, COAttainment, QuestionAttainment
 from models.course import Class, Course
 from models.course_policy import (
@@ -20,6 +21,7 @@ from models.course_policy import (
     ProgramSpecificOutcome,
 )
 from models.document import Document
+from models.job import Job
 from models.marks import MarksUpload, StudentMark
 from models.report import Report
 from models.student import Student
@@ -31,6 +33,7 @@ from models import slugs as _slugs  # noqa: E402,F401
 __all__ = [
     "Assessment",
     "AttainmentCalculation",
+    "AuditLog",
     "Class",
     "COAttainment",
     "COPOMapping",
@@ -38,6 +41,7 @@ __all__ = [
     "CourseOutcome",
     "CoursePolicy",
     "Document",
+    "Job",
     "MarksUpload",
     "ProgramOutcome",
     "ProgramSpecificOutcome",

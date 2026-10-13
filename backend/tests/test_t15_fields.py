@@ -22,7 +22,7 @@ from schemas.class_ import ClassCreate, ClassUpdate
 from schemas.course import CourseCreate, CourseRead, CourseUpdate
 from services.class_service import derive_year_of_study
 from services.report_service import build_report_context_from_db
-from tests.conftest import make_class, make_course
+from tests.conftest import finish_cp_upload, make_class, make_course
 
 
 # ─── Pure rules (no database) ───────────────────────────────────────────────
@@ -175,8 +175,7 @@ def test_cp_created_assessments_are_dated_with_the_extraction_date(
     with patch("modules.cp.cp_service.extract_cp", return_value=extracted):
         files = {"file": ("cp.pdf", io.BytesIO(b"%PDF-1.4 fake"), "application/pdf")}
         response = client.post(f"/api/v1/classes/{cls.id}/course-policy", files=files)
-    assert response.status_code == 201, response.text
-    created = response.json()["created_assessments"]
+        created = finish_cp_upload(client, response)["created_assessments"]
     assert created
 
     policy = db_session.query(CoursePolicy).filter(CoursePolicy.class_id == cls.id).one()

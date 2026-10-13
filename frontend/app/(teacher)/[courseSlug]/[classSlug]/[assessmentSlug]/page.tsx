@@ -6,6 +6,7 @@ import { classLabel, courseLabel } from "@/lib/displayName";
 import { classPath, coursePath } from "@/lib/routes";
 import { useRouteRecords } from "@/hooks/useRouteRecords";
 import { NotFoundState } from "@/components/shared/NotFoundState";
+import { HistoryPanel } from "@/components/shared/HistoryPanel";
 import { Skeleton } from "@/components/shared/Skeleton";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { AssessmentInfo } from "@/components/assessment-workspace/AssessmentInfo";
@@ -666,6 +667,8 @@ export default function AssessmentWorkspacePage({
             />
           </div>
         )}
+
+        {assessment && <HistoryPanel scope="assessment" id={assessment.id} />}
 
         {/* Success Toast */}
         {showToast && (

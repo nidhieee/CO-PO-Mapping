@@ -1,10 +1,15 @@
 """Course Policy endpoints — upload a CP PDF once, then fetch the
-persisted, normalized result without re-running AI extraction."""
+persisted, normalized result without re-running AI extraction.
+
+The upload only queues a background job (T1.3); the worker extracts and
+saves. Progress and the result are read from /jobs/{id} (routes/jobs.py).
+"""
 
 import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -12,14 +17,10 @@ from auth import current_user
 from database import get_db
 from models import User
 from schemas.class_ import CoursePolicyReplaceImpact
-from schemas.course_policy import CoursePolicyRead, CoursePolicySummary, CoursePolicyUploadResult
-from services import course_policy_service
-from services.errors import (
-    AIExtractionError,
-    DatabaseUnavailableError,
-    ServiceError,
-    UnsupportedFileTypeError,
-)
+from schemas.course_policy import CoursePolicyRead, CoursePolicySummary
+from schemas.job import JobAccepted
+from services import course_policy_service, job_service
+from services.errors import DatabaseUnavailableError, ServiceError, UnsupportedFileTypeError
 from services.file_utils import read_upload_limited
 
 logger = logging.getLogger("attainx.api")
@@ -40,34 +41,40 @@ def get_course_policy_replace_impact(
     return CoursePolicyReplaceImpact(**counts)
 
 
+def _queue_course_policy(db: Session, user: User, class_id: UUID, content: bytes, filename: str) -> UUID:
+    job = job_service.enqueue_cp_job(db, user, class_id=class_id, content=content, filename=filename)
+    try:
+        db.commit()
+    except Exception:
+        job_service.remove_temp_file(job.temp_file_path)
+        raise
+    return job.id
+
+
 @router.post(
-    "/classes/{class_id}/course-policy", response_model=CoursePolicyUploadResult,
-    status_code=status.HTTP_201_CREATED,
+    "/classes/{class_id}/course-policy", response_model=JobAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
     summary="Upload or replace a Course Policy",
     description=(
-        "Runs the existing CP extraction pipeline on the uploaded PDF. On success, "
-        "if the class already had a Course Policy, permanently replaces it and wipes "
-        "all dependent class data in ONE atomic transaction. Also creates one "
-        "assessment per component of the policy's assessment scheme "
-        "(`created_assessments`); `assessment_warning` is set when no scheme was found."
+        "Checks the request, stores the PDF in the temp folder and queues a background "
+        "extraction job; answers 202 with its `job_id` (poll `GET /jobs/{job_id}`). "
+        "503 if the AI service is not running, 409 if this class already has a queued "
+        "or running Course Policy job. When the job succeeds, any Course Policy the "
+        "class already had is permanently replaced and all dependent class data wiped "
+        "in ONE atomic transaction, and one assessment is created per component of the "
+        "policy's assessment scheme (the job's `result`). A failed job changes nothing."
     ),
 )
 async def upload_course_policy(
     class_id: UUID, file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(current_user)
-) -> CoursePolicyUploadResult:
+) -> JobAccepted:
     if not file.filename.lower().endswith(".pdf"):
         raise UnsupportedFileTypeError("Only PDF files are accepted for a Course Policy.")
 
     content = await read_upload_limited(file)
     try:
-        policy, validation = course_policy_service.process_and_persist_course_policy(
-            db, user, class_id=class_id, content=content, filename=file.filename,
-        )
-        created_assessments = policy.auto_assessments
-        assessment_warning = policy.assessment_warning
-
-        db.commit()
-        db.refresh(policy)
+        # Database and Ollama checks block: keep them off the event loop
+        job_id = await run_in_threadpool(_queue_course_policy, db, user, class_id, content, file.filename)
     except (ServiceError, HTTPException):
         raise
     except (OperationalError, DBAPIError) as exc:
@@ -75,15 +82,7 @@ async def upload_course_policy(
         logger.exception("Database error during Course Policy upload for class %s", class_id)
         db.rollback()
         raise DatabaseUnavailableError(DATABASE_UNAVAILABLE_MESSAGE) from exc
-    except Exception as exc:
-        logger.exception("Course Policy extraction failed for class %s", class_id)
-        raise AIExtractionError("Course Policy extraction failed. Please check the document and try again.") from exc
-
-    policy = course_policy_service.get_course_policy(db, user, policy.id)  # reload with relationships
-    return CoursePolicyUploadResult(
-        course_policy=policy, validation=validation,
-        created_assessments=created_assessments, assessment_warning=assessment_warning,
-    )
+    return JobAccepted(job_id=job_id)
 
 
 @router.get(

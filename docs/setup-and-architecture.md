@@ -25,12 +25,19 @@ Next.js 16 / React 19 (client components)       FastAPI (one process)           
 ┌────────────────────────────────┐   fetch   ┌───────────────────────────────────────┐
 │ DataProvider: courses→classes→ │ ────────▶ │ /api/v1/* routers (signed-in users)    │
 │   assessments (eager N+1 load) │           │   └ services/*  (persistence)          │──▶ Postgres (Supabase)
-│ Workspace "Generate" =          │           │       ├ modules/cp, qp  (LLM) ────────│──▶ Ollama qwen2.5:7b @127.0.0.1
-│   QP upload → marks upload →    │           │       ├ modules/marks   (pandas)      │
-│   calculation (one long await)  │           │       ├ modules/attainment (pure fns) │
-│ "Download" = new report/click   │           │       └ modules/report  (openpyxl) ───│──▶ local disk output/reports
-└────────────────────────────────┘           │ Legacy (off by default): /extract,      │
-                                              │   /attainment, /attainment/report      │
+│ CP / QP upload = 202 + job id, │           │       ├ job_service: save the PDF to   │      ▲  jobs table
+│   then useJob polls            │           │       │   tmp_jobs/, queue a job (202) │      │
+│   GET /jobs/{id} every 2 s     │           │       ├ modules/marks   (pandas)      │      │
+│ Marks upload → "Generate" =     │           │       ├ modules/attainment (pure fns) │      │
+│   calculation                   │           │       └ modules/report  (openpyxl) ───│──▶ local disk output/reports
+│ "Download" = new report/click   │           │ Legacy (off by default): /extract,      │      │
+└────────────────────────────────┘           │   /attainment, /attainment/report      │      │
+                                              └───────────────────────────────────────┘      │
+                                              Worker: python -m worker (one process)          │
+                                              ┌───────────────────────────────────────┐      │
+                                              │ claims the oldest queued job           │──────┘
+                                              │   └ modules/cp, qp  (LLM) ────────────│──▶ Ollama qwen2.5:7b @127.0.0.1
+                                              │ one job at a time; saves via services/ │
                                               └───────────────────────────────────────┘
 ```
 
@@ -40,17 +47,19 @@ Next.js 16 / React 19 (client components)       FastAPI (one process)           
 backend/
 ├── alembic/              – Database migration scripts
 ├── auth/                 – Sign-in (T1.1): tokens.py verifies Supabase access tokens, dependencies.py is the `current_user` dependency
-├── models/               – SQLAlchemy ORM models (courses, classes, students, assessments, CP, marks, attainment, reports, documents)
+├── models/               – SQLAlchemy ORM models (courses, classes, students, assessments, CP, marks, attainment, reports, documents, jobs, audit_log)
 ├── modules/              – Domain-specific AI/processing logic
 │   ├── cp/               – Course Policy extraction (llm_client.py, cp_parser_ai.py, cp_extractor.py, cp_validator.py)
 │   ├── qp/               – Question Paper extraction (llm_client.py, qp_parser_ai.py)
 │   ├── marks/            – Excel marks parsing (marks_extractor.py, marks_parser.py, marks_normalizer.py, marks_validator.py)
 │   ├── attainment/       – Pure attainment calculation functions (attainment_service.py)
 │   └── report/           – Excel report generation (report_generator.py)
-├── routes/               – API endpoint definitions grouped by resource (courses, classes, course_policies, assessments, questions, students, marks, attainment, reports)
+├── routes/               – API endpoint definitions grouped by resource (courses, classes, course_policies, assessments, questions, students, marks, attainment, reports, jobs, audit)
 ├── schemas/              – Pydantic validation schemas
 ├── services/             – Business logic and database operations (one file per domain)
 ├── shared/               – Shared utilities (pdf_utils.py, file_utils.py — note: excel_utils.py and text_normalizer.py are unused, see B-28)
+├── worker/               – Background extraction worker (T1.3): `python -m worker`; runner.py holds the loop
+├── tmp_jobs/             – Uploaded PDFs waiting for the worker (`JOB_TMP_DIR` default; gitignored; each file is deleted when its job finishes)
 ├── output/               – Generated reports directory (local disk only; reports/Attainment_Report.xlsx committed — see T0.11)
 ├── main.py               – Application entry point; also contains the legacy /extract, /attainment, /attainment/report routes
 ├── config.py             – Environment configuration (loads the single root `.env` with python-dotenv)
@@ -70,9 +79,11 @@ backend/
 | Account | `GET /api/v1/me` |
 | Courses | `GET`, `POST /api/v1/courses`; `GET`, `PATCH`, `DELETE /api/v1/courses/{id}` |
 | Classes | `GET`, `POST /api/v1/classes`; `GET`, `PATCH`, `DELETE /api/v1/classes/{id}`; `GET /api/v1/classes/{id}/students`; `GET /api/v1/classes/{id}/course-policies` |
-| Course Policies | `POST /api/v1/course-policies` (upload); `GET /api/v1/course-policies/{id}` |
+| Course Policies | `POST /api/v1/classes/{id}/course-policy` (upload: queues a job, answers `202 {job_id}`); `GET /api/v1/course-policies/{id}` |
 | Assessments | `GET`, `POST /api/v1/assessments`; `GET`, `PATCH`, `DELETE /api/v1/assessments/{id}`; `GET /api/v1/assessments/{id}/attainment-calculations`; `GET /api/v1/assessments/{id}/marks-uploads` |
-| Questions | `POST /api/v1/questions` (upload QP); `GET /api/v1/questions/{id}` |
+| Questions | `POST /api/v1/assessments/{id}/questions` (upload QP: queues a job, answers `202 {job_id}`); `GET /api/v1/assessments/{id}/questions` |
+| Jobs | `GET /api/v1/jobs/{id}`; `GET /api/v1/classes/{id}/jobs/active`; `GET /api/v1/assessments/{id}/jobs/active` |
+| Audit | `GET /api/v1/classes/{id}/audit`; `GET /api/v1/assessments/{id}/audit`; `GET /api/v1/audit` (admin) |
 | Marks | `POST /api/v1/marks-uploads` (upload); `DELETE /api/v1/marks-uploads/{id}` |
 | Attainment | `POST /api/v1/attainment-calculations`; `GET /api/v1/attainment-calculations/{id}` |
 | Reports | `POST /api/v1/reports`; `GET /api/v1/reports/{id}` |
@@ -149,6 +160,7 @@ A real environment variable (set in the OS, CI or a deployment platform) always 
 | Seed | `DEV_SEED_PASSWORD` | The one password of the five seeded test accounts (min. 8 characters). Dev only. Secret. |
 | Seed | `ENV` | Set to `production` on a real deployment; the seed script then refuses to run. |
 | Reports | `REPORTS_DIR` | Folder for generated report workbooks. Default `backend/output/reports`. |
+| Background jobs | `JOB_TMP_DIR` | Folder uploaded CP / QP files wait in until the worker has extracted them. Default `backend/tmp_jobs`. The backend and the worker must see the same folder. |
 | Legacy flag | `ENABLE_LEGACY_ROUTES` | `true` switches on `/extract`, `/attainment`, `/attainment/report`. Default off. |
 
 `OLLAMA_MODELS` (the folder Ollama keeps its models in) is **not** in `.env`: it belongs to Ollama itself. Set it in Windows with `setx OLLAMA_MODELS "D:\ollama\models"` and restart Ollama.
@@ -160,10 +172,10 @@ A real environment variable (set in the OS, CI or a deployment platform) always 
 **Quick start (OPS-02, DEC-31):** run `npm run dev` from the repo root; run `npm run setup` once on a new machine. Ollama is optional to start the app; start it yourself (`ollama serve`) only when you need extraction.
 
 - The repo root has a small private `package.json` whose only dependency is `tree-kill` (run `npm install` in the root once). `npm run setup` runs `python -m pip install -r backend/requirements.txt` and `npm install` in `frontend/`, then creates the root `.env` from `.env.example` if it is missing and tells you to fill it in (it never overwrites an existing `.env`).
-- `npm run dev` (`scripts/dev.mjs`) starts **only** the backend (`<PYTHON> -m uvicorn main:app --reload --port <BACKEND_PORT>` in `backend/`) and the frontend (`npm run dev` in `frontend/`). It has nothing to do with Ollama: it never checks for, starts or stops it.
+- `npm run dev` (`scripts/dev.mjs`) starts three processes: the backend (`<PYTHON> -m uvicorn main:app --reload --port <BACKEND_PORT>` in `backend/`), the extraction worker (`<PYTHON> -m worker` in `backend/`, T1.3) and the frontend (`npm run dev` in `frontend/`). It has nothing to do with Ollama: it never checks for, starts or stops it.
 - Before starting it checks: Python is available, the root `.env` exists, `frontend/node_modules` exists, and both ports are free. Each failed check prints a one-line fix (for a busy port: the PID and `taskkill /PID <pid> /T /F`) and nothing is started.
 - **Ollama is optional (T0.2a).** The backend starts with Ollama stopped and never launches it; nothing in the codebase spawns a process. `GET /health/llm` returns `{"status": "ok" | "unavailable", "model": <name>, "model_found": bool}` by calling Ollama's `/api/tags` with a 3 s timeout (`backend/services/llm_health.py`; always HTTP 200). The Course Policy and Question Paper uploads make the same check right before extracting: Ollama unreachable → 503 "AI service is not running. Start Ollama (ollama serve) and try again."; model missing → 503 "Model <name> not found in Ollama. Check OLLAMA_MODELS or run: ollama pull <name>." Nothing is extracted or saved in either case. The class wizard's step 2, "Replace course policy" and the Question Paper extract/replace show that message under "AI service unavailable" with a Retry button.
-- Log lines are prefixed with a coloured `[backend]` / `[frontend]`. Once the backend answers on `/docs` (waits up to 60 s) both URLs are printed.
+- Log lines are prefixed with a coloured `[backend]` / `[worker]` / `[frontend]`. Once the backend answers on `/docs` (waits up to 60 s) both URLs are printed. Ctrl+C, closing the terminal, or any of the three exiting stops all three. To run the worker by hand: `cd backend`, then `python -m worker`.
 - Ctrl+C, closing the terminal, or either process exiting kills both process trees and prints what stopped. A second Ctrl+C forces exit.
 - Machine-specific settings for the scripts live in the root `.env` ("Dev script" group): `PYTHON` (default `python` on Windows, `python3` elsewhere), `BACKEND_PORT` (8000), `FRONTEND_PORT` (3000). A non-default `BACKEND_PORT` is passed to the frontend as `NEXT_PUBLIC_API_BASE_URL`; a non-default `FRONTEND_PORT` is blocked by the backend's CORS list (S-11).
 - `frontend/next.config.ts` pins `turbopack.root` and `outputFileTracingRoot` to the `frontend/` folder, so the root `package.json` / lockfile cannot be mistaken for the workspace root (which causes the "React Client Manifest" error).
@@ -263,9 +275,59 @@ python scripts/seed_users.py
 
 **Seed script (dev only).** `backend/scripts/seed_users.py` creates five accounts in Supabase Auth through the Admin API and their rows in `users`, all with the password from `DEV_SEED_PASSWORD` (never hardcoded): Admin User `admin@attainx.test` (ADMIN); Priya Sharma `priya@attainx.test`, Rahul Mehta `rahul.faculty@attainx.test`, Ananya Iyer `ananya.faculty@attainx.test`, Karan Desai `karan.faculty@attainx.test` (FACULTY). It then gives every course without an owner to Admin User. It is safe to run again (existing accounts get their password and name reset) and refuses to run when `ENV=production`.
 
+### 2.9 Background extraction jobs (T1.3, DEC-40)
+
+Course Policy and Question Paper extraction takes minutes, so it does not run inside the upload request.
+
+**Upload = queue a job.** `POST /classes/{id}/course-policy` and `POST /assessments/{id}/questions` (first upload and replace) run every check that can turn the request away — the class / assessment exists and belongs to the user (else 404), the file is a PDF (415) of at most 20 MB (413), a second plain QP upload (409), Ollama reachable and the model present (503, as in T0.2a) — then write the file to `JOB_TMP_DIR/<job id>.pdf`, insert a `queued` row in `jobs` and answer `202 {"job_id": …}`. If the class (CP) or assessment (QP) already has a queued or running job the answer is 409; a QP upload is also refused with 409 while the class's Course Policy is being extracted, because that replace deletes the class's assessments. Code: `backend/services/job_service.py`.
+
+**The worker** (`python -m worker`, `backend/worker/runner.py`) is a separate process running one loop, one job at a time (the GPU fits one extraction):
+
+1. Running jobs without a heartbeat for 10 minutes are stale (their worker died): the first time they go back to `queued`, the second time they are `failed` with "Extraction stopped unexpectedly. Please try again."
+2. The oldest queued job is claimed with `SELECT … FOR UPDATE SKIP LOCKED` and marked `running` (`attempts` + 1).
+3. The file is extracted with no database session open. Each step is written to the job (`step`, `step_index`) in a short session of its own, and a background thread refreshes `heartbeat_at` every 30 s.
+4. The result is saved with the same persist / replace code as before (`services/course_policy_service.persist_course_policy`, `services/question_service.persist_questions`) and the job is marked `succeeded` with its `result` — all in one transaction. Any error rolls that transaction back and the job becomes `failed` with a user-safe `error`, so a failed job never leaves partial data and a failed replace deletes nothing.
+5. The temp file is deleted. Files no job points to are swept from the temp folder after an hour.
+
+Stopping the worker with Ctrl+C hands the running job back to the queue. If the worker is not running, uploads simply stay queued.
+
+**Reading a job.** `GET /api/v1/jobs/{id}` returns `status` (`queued` | `running` | `succeeded` | `failed`), `step`, `step_index`, `steps_total`, `steps`, `error`, `result` and `elapsed_seconds`. The uploader, the owner of the class and admins can read it; anyone else gets 404. `GET /classes/{id}/jobs/active` and `GET /assessments/{id}/jobs/active` return the queued or running job, or `null`. Results: a CP job → `course_policy_id`, `validation`, `created_assessments`, `assessment_warning`; a QP job → `assessment_id`, `question_ids`, `question_count`, `validation`.
+
+**Frontend.** `hooks/useJob.ts` follows a job, reading it every 2 s until it has finished (one poller per job id, shared by everything on the page that watches it). The class wizard's step 2, the "Replace course policy" dialog, and the Question Paper card and its replace dialog show the job's steps (done ✓ / running spinner / pending) and the elapsed time, with the notice "You can leave this page — extraction continues in the background."; nothing blocks closing the dialog or the tab. On load, pages ask the `/jobs/active` endpoints and re-attach to a job that is still going. `DataProvider` watches Course Policy jobs itself, so a class becomes active and gets its assessment cards even if the teacher has moved to another page; a draft class with a running job shows "Extracting…" in the Setup incomplete list. A failed job shows its error with Retry (after a reload the browser no longer has the file, so it has to be chosen again).
+
+### 2.10 Audit log (T1.5, DEC-43)
+
+Every write leaves one row in `audit_log`: who did it, what, when, a short summary and what changed.
+
+**Writing.** There is one helper, `backend/services/audit.py`: `record(db, user, action, entity, before=None, after=None, summary=..., course_id=..., class_id=...)`. The service function that makes a change calls it in the same transaction (it only adds and flushes; the route or the worker commits), so an entry exists exactly when its change was saved — a refused request or a failed job leaves none. `entity` is the Course, Class, Assessment or CoursePolicy the action is about; the helper works out `course_id` and `class_id` from it.
+
+| Action | Written by | Entry is about | before / after |
+|---|---|---|---|
+| `course.create` / `.update` / `.delete` | `course_service`, `cascade_delete` | the course | created fields; changed fields only; on delete the name and the counts of what went with it |
+| `class.create` / `.update` / `.delete` | `class_service`, `cascade_delete` | the class | same |
+| `assessment.create` / `.update` / `.delete` | `assessment_service`, `cascade_delete` | the assessment | same |
+| `cp.upload` / `cp.replace` | `course_policy_service.persist_course_policy` (run by the worker) | the course policy | counts of COs / POs / PSOs, ids of the created assessment cards, file name; on replace the old policy id and the counts of what was deleted |
+| `qp.extract` / `qp.replace` | `question_service.persist_questions` (run by the worker) | the assessment | question count and ids, file name; on replace the counts of what was deleted |
+| `marks.upload` / `marks.replace` | `marks_upload_service` | the assessment | marks upload id, number of students and marks, file name; on replace the counts of what was deleted |
+| `cp.verify` / `cp.reopen`, `qp.verify` / `qp.reopen` | `course_policy_service`, `question_service` | the course policy / the assessment | review status before and after |
+| `attainment.generate` | `attainment_calc_service` | the assessment | calculation id, marks upload id, number of COs and questions |
+| `report.download` | `report_service.download_report` | the assessment | report id, calculation id |
+
+Also written: `qp.delete`, `marks.delete`, `attainment.delete`, `report.delete` (the remaining delete endpoints) and one `assessment.create` per card made by "Create assessments from course policy". Rules: a delete of a course or class is one entry (not one per thing inside it), and the cards a course policy creates are part of its `cp.upload` / `cp.replace` entry; an edit that changes nothing writes nothing; simple edits store only the changed fields; bulk data stores counts and ids — never a mark sheet, a mark or a student's name.
+
+**Who.** The signed-in user; for a background job the job's owner (the worker has no signed-in user). `actor_email` is copied into the entry so it survives the user.
+
+**Request id.** The HTTP middleware in `main.py` gives every request a UUID, returns it in the `X-Request-ID` response header (exposed through CORS) and the helper stores it on each entry the request writes. Entries written by the worker have none.
+
+**Append-only and deletes.** A database trigger rejects UPDATE and DELETE on `audit_log` (database.md §2.2). Entries have no foreign key to the course, class or item they describe, so deleting those leaves the history in place; an admin can still read it.
+
+**Reading.** `GET /api/v1/classes/{id}/audit` (everything in the class: the class, its course policy, its assessments) and `GET /api/v1/assessments/{id}/audit` are for the owner and admins (anyone else 404). Both are newest first with `?limit=` (default 20, max 100) and `?before=`; the answer is `{"items": [...], "next_before": <time or null>}`, and `next_before` is passed back as `before` for the next page. `GET /api/v1/audit` is the whole log for admins only (anyone else 404), with the filters `actor` (user id), `action`, `course`, `date_from`, `date_to`; it is there for the admin panel (T1.6). Each entry carries `actor_name`: the user's current name, else the saved email, else "System".
+
+**Frontend.** `components/shared/HistoryPanel.tsx` is a collapsible "History" card, collapsed by default, on the class page and at the bottom of the assessment workspace. Opening it reads the last 20 entries (again on every opening) and shows them as a timeline: an icon per kind of action, the summary, who, and a relative time ("2 h ago") with the exact time on hover; "Load more" reads the next page.
+
 ## 3. Known issues
 
-- **B-16** — Upload routes block the event loop for minutes during LLM extraction. → [PLAN.md T0.2](PLAN.md)
+- **B-16** — Upload routes block the event loop for minutes during LLM extraction. → fixed for CP and QP by [PLAN.md T1.3](PLAN.md) (DONE 2026-10-12): they are background jobs. The marks upload still parses its Excel file inside the request.
 - **B-19** — The API refuses to start unless Ollama is running. → fixed by [PLAN.md T0.2a](PLAN.md) (DONE 2026-10-12)
 - **B-23** — `requests` is missing from requirements; no pinned versions; `.xls` needs `xlrd` not listed. → [PLAN.md T0.1](PLAN.md)
 - **S-01** — No login or permission checks on any endpoint. → fixed by [PLAN.md T1.1](PLAN.md) (DONE 2026-10-12)
@@ -303,3 +365,5 @@ python scripts/seed_users.py
 | 2026-10-12 | T1.1 (DEC-36, DEC-37): login and ownership. Supabase Auth; `backend/auth/` verifies access tokens (JWKS) in `current_user` on every `/api/v1` route; `users` table and `courses.owner_id`; services take the acting user and answer 404 outside their scope (`services/access.py`); `GET /api/v1/me`; API key removed; RLS on every table; `scripts/seed_users.py`. Frontend: `/login`, `AuthProvider` route guard, bearer token + 401 handling in `apiClient.ts`, real profile and Sign out. New §2.8 Authentication. | PLAN.md T1.1 |
 | 2026-10-12 | Config cleanup (DEC-38): one root `.env` for backend, frontend and dev scripts; root `.env.example` is the only committed template. `backend/config.py` loads it with python-dotenv (also used by `alembic/env.py`, the two scripts and `tests/conftest.py`); `frontend/next.config.ts` loads it with `@next/env` and keeps only `NEXT_PUBLIC_*`; `scripts/env.mjs` reads it instead of `.env.dev`; `npm run setup` creates it from the template. `backend/.env`, `backend/.env.example`, `frontend/.env.local.example` and `.env.dev.example` deleted; `OLLAMA_MODELS` moved out to Windows (`setx`). | DEC-38 |
 | 2026-10-12 | UI tweaks: centered /profile and /help columns (max-w-[720px]), diagonal gradient for dark stats/info cards (#334155 to #172B4D), profile avatar and clickable card hover border switched to accent blue token (--color-accent-blue: #2457A7). | UI pass |
+| 2026-10-12 | T1.3 (DEC-40): CP and QP extraction are background jobs. Uploads queue a job and answer `202 {job_id}`; the new worker process (`python -m worker`, `backend/worker/`) runs them one at a time and reports steps; `GET /jobs/{id}` and the two `/jobs/active` endpoints; `JOB_TMP_DIR`; `npm run dev` starts the worker as a third `[worker]` process; frontend `useJob` hook with real step lists and re-attach on load. Source file storage (T1.4) dropped (DEC-41). | PLAN.md T1.3 |
+| 2026-10-13 | T1.5 (DEC-43): append-only audit log. `services/audit.record` is called in the same transaction as every write; `X-Request-ID` on every response; `GET /classes/{id}/audit`, `GET /assessments/{id}/audit`, admin `GET /audit`; collapsible "History" panel on the class page and the assessment workspace. | PLAN.md T1.5 |

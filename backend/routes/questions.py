@@ -2,6 +2,7 @@ import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -10,14 +11,10 @@ from database import get_db
 from models import User
 from routes.course_policies import DATABASE_UNAVAILABLE_MESSAGE
 from schemas.assessment import AssessmentRead
-from schemas.question import QuestionRead, QuestionReplaceImpact, QuestionUploadResult
-from services import assessment_service, question_service
-from services.errors import (
-    AIExtractionError,
-    DatabaseUnavailableError,
-    ServiceError,
-    UnsupportedFileTypeError,
-)
+from schemas.job import JobAccepted
+from schemas.question import QuestionRead, QuestionReplaceImpact
+from services import assessment_service, job_service, question_service
+from services.errors import DatabaseUnavailableError, ServiceError, UnsupportedFileTypeError
 from services.file_utils import read_upload_limited
 
 logger = logging.getLogger("attainx.api")
@@ -42,17 +39,36 @@ def get_question_replace_impact(
     return QuestionReplaceImpact(**counts)
 
 
+def _queue_question_paper(
+    db: Session, user: User, assessment_id: UUID, course_policy_id: UUID, replace: bool,
+    content: bytes, filename: str,
+) -> UUID:
+    job = job_service.enqueue_qp_job(
+        db, user, assessment_id=assessment_id, course_policy_id=course_policy_id,
+        replace=replace, content=content, filename=filename,
+    )
+    try:
+        db.commit()
+    except Exception:
+        job_service.remove_temp_file(job.temp_file_path)
+        raise
+    return job.id
+
+
 @router.post(
-    "/assessments/{assessment_id}/questions", response_model=QuestionUploadResult,
-    status_code=status.HTTP_201_CREATED,
-    summary="Upload and persist a Question Paper",
+    "/assessments/{assessment_id}/questions", response_model=JobAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Upload a Question Paper",
     description=(
-        "Runs the existing QP extraction/AI-parsing/validation pipeline on the "
-        "uploaded PDF, validates CO tags against `course_policy_id`'s persisted "
-        "COs, and persists each Question plus its Question-CO mappings (a "
-        "question may map to more than one CO). If questions already exist, "
-        "returns 409 unless `replace=true` is passed. When replacing, on extraction "
-        "success it wipes old questions, marks, calculations, and reports in ONE transaction."
+        "Checks the request, stores the PDF in the temp folder and queues a background "
+        "extraction job; answers 202 with its `job_id` (poll `GET /jobs/{job_id}`). "
+        "If questions already exist, returns 409 unless `replace=true` is passed; 409 "
+        "too if this assessment already has a queued or running Question Paper job; "
+        "503 if the AI service is not running. The job runs the QP extraction pipeline, "
+        "maps CO tags to the class's Course Policy COs and saves each Question plus its "
+        "Question-CO mappings (a question may map to more than one CO). When replacing, "
+        "on extraction success it wipes old questions, marks, calculations, and reports "
+        "in ONE transaction. A failed job changes nothing."
     ),
 )
 async def upload_questions(
@@ -61,17 +77,17 @@ async def upload_questions(
     replace: bool = Query(False, description="Set to true to replace existing question paper and all dependent data."),
     file: UploadFile = File(...),
     db: Session = Depends(get_db), user: User = Depends(current_user),
-) -> QuestionUploadResult:
+) -> JobAccepted:
     if not file.filename.lower().endswith(".pdf"):
         raise UnsupportedFileTypeError("Only PDF files are accepted for a Question Paper.")
 
     content = await read_upload_limited(file)
     try:
-        questions, validation = question_service.process_and_persist_questions(
-            db, user, assessment_id=assessment_id, course_policy_id=course_policy_id,
-            content=content, filename=file.filename, replace=replace,
+        # Database and Ollama checks block: keep them off the event loop
+        job_id = await run_in_threadpool(
+            _queue_question_paper, db, user, assessment_id, course_policy_id, replace,
+            content, file.filename,
         )
-        db.commit()
     except (ServiceError, HTTPException):
         raise
     except (OperationalError, DBAPIError) as exc:
@@ -79,14 +95,7 @@ async def upload_questions(
         logger.exception("Database error during Question Paper upload for assessment %s", assessment_id)
         db.rollback()
         raise DatabaseUnavailableError(DATABASE_UNAVAILABLE_MESSAGE) from exc
-    except Exception as exc:
-        logger.exception("Question Paper extraction failed for assessment %s", assessment_id)
-        raise AIExtractionError("Question Paper extraction failed. Please check the document and try again.") from exc
-
-    questions = question_service.list_questions_for_assessment(db, user, assessment_id)
-    return QuestionUploadResult(
-        questions=[_to_question_read(q) for q in questions], validation=validation,
-    )
+    return JobAccepted(job_id=job_id)
 
 
 @router.get(

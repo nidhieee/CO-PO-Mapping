@@ -53,7 +53,7 @@ from modules.attainment.attainment_service import (
     normalize_question_id,
     _resolve_questions_against_marks,
 )
-from services import access
+from services import access, audit
 from services.assessment_service import get_assessment
 from services.errors import CalculationFailureError, NotFoundError, OwnershipMismatchError
 from services.marks_upload_service import get_marks_upload
@@ -194,6 +194,16 @@ def run_and_persist_attainment(
 
     db.flush()
     db.refresh(calculation)
+    audit.record(
+        db, user, "attainment.generate", assessment,
+        before={"replaced_calculation_ids": [c.id for c in old_calcs]} if old_calcs else None,
+        after={
+            "calculation_id": calculation.id, "marks_upload_id": marks_upload_id,
+            "calculation_version": CALCULATION_VERSION, "threshold": THRESHOLD_PCT,
+            "course_outcomes": len(co_attainment), "questions": len(question_attainment),
+        },
+        summary=f"Generated attainment for {assessment.name} — {len(co_attainment)} COs",
+    )
     return calculation
 
 
@@ -232,6 +242,12 @@ def delete_attainment_calculation(db: Session, user: User, calculation_id: UUID)
     from services.report_service import delete_report
     reports = list(db.scalars(select(Report).where(Report.calculation_id == calculation_id)))
     for r in reports:
-        delete_report(db, user, r.id)
+        delete_report(db, user, r.id, _audit=False)
+    assessment = get_assessment(db, user, calc.assessment_id)
+    audit.record(
+        db, user, "attainment.delete", assessment,
+        before={"calculation_id": calc.id, "reports": len(reports)},
+        summary=f"Deleted the attainment calculation of {assessment.name}",
+    )
     db.delete(calc)
     db.flush()

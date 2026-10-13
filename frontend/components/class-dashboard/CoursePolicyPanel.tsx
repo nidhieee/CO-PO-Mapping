@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   FileText,
   AlertCircle,
@@ -14,7 +14,7 @@ import { Card } from "@/components/shared/Card";
 import { Button } from "@/components/shared/Button";
 import { Modal } from "@/components/shared/Modal";
 import { Input } from "@/components/shared/Input";
-import { ExtractionFailure, ExtractionProgress } from "@/components/shared/ExtractionStatus";
+import { ExtractionFailure, JobProgress } from "@/components/shared/ExtractionStatus";
 import FileUpload from "@/components/shared/FileUpload";
 import { cn } from "@/lib/utils";
 import * as classesApi from "@/services/classes";
@@ -23,26 +23,18 @@ import * as coursePoliciesApi from "@/services/coursePolicies";
 import type { CoursePolicySummary } from "@/services/coursePolicies";
 import { VerificationBadge } from "@/components/shared/VerificationBadge";
 import { ApiError, isAiUnavailable } from "@/services/apiClient";
-import { useData } from "@/components/providers/DataProvider";
+import { outcomeFromCpResult, useData } from "@/components/providers/DataProvider";
+import { useClassPolicyJob } from "@/hooks/useClassPolicyJob";
+import { CP_JOB_STEPS, cpJobResult } from "@/services/jobs";
 import { CreatedAssessmentsList } from "./CreatedAssessmentsList";
-import type { CreateFromPolicyOutcome } from "./AssessmentGrid";
 
 interface CoursePolicyPanelProps {
   classId: string;
   className?: string;
 }
 
-const EXTRACTION_STEPS = [
-  "Reading PDF",
-  "Course details",
-  "Course outcomes",
-  "Program outcomes",
-  "CO-PO mapping",
-  "Assessment scheme",
-];
-
 export function CoursePolicyPanel({ classId, className: propClassName }: CoursePolicyPanelProps) {
-  const { uploadClassPolicy, classes } = useData();
+  const { classes } = useData();
 
   const [policy, setPolicy] = useState<CoursePolicySummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,32 +61,32 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
   // Upload & Extraction Modal State
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [fileToUpload, setFileToUpload] = useState<File | null>(null);
-  const [extracting, setExtracting] = useState(false);
-  const [extractionError, setExtractionError] = useState<string | null>(null);
-  // The failure was "Ollama is not running / model missing" (HTTP 503), not the document
+  // The upload request itself (quick: it only queues the extraction)
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  // The upload was refused because Ollama is not running / the model is missing (HTTP 503)
   const [aiUnavailable, setAiUnavailable] = useState(false);
+
+  // The background extraction job of this class. Also picks up a job that
+  // was already running when the page was opened.
+  const cpJob = useClassPolicyJob(classId || null);
+  const jobFailed = cpJob.job?.status === "failed";
   // Set once the replace succeeds: the assessment cards created from the new CP
-  const [outcome, setOutcome] = useState<CreateFromPolicyOutcome | null>(null);
-  const [currentStepIdx, setCurrentStepIdx] = useState(0);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const outcome = useMemo(() => {
+    const result = cpJobResult(cpJob.job);
+    return result ? outcomeFromCpResult(result) : null;
+  }, [cpJob.job]);
+  const extracting =
+    uploading || (cpJob.jobId !== null && !outcome && !jobFailed && !cpJob.error);
+  const extractionError = extracting
+    ? null
+    : uploadError ??
+      (jobFailed
+        ? cpJob.job?.error || "Course Policy extraction failed."
+        : cpJob.error);
 
   // Mark as verified / Reopen
   const [reviewSaving, setReviewSaving] = useState(false);
-
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const stepIntervalRef = useRef<NodeJS.Timeout | null>(null);
-
-  const loadPolicy = useCallback(async () => {
-    try {
-      setError(null);
-      const data = await classesApi.listCoursePoliciesForClass(classId);
-      setPolicy(data.length > 0 ? data[0] : null);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load course policy.");
-    } finally {
-      setLoading(false);
-    }
-  }, [classId]);
 
   useEffect(() => {
     let ignore = false;
@@ -117,41 +109,29 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
     };
   }, [classId]);
 
-  // Beforeunload guard while extracting
+  // The job replaced the course policy (possibly while this page was not
+  // even open on it): show the new one
+  const replacedPolicyId = cpJobResult(cpJob.job)?.course_policy_id;
   useEffect(() => {
-    if (!extracting) return;
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => {
-      window.removeEventListener("beforeunload", handleBeforeUnload);
-    };
-  }, [extracting]);
-
-  // Elapsed timer & step progression animation while extracting
-  useEffect(() => {
-    if (!extracting) return;
-
-    timerRef.current = setInterval(() => {
-      setElapsedSeconds((s) => s + 1);
-    }, 1000);
-
-    stepIntervalRef.current = setInterval(() => {
-      setCurrentStepIdx((idx) => {
-        if (idx < EXTRACTION_STEPS.length - 1) {
-          return idx + 1;
+    if (!replacedPolicyId) return;
+    let ignore = false;
+    classesApi
+      .listCoursePoliciesForClass(classId)
+      .then((data) => {
+        if (!ignore) {
+          setError(null);
+          setPolicy(data.length > 0 ? data[0] : null);
         }
-        return idx;
+      })
+      .catch((err) => {
+        if (!ignore) {
+          setError(err instanceof ApiError ? err.message : "Failed to load course policy.");
+        }
       });
-    }, 12000);
-
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      if (stepIntervalRef.current) clearInterval(stepIntervalRef.current);
+      ignore = true;
     };
-  }, [extracting]);
+  }, [replacedPolicyId, classId]);
 
   // Step 1: Open Warning Modal and Fetch Impact
   const handleInitiateReplace = async () => {
@@ -182,35 +162,45 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
   const handleConfirmWarning = () => {
     setWarningOpen(false);
     setFileToUpload(null);
-    setExtractionError(null);
-    setOutcome(null);
+    setUploadError(null);
+    setAiUnavailable(false);
+    // A replace that already finished is history; one still running is shown
+    if (!extracting) cpJob.forget();
     setUploadModalOpen(true);
   };
 
-  // Step 3: Run Extraction & Replace
+  // Step 3: Queue Extraction & Replace
   const handleExtractAndReplace = async () => {
     if (!fileToUpload) return;
-    setElapsedSeconds(0);
-    setCurrentStepIdx(0);
-    setExtracting(true);
-    setExtractionError(null);
+    setUploading(true);
+    setUploadError(null);
+    setAiUnavailable(false);
 
     try {
-      // Replaces the class's assessments in state with the cards created from the new CP
-      const result = await uploadClassPolicy(classId, fileToUpload);
-      setExtracting(false);
-      setFileToUpload(null);
-      setOutcome(result);
-      await loadPolicy();
+      // The job is then followed by `cpJob`; when it succeeds the DataProvider
+      // replaces the class's assessments with the cards created from the new CP
+      await cpJob.start(fileToUpload);
     } catch (err) {
-      setExtracting(false);
       setAiUnavailable(isAiUnavailable(err));
-      setExtractionError(
-        err instanceof ApiError
-          ? err.message
-          : "Course Policy extraction failed. Nothing was deleted or modified."
+      setUploadError(
+        err instanceof ApiError ? err.message : "Could not upload the Course Policy."
       );
+    } finally {
+      setUploading(false);
     }
+  };
+
+  const handleChooseAnotherFile = () => {
+    setFileToUpload(null);
+    setUploadError(null);
+    setAiUnavailable(false);
+    cpJob.forget();
+  };
+
+  const handleCloseUploadModal = () => {
+    setUploadModalOpen(false);
+    // Keep following a running job; a finished one has been seen
+    if (!extracting) cpJob.forget();
   };
 
   const isVerified = policy?.review_status === "APPROVED";
@@ -283,12 +273,45 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
           variant="primary"
           size="sm"
           onClick={handleInitiateReplace}
+          disabled={extracting}
           className="gap-2 shrink-0 self-start sm:self-auto"
         >
           <UploadCloud className="h-4 w-4" />
           Replace course policy
         </Button>
       </div>
+
+      {/* A replace is running in the background (also after coming back to this page) */}
+      {extracting && !uploadModalOpen && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm text-foreground">
+          <div className="flex items-center gap-2 min-w-0">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin motion-reduce:animate-none text-primary" />
+            <span className="truncate">
+              Extracting the new course policy
+              {cpJob.job?.status === "running" && cpJob.job.step ? ` — ${cpJob.job.step}` : "…"}
+            </span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setUploadModalOpen(true)} className="bg-white">
+            View progress
+          </Button>
+        </div>
+      )}
+
+      {/* It failed while nobody was watching the dialog */}
+      {extractionError && !uploadModalOpen && cpJob.jobId !== null && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>
+              Replacing the course policy failed: {extractionError} Your existing class data was not
+              modified or deleted.
+            </span>
+          </div>
+          <Button variant="outline" size="sm" onClick={cpJob.forget} className="bg-white">
+            Dismiss
+          </Button>
+        </div>
+      )}
 
       {error && (
         <div className="mt-4 flex items-center gap-2 rounded-xl bg-red-50 p-3 text-sm text-red-700 border border-red-200">
@@ -425,7 +448,7 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
       {/* ─── Replace: upload, extraction, result ─── */}
       <Modal
         isOpen={uploadModalOpen}
-        onClose={() => setUploadModalOpen(false)}
+        onClose={handleCloseUploadModal}
         title="Replace Course Policy"
         subtitle={
           outcome
@@ -433,31 +456,31 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
             : "The new file is extracted first; class data is deleted only if that succeeds"
         }
         size="md"
-        disableClose={extracting}
         footer={
           outcome ? (
-            <Button variant="primary" onClick={() => setUploadModalOpen(false)}>
+            <Button variant="primary" onClick={handleCloseUploadModal}>
               Done
             </Button>
-          ) : extracting ? undefined : extractionError ? (
+          ) : extracting ? (
+            <Button variant="outline" onClick={handleCloseUploadModal}>
+              Close
+            </Button>
+          ) : extractionError ? (
             <>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setFileToUpload(null);
-                  setExtractionError(null);
-                }}
-              >
+              <Button variant="outline" onClick={handleChooseAnotherFile}>
                 Choose Another File
               </Button>
-              <Button variant="primary" onClick={handleExtractAndReplace}>
-                <RotateCcw className="h-4 w-4" />
-                Retry
-              </Button>
+              {/* After a reload the browser no longer has the file: it must be chosen again */}
+              {fileToUpload && (
+                <Button variant="primary" onClick={handleExtractAndReplace}>
+                  <RotateCcw className="h-4 w-4" />
+                  Retry
+                </Button>
+              )}
             </>
           ) : (
             <>
-              <Button variant="outline" onClick={() => setUploadModalOpen(false)}>
+              <Button variant="outline" onClick={handleCloseUploadModal}>
                 Cancel
               </Button>
               <Button variant="danger" disabled={!fileToUpload} onClick={handleExtractAndReplace}>
@@ -471,13 +494,12 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
         {outcome ? (
           <CreatedAssessmentsList created={outcome.created} warning={outcome.warning} />
         ) : extracting ? (
-          <ExtractionProgress
+          <JobProgress
             icon={<FileText className="h-7 w-7 text-primary absolute" />}
             title="Extracting Course Policy"
-            notice="This can take up to a few minutes. Don't close or leave this tab."
-            steps={EXTRACTION_STEPS}
-            currentStep={currentStepIdx}
-            elapsedSeconds={elapsedSeconds}
+            job={cpJob.job}
+            fallbackSteps={CP_JOB_STEPS}
+            elapsedSeconds={cpJob.elapsedSeconds}
           />
         ) : extractionError ? (
           <ExtractionFailure

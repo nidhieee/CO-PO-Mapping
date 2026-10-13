@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from models import Assessment, CoursePolicy, User
 from modules.cp.assessment_scheme import NO_SCHEME_WARNING, build_assessment_components
-from services import access
+from services import access, audit
 from services.class_service import get_class
 from services.errors import NotFoundError
 
@@ -60,6 +60,10 @@ def create_assessments_from_course_policy(
     Flushes only — the caller owns the transaction.
     """
     get_class(db, user, class_id)
+    # Called on its own (the "create from course policy" button), each card
+    # is an audit entry. Called while a course policy is being saved, the
+    # cards are part of that one cp.upload / cp.replace entry instead.
+    standalone = policy is None
     if policy is None:
         policy = _latest_policy(db, class_id)
     if policy is None:
@@ -107,6 +111,17 @@ def create_assessments_from_course_policy(
         db.flush()
         _annotate_source(db, class_id, created)
 
+    if standalone:
+        for assessment in created:
+            audit.record(
+                db, user, "assessment.create", assessment,
+                after={
+                    "name": assessment.name, "type": assessment.type,
+                    "total_marks": assessment.total_marks, "source": "course_policy",
+                },
+                summary=f"Created assessment {assessment.name} from the course policy",
+            )
+
     return {"created": created, "skipped_existing": skipped_existing, "warning": None}
 
 
@@ -127,6 +142,11 @@ def create_assessment(
     )
     db.add(assessment)
     db.flush()
+    audit.record(
+        db, user, "assessment.create", assessment,
+        after={"name": name, "type": type, "total_marks": total_marks, "date": date},
+        summary=f"Created assessment {name}",
+    )
     return assessment
 
 
@@ -163,7 +183,13 @@ def list_assessments_for_class(db: Session, user: User, class_id: UUID) -> list[
 
 def update_assessment(db: Session, user: User, assessment_id: UUID, **fields) -> Assessment:
     assessment = get_assessment(db, user, assessment_id)
+    before, after = audit.changes(assessment, fields)
     for key, value in fields.items():
         setattr(assessment, key, value)
     db.flush()
+    if after:
+        audit.record(
+            db, user, "assessment.update", assessment, before=before, after=after,
+            summary=f"Updated assessment {assessment.name}: {', '.join(after)}",
+        )
     return assessment

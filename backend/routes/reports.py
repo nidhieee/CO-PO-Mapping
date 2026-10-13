@@ -65,7 +65,8 @@ def get_report(report_id: UUID, db: Session = Depends(get_db), user: User = Depe
     description="Streams the generated workbook for one specific Report.",
 )
 def download_report(report_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)) -> FileResponse:
-    path = report_service.get_report_file_path(db, user, report_id)
+    path = report_service.download_report(db, user, report_id)
+    db.commit()  # the download is an audit entry
     return FileResponse(
         path=path, filename=f"Attainment_Report_{report_id}.xlsx",
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

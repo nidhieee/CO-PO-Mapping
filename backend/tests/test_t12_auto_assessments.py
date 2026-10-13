@@ -25,7 +25,7 @@ from modules.cp.assessment_scheme import (
     map_assessment_type,
 )
 from schemas.assessment import AssessmentType
-from tests.conftest import make_assessment, make_class
+from tests.conftest import finish_cp_upload, make_assessment, make_class
 
 # Cards the synthetic CP fixture's scheme should produce: name -> (type, raw marks)
 EXPECTED_CARDS = {
@@ -44,8 +44,8 @@ def _upload_cp(client: TestClient, class_id) -> dict:
     with patch("modules.cp.cp_service.extract_cp", return_value=extracted):
         files = {"file": ("cp.pdf", io.BytesIO(b"%PDF-1.4 fake"), "application/pdf")}
         response = client.post(f"/api/v1/classes/{class_id}/course-policy", files=files)
-    assert response.status_code == 201, response.text
-    return response.json()
+        # The upload only queues a job (T1.3); the worker extracts and saves
+        return finish_cp_upload(client, response)
 
 
 def _class_assessments(db: Session, class_id) -> list[Assessment]:

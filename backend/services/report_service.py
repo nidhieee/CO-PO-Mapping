@@ -16,9 +16,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import CoursePolicy, Document, Report, User
+from models import Assessment, CoursePolicy, Document, Report, User
 from modules.report.report_generator import ReportContext, ReportOutcome, generate_report
-from services import access
+from services import access, audit
 from services.attainment_calc_service import get_attainment_calculation
 from services.course_policy_service import get_course_policy, get_latest_course_policy_for_class
 from services.errors import NotFoundError, OwnershipMismatchError, ReportGenerationError
@@ -239,8 +239,29 @@ def get_report_file_path(db: Session, user: User, report_id: UUID) -> str:
     return path
 
 
-def delete_report(db: Session, user: User, report_id: UUID) -> None:
+def download_report(db: Session, user: User, report_id: UUID) -> str:
+    """The report's file path, with the download written to the audit log.
+    Flushes only — the route commits."""
+    path = get_report_file_path(db, user, report_id)
     report = get_report(db, user, report_id)
+    assessment = db.get(Assessment, report.assessment_id)
+    audit.record(
+        db, user, "report.download", assessment,
+        after={"report_id": report.id, "calculation_id": report.calculation_id},
+        summary=f"Downloaded the attainment report of {assessment.name}",
+    )
+    return path
+
+
+def delete_report(db: Session, user: User, report_id: UUID, *, _audit: bool = True) -> None:
+    report = get_report(db, user, report_id)
+    if _audit:
+        assessment = db.get(Assessment, report.assessment_id)
+        audit.record(
+            db, user, "report.delete", assessment,
+            before={"report_id": report.id, "calculation_id": report.calculation_id},
+            summary=f"Deleted the attainment report of {assessment.name}",
+        )
     path = _report_path(report.id)
     if os.path.exists(path):
         try:

@@ -34,7 +34,7 @@ from services.errors import (
     ServiceError,
     UnsupportedFileTypeError,
 )
-from services import llm_health
+from services import audit, llm_health
 from services.file_utils import read_upload_limited
 
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -149,6 +149,7 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Request-ID"],
 )
 
 
@@ -156,15 +157,24 @@ app.add_middleware(
 async def catch_unhandled_exceptions_middleware(request: Request, call_next):
     """Inner middleware behind CORSMiddleware that catches any unexpected
     exception and returns a 500 JSONResponse. Because CORSMiddleware is
-    outermost, the resulting 500 response receives CORS headers (fixing B-18)."""
+    outermost, the resulting 500 response receives CORS headers (fixing B-18).
+
+    Also gives every request an id (T1.5): returned in the X-Request-ID
+    header and stored on each audit entry the request writes."""
+    request_id = audit.new_request_id()
+    token = audit.request_id_var.set(request_id)
     try:
-        return await call_next(request)
+        response = await call_next(request)
     except Exception as exc:
-        logger.exception("Unexpected exception during request %s", request.url.path)
-        return JSONResponse(
+        logger.exception("Unexpected exception during request %s (%s)", request.url.path, request_id)
+        response = JSONResponse(
             status_code=500,
             content={"error": {"type": "InternalError", "message": "An unexpected error occurred."}},
         )
+    finally:
+        audit.request_id_var.reset(token)
+    response.headers["X-Request-ID"] = str(request_id)
+    return response
 
 @app.get("/health/db")
 async def health_db():

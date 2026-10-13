@@ -14,6 +14,7 @@ import { classLabel, courseLabel } from "@/lib/displayName";
 import { coursePath, resumeDraftPath } from "@/lib/routes";
 import { useRouteRecords } from "@/hooks/useRouteRecords";
 import { NotFoundState } from "@/components/shared/NotFoundState";
+import { HistoryPanel } from "@/components/shared/HistoryPanel";
 
 export default function ClassDashboardPage({
   params,
@@ -135,6 +136,8 @@ export default function ClassDashboardPage({
         />
 
         <ChartsSection />
+
+        {classId && <HistoryPanel scope="class" id={classId} />}
       </div>
     </div>
   );

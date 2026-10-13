@@ -31,37 +31,27 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from models import Assessment, Document, Question, QuestionCOMapping, User
+from models import Assessment, CoursePolicy, Document, Question, QuestionCOMapping, User
 from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
 from modules.qp.qp_service import process_qp
-from services import llm_health, provenance
+from services import audit, llm_health, provenance
 from services.assessment_service import get_assessment
 from services.course_policy_service import get_course_policy
 from services.errors import NotFoundError, OwnershipMismatchError
 from services.file_utils import guess_mime_type, sha256_hex
 
 
-def process_and_persist_questions(
-    db: Session,
-    user: User,
-    *,
-    assessment_id: UUID,
-    course_policy_id: UUID,
-    content: bytes,
-    filename: str,
-    replace: bool = False,
-) -> tuple[list[Question], dict]:
-    """Runs the existing QP pipeline against `assessment_id`, validating
-    CO tags against `course_policy_id`'s COs, and persists the result.
+def check_question_upload(
+    db: Session, user: User, *, assessment_id: UUID, course_policy_id: UUID, replace: bool
+) -> tuple[Assessment, CoursePolicy, int]:
+    """The rules a Question Paper upload must pass before anything is
+    extracted or saved. Returns (assessment, course policy, number of
+    questions the assessment already has).
 
-    If questions already exist for this assessment:
-      - If replace is False, raises ConflictError.
-      - If replace is True, extracts first; on success wipes old questions,
-        marks, calculations, and reports, then persists new questions.
-
-    Raises OwnershipMismatchError if the Course Policy doesn't belong to
-    the same Class as the Assessment — the two must describe the same
-    academic context.
+    Raises ConflictError if the assessment already has questions and
+    `replace` is False, and OwnershipMismatchError if the Course Policy
+    doesn't belong to the same Class as the Assessment — the two must
+    describe the same academic context.
     """
     from services.errors import ConflictError
 
@@ -80,19 +70,85 @@ def process_and_persist_questions(
             "This assessment already has a question paper. Replace it instead."
         )
 
-    validated_cos = [
+    return assessment, course_policy, existing_count
+
+
+def validated_cos_of(course_policy: CoursePolicy) -> list[dict]:
+    """The Course Policy's COs in the shape the QP pipeline validates tags against."""
+    return [
         {"id": co.code, "description": co.description} for co in course_policy.course_outcomes
     ]
 
-    # 1. Extract/parse first. If it fails, raises exception before any changes.
+
+def extract_questions(
+    content: bytes, filename: str, validated_cos: list[dict], progress=None
+) -> dict:
+    """Runs the QP pipeline on the file. Touches no database, so the worker
+    calls it without holding a session (T1.3). Raises if extraction fails.
+
+    Returns {"parsed_data", "validation"} for `persist_questions`.
+    `progress`, if given, is called with the name of each step as it starts.
+    """
     # Ollama down or model missing -> 503 before anything is extracted or changed
     llm_health.require_llm()
 
-    result = process_qp(content, filename, validated_cos=validated_cos)
-    qp_parsed = result.get("parsed_data") or {}
-    validation = result.get("validation") or {}
+    result = process_qp(content, filename, validated_cos=validated_cos, progress=progress)
+    return {
+        "parsed_data": result.get("parsed_data") or {},
+        "validation": result.get("validation") or {},
+    }
 
-    # 2. On extraction success, if replace=True, wipe previous questions and all dependent data
+
+def process_and_persist_questions(
+    db: Session,
+    user: User,
+    *,
+    assessment_id: UUID,
+    course_policy_id: UUID,
+    content: bytes,
+    filename: str,
+    replace: bool = False,
+) -> tuple[list[Question], dict]:
+    """Checks, then extraction, then `persist_questions`: a failed
+    extraction raises before anything in the database changes."""
+    _, course_policy, _ = check_question_upload(
+        db, user, assessment_id=assessment_id, course_policy_id=course_policy_id, replace=replace
+    )
+    extraction = extract_questions(content, filename, validated_cos_of(course_policy))
+    return persist_questions(
+        db, user, assessment_id=assessment_id, course_policy_id=course_policy_id,
+        content=content, filename=filename, replace=replace, extraction=extraction,
+    )
+
+
+def persist_questions(
+    db: Session,
+    user: User,
+    *,
+    assessment_id: UUID,
+    course_policy_id: UUID,
+    content: bytes,
+    filename: str,
+    replace: bool = False,
+    extraction: dict,
+) -> tuple[list[Question], dict]:
+    """Saves extracted questions (`extraction` from `extract_questions`)
+    for `assessment_id`, mapping CO tags to `course_policy_id`'s COs.
+
+    If the assessment already has questions and `replace` is True, wipes
+    the old questions, marks, calculations and reports first — all in the
+    caller's ONE transaction.
+    """
+    assessment, course_policy, existing_count = check_question_upload(
+        db, user, assessment_id=assessment_id, course_policy_id=course_policy_id, replace=replace
+    )
+    qp_parsed = extraction["parsed_data"]
+    validation = extraction["validation"]
+
+    # For the audit entry: what a replace takes with it
+    replacing = replace and existing_count > 0
+    deleted = get_replace_impact(db, user, assessment_id) if replacing else {}
+
     if replace and existing_count > 0:
         _wipe_assessment_questions_and_dependents(db, assessment_id)
 
@@ -149,6 +205,23 @@ def process_and_persist_questions(
     _reset_qp_review(assessment)
     db.flush()
 
+    count = f"{len(persisted)} question{'' if len(persisted) == 1 else 's'}"
+    if replacing:
+        taken = audit.counts_text(deleted, _QP_DELETED_LABELS)
+        summary = f"Replaced question paper ({count})" + (f" — deleted {taken}" if taken else "")
+    else:
+        summary = f"Extracted question paper — {count}"
+    audit.record(
+        db, user, "qp.replace" if replacing else "qp.extract", assessment,
+        before={"deleted": deleted} if replacing else None,
+        after={
+            "file_name": filename, "question_count": len(persisted),
+            "question_ids": [q.id for q in persisted],
+            "questions_without_marks": len(unpersisted_no_marks),
+        },
+        summary=summary,
+    )
+
     if unpersisted_no_marks or unmapped_co_tags:
         validation = {
             **validation,
@@ -157,6 +230,12 @@ def process_and_persist_questions(
         }
 
     return persisted, validation
+
+
+_QP_DELETED_LABELS = {
+    "questions": "questions", "marks_uploads": "marks uploads", "student_marks": "student marks",
+    "calculations": "calculations", "reports": "reports",
+}
 
 
 def _reset_qp_review(assessment: Assessment) -> None:
@@ -176,10 +255,16 @@ def approve_questions(db: Session, user: User, assessment_id: UUID) -> Assessmen
     ) is not None
     if not has_questions:
         raise ConflictError("This assessment has no question paper to verify yet.")
+    was = assessment.qp_review_status
     assessment.qp_review_status = REVIEW_APPROVED
     assessment.qp_reviewed_by = user.id
     assessment.qp_reviewed_at = datetime.now(timezone.utc)
     db.flush()
+    audit.record(
+        db, user, "qp.verify", assessment,
+        before={"qp_review_status": was}, after={"qp_review_status": REVIEW_APPROVED},
+        summary=f"Marked the question paper of {assessment.name} as verified",
+    )
     return assessment
 
 
@@ -187,8 +272,14 @@ def reopen_questions(db: Session, user: User, assessment_id: UUID) -> Assessment
     """Puts an assessment's question paper back to DRAFT and clears who
     verified it."""
     assessment = get_assessment(db, user, assessment_id)
+    was = assessment.qp_review_status
     _reset_qp_review(assessment)
     db.flush()
+    audit.record(
+        db, user, "qp.reopen", assessment,
+        before={"qp_review_status": was}, after={"qp_review_status": REVIEW_DRAFT},
+        summary=f"Reopened the question paper of {assessment.name} (not verified)",
+    )
     return assessment
 
 
@@ -306,6 +397,12 @@ def delete_questions_for_assessment(db: Session, user: User, assessment_id: UUID
         db.delete(q)
     _reset_qp_review(assessment)
     db.flush()
+    if questions:
+        audit.record(
+            db, user, "qp.delete", assessment,
+            before={"question_count": len(questions)},
+            summary=f"Deleted the question paper of {assessment.name} — {len(questions)} questions",
+        )
 
 
 def list_questions_for_assessment(db: Session, user: User, assessment_id: UUID) -> list[Question]:

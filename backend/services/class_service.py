@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models import Class, User
-from services import access
+from services import access, audit
 from services.course_service import get_course
 from services.errors import ConflictError, NotFoundError
 
@@ -71,6 +71,15 @@ def create_class(
         raise ConflictError(
             f"A class '{class_name}' already exists for this course in {academic_year}."
         ) from exc
+    audit.record(
+        db, user, "class.create", klass,
+        after={
+            "class_name": class_name, "abbreviation": abbreviation,
+            "academic_year": academic_year, "setup_status": setup_status,
+        },
+        summary=f"Created class {abbreviation} ({class_name})"
+        + (" as a draft" if setup_status == "draft" else ""),
+    )
     return klass
 
 
@@ -107,6 +116,7 @@ def list_classes_for_course(
 
 def update_class(db: Session, user: User, class_id: UUID, **fields) -> Class:
     klass = get_class(db, user, class_id)
+    before, after = audit.changes(klass, fields)
     for key, value in fields.items():
         setattr(klass, key, value)
     if "semester" in fields:
@@ -116,4 +126,9 @@ def update_class(db: Session, user: User, class_id: UUID, **fields) -> Class:
     except IntegrityError as exc:
         db.rollback()
         raise ConflictError("Update would violate a uniqueness constraint.") from exc
+    if after:
+        audit.record(
+            db, user, "class.update", klass, before=before, after=after,
+            summary=f"Updated class {klass.abbreviation}: {', '.join(after)}",
+        )
     return klass
