@@ -24,7 +24,9 @@ from models.assessment import Assessment
 from models.course import Class, Course
 
 # Top-level frontend routes a course slug must never shadow.
-RESERVED_COURSE_SLUGS = frozenset({"dashboard", "api", "login", "profile", "help", "_next"})
+RESERVED_COURSE_SLUGS = frozenset(
+    {"dashboard", "api", "login", "profile", "help", "admin", "_next"}
+)
 SLUG_MAX_LENGTH = 60
 
 

@@ -1,12 +1,12 @@
 "use client";
 
 import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AlertCircle } from "lucide-react";
 import { Button } from "@/components/shared/Button";
 import { DashboardLoader } from "@/components/dashboard/DashboardLoader";
 import { getSupabase, isSupabaseConfigured } from "@/lib/supabase";
-import { LOGIN_PATH } from "@/lib/routes";
+import { LOGIN_PATH, PROFILE_PATH } from "@/lib/routes";
 import { ApiError } from "@/services/apiClient";
 import { getMe, type CurrentUser } from "@/services/me";
 import { signOut as endSession } from "@/services/session";
@@ -16,6 +16,8 @@ interface AuthContextType {
   user: CurrentUser;
   /** Ends the session and goes to /login. */
   signOut: () => Promise<void>;
+  /** Reads the user again (e.g. after they replaced a temporary password). */
+  refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -38,6 +40,10 @@ type AuthState =
  * user. Children render only while someone is signed in; without a session
  * the browser goes to /login.
  *
+ * A user who still has a temporary password (`must_change_password`) is
+ * kept on /profile, where the "Set a new password" form is: every other
+ * page sends them back there until it is done.
+ *
  * Children are mounted per user (keyed by the user's id) and unmounted on
  * sign-out, so the data they hold — DataProvider's courses, classes and
  * assessments — is thrown away with the session and never shown to the
@@ -45,6 +51,7 @@ type AuthState =
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const [state, setState] = useState<AuthState>({ status: "loading" });
   const userIdRef = useRef<string | null>(null);
 
@@ -107,6 +114,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     router.replace(LOGIN_PATH);
   }, [router]);
 
+  // First sign-in with a temporary password: nothing but the profile page
+  const mustSetPassword =
+    state.status === "ready" && state.user.must_change_password && pathname !== PROFILE_PATH;
+  useEffect(() => {
+    if (mustSetPassword) router.replace(PROFILE_PATH);
+  }, [mustSetPassword, router]);
+
   if (state.status === "loading") {
     return <DashboardLoader />;
   }
@@ -137,8 +151,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user: state.user, signOut }}>
-      <Fragment key={state.user.id}>{children}</Fragment>
+    <AuthContext.Provider value={{ user: state.user, signOut, refreshUser: loadUser }}>
+      <Fragment key={state.user.id}>{mustSetPassword ? <DashboardLoader /> : children}</Fragment>
     </AuthContext.Provider>
   );
 }

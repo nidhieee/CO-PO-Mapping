@@ -53,6 +53,17 @@ class LLMUnavailableError(ServiceError):
     Ollama and retry."""
 
 
+class AuthProviderError(ServiceError):
+    """The sign-in service (Supabase Auth Admin API) is not configured,
+    could not be reached, or refused a request the admin panel made."""
+
+
+class PasswordChangeRequiredError(ServiceError):
+    """The user still has the temporary password an admin gave them: every
+    route but GET /me and POST /me/password-changed is closed (403) until
+    they have set their own."""
+
+
 class DatabaseUnavailableError(ServiceError):
     """The database could not be reached or dropped the connection. Not
     the document's fault; the user can simply try again."""

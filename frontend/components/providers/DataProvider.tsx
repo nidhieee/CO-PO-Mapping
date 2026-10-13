@@ -9,7 +9,7 @@ import * as coursesApi from "@/services/courses";
 import * as classesApi from "@/services/classes";
 import * as assessmentsApi from "@/services/assessments";
 import * as dashboardApi from "@/services/dashboard";
-import { ApiError } from "@/services/apiClient";
+import { ApiError, isPasswordChangeRequired } from "@/services/apiClient";
 import type { CourseRead } from "@/services/courses";
 import type { ClassRead } from "@/services/classes";
 import type { AssessmentRead } from "@/services/assessments";
@@ -237,7 +237,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
           setAssessments(assessmentsRecord);
         }
       } catch (err) {
-        if (!cancelled) {
+        // A user with a temporary password is on the profile page setting a
+        // new one; the data loads once that is done (not an error to show)
+        if (!cancelled && !isPasswordChangeRequired(err)) {
           setError(errorMessage(err, "Failed to load data from the server."));
         }
       } finally {

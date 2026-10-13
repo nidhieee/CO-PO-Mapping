@@ -14,3 +14,6 @@ class UserRead(BaseModel):
     role: Literal["ADMIN", "FACULTY"]
     # When the account was first seen ("Member since" on the profile page)
     created_at: datetime
+    # True while the user still has the temporary password an admin gave
+    # them: the app sends them to "Set a new password" first (T1.6)
+    must_change_password: bool = False

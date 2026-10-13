@@ -9,6 +9,7 @@
  * /login.
  */
 
+import { PROFILE_PATH } from "@/lib/routes";
 import { endSessionAndGoToLogin, getAccessToken, refreshAccessToken } from "./session";
 
 const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:8000").replace(/\/+$/, "");
@@ -80,11 +81,32 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
   return new ApiError(response.status, type, message);
 }
 
+/** The backend's 403 for a user who still has a temporary password: every
+ * route but /me is closed until they have set their own. */
+export function isPasswordChangeRequired(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 403 && err.type === "PasswordChangeRequiredError";
+}
+
+/** Sends the browser to the profile page's required "Set a new password"
+ * form. A full page load, so the app re-reads who the user is (an admin may
+ * have reset their password while they were signed in). */
+function goToRequiredPasswordChange(): void {
+  if (typeof window !== "undefined" && window.location.pathname !== PROFILE_PATH) {
+    window.location.assign(PROFILE_PATH);
+  }
+}
+
+async function failed(response: Response): Promise<ApiError> {
+  const error = await parseErrorResponse(response);
+  if (isPasswordChangeRequired(error)) goToRequiredPasswordChange();
+  return error;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await authorizedFetch(path, init);
 
   if (!response.ok) {
-    throw await parseErrorResponse(response);
+    throw await failed(response);
   }
 
   if (response.status === 204) {
@@ -129,7 +151,7 @@ export function apiUpload<T>(path: string, file: File, fileFieldName = "file"): 
 export async function apiGetBlob(path: string): Promise<Blob> {
   const response = await authorizedFetch(path);
   if (!response.ok) {
-    throw await parseErrorResponse(response);
+    throw await failed(response);
   }
   return response.blob();
 }

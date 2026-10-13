@@ -37,12 +37,14 @@ ENTITY_COURSE = "course"
 ENTITY_CLASS = "class"
 ENTITY_ASSESSMENT = "assessment"
 ENTITY_COURSE_POLICY = "course_policy"
+ENTITY_USER = "user"
 
 _ENTITY_TYPES = {
     Course: ENTITY_COURSE,
     Class: ENTITY_CLASS,
     Assessment: ENTITY_ASSESSMENT,
     CoursePolicy: ENTITY_COURSE_POLICY,
+    User: ENTITY_USER,
 }
 
 DEFAULT_PAGE_SIZE = 20
@@ -94,8 +96,8 @@ def record(
     """Adds one audit entry to the current transaction.
 
     `user` is who did it (None = the system). `entity` is the Course,
-    Class, Assessment or CoursePolicy the action is about; its course and
-    class are worked out from it unless given. Flushes only.
+    Class, Assessment, CoursePolicy or User the action is about; its course
+    and class are worked out from it unless given. Flushes only.
     """
     entity_type = next(
         (name for model, name in _ENTITY_TYPES.items() if isinstance(entity, model)), None
@@ -108,8 +110,9 @@ def record(
     elif entity_type == ENTITY_CLASS:
         class_id = class_id or entity.id
         course_id = course_id or entity.course_id
-    else:  # assessment, course policy
+    elif entity_type in (ENTITY_ASSESSMENT, ENTITY_COURSE_POLICY):
         class_id = class_id or entity.class_id
+    # a user (admin.user.*) belongs to no course or class
     if course_id is None and class_id is not None:
         course_id = db.scalar(select(Class.course_id).where(Class.id == class_id))
 

@@ -7,7 +7,7 @@ main.py, which are left in place unchanged.
 from fastapi import APIRouter
 
 from routes import (
-    assessments, attainment, audit, classes, course_policies, courses, dashboard, jobs, marks, me,
+    admin, assessments, attainment, audit, classes, course_policies, courses, dashboard, jobs, marks, me,
     questions, reports, students,
 )
 
@@ -20,6 +20,7 @@ api_router.include_router(assessments.router)
 api_router.include_router(questions.router)
 api_router.include_router(jobs.router)
 api_router.include_router(audit.router)
+api_router.include_router(admin.router)
 api_router.include_router(students.router)
 api_router.include_router(marks.router)
 api_router.include_router(attainment.router)

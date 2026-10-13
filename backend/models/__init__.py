@@ -25,7 +25,7 @@ from models.job import Job
 from models.marks import MarksUpload, StudentMark
 from models.report import Report
 from models.student import Student
-from models.user import User
+from models.user import DeletedUser, User
 
 # Registers the session hook that assigns URL slugs (UX-04)
 from models import slugs as _slugs  # noqa: E402,F401
@@ -40,6 +40,7 @@ __all__ = [
     "Course",
     "CourseOutcome",
     "CoursePolicy",
+    "DeletedUser",
     "Document",
     "Job",
     "MarksUpload",

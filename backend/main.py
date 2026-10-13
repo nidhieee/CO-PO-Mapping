@@ -22,6 +22,7 @@ from modules.attainment.attainment_service import run_attainment
 from routes import api_router
 from services.errors import (
     AIExtractionError,
+    AuthProviderError,
     CalculationFailureError,
     ConflictError,
     DatabaseUnavailableError,
@@ -29,6 +30,7 @@ from services.errors import (
     NotFoundError,
     OwnershipMismatchError,
     ParsingFailureError,
+    PasswordChangeRequiredError,
     PayloadTooLargeError,
     ReportGenerationError,
     ServiceError,
@@ -67,11 +69,13 @@ _SERVICE_ERROR_STATUS = {
     UnsupportedFileTypeError: 415,
     ParsingFailureError: 422,
     AIExtractionError: 502,
+    AuthProviderError: 502,
     LLMUnavailableError: 503,
     DatabaseUnavailableError: 503,
     CalculationFailureError: 422,
     ReportGenerationError: 500,
     PayloadTooLargeError: 413,
+    PasswordChangeRequiredError: 403,
 }
 
 

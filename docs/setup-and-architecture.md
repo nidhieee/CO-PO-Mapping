@@ -76,7 +76,7 @@ backend/
 | Group | Endpoints |
 |---|---|
 | Health (public) | `GET /health/db`, `GET /health/llm` |
-| Account | `GET /api/v1/me` |
+| Account | `GET /api/v1/me`; `POST /api/v1/me/password-changed` |
 | Courses | `GET`, `POST /api/v1/courses`; `GET`, `PATCH`, `DELETE /api/v1/courses/{id}` |
 | Classes | `GET`, `POST /api/v1/classes`; `GET`, `PATCH`, `DELETE /api/v1/classes/{id}`; `GET /api/v1/classes/{id}/students`; `GET /api/v1/classes/{id}/course-policies` |
 | Course Policies | `POST /api/v1/classes/{id}/course-policy` (upload: queues a job, answers `202 {job_id}`); `GET /api/v1/course-policies/{id}` |
@@ -84,6 +84,7 @@ backend/
 | Questions | `POST /api/v1/assessments/{id}/questions` (upload QP: queues a job, answers `202 {job_id}`); `GET /api/v1/assessments/{id}/questions` |
 | Jobs | `GET /api/v1/jobs/{id}`; `GET /api/v1/classes/{id}/jobs/active`; `GET /api/v1/assessments/{id}/jobs/active` |
 | Audit | `GET /api/v1/classes/{id}/audit`; `GET /api/v1/assessments/{id}/audit`; `GET /api/v1/audit` (admin) |
+| Admin (ADMIN only) | `GET`, `POST /api/v1/admin/users`; `PATCH`, `DELETE /api/v1/admin/users/{id}`; `POST /api/v1/admin/users/{id}/deactivate`, `/reactivate`, `/reset-password`; `GET /api/v1/admin/courses`; `POST /api/v1/admin/courses/{id}/transfer` |
 | Marks | `POST /api/v1/marks-uploads` (upload); `DELETE /api/v1/marks-uploads/{id}` |
 | Attainment | `POST /api/v1/attainment-calculations`; `GET /api/v1/attainment-calculations/{id}` |
 | Reports | `POST /api/v1/reports`; `GET /api/v1/reports/{id}` |
@@ -151,7 +152,7 @@ A real environment variable (set in the OS, CI or a deployment platform) always 
 | Database | `DATABASE_URL` | Supabase PostgreSQL connection string (psycopg driver). Required; the backend does not start without it. Secret. |
 | Supabase, backend-only | `SUPABASE_URL` | The Supabase project URL. Required: access tokens are checked against this project's signing keys and issuer. Without it every `/api/v1` request is 401. |
 | Supabase, backend-only | `SUPABASE_JWT_SECRET` | Optional. Only for projects that still sign tokens with the legacy shared secret (HS256). Secret. |
-| Supabase, backend-only | `SUPABASE_SERVICE_ROLE_KEY` | Dev only, read by `scripts/seed_users.py`; the running app never uses it. Secret: it bypasses every access rule. |
+| Supabase, backend-only | `SUPABASE_SERVICE_ROLE_KEY` | Used by the backend's admin panel (`auth/admin_client.py`: create, ban, delete users, set passwords) and by `scripts/seed_users.py`. Secret: it bypasses every access rule. It never gets a `NEXT_PUBLIC_` name, is never sent to the browser and is never logged. Without it the app runs, but the admin panel's user actions answer 502. |
 | Supabase, public | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | The project URL and its public anon key, for sign-in. Built into browser JavaScript; public by design. ⚠ Never give a secret a `NEXT_PUBLIC_` name. |
 | Frontend | `NEXT_PUBLIC_API_BASE_URL` | Backend base URL as the browser reaches it. Default `http://127.0.0.1:8000`. |
 | Ollama | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | Where Ollama listens and the extraction model. They take effect only after T0.11b; until then the backend uses `http://127.0.0.1:11434` and `qwen2.5:7b`. |
@@ -248,7 +249,7 @@ python backend/scripts/reset_data.py
 
 **Checking the token (backend).** `backend/auth/tokens.py` accepts a token only when its signature, expiry, issuer (`{SUPABASE_URL}/auth/v1`) and audience (`authenticated`) are all right. Signing keys come from `{SUPABASE_URL}/auth/v1/.well-known/jwks.json` (cached for 10 minutes). The legacy shared secret (HS256) is accepted only when `SUPABASE_JWT_SECRET` is set. `auth/dependencies.py` has the `current_user` dependency: no token or a bad token → 401. It is declared on the whole `/api/v1` router and on each route. `/health/db` and `/health/llm` are public.
 
-**Users and roles.** The `users` table has one row per person: `id` (the Supabase auth user id), `email`, `full_name`, `role`. The row is created on a person's first authenticated request, always as FACULTY. The role is never read from the token; only the seed script or a database edit makes someone ADMIN. `GET /api/v1/me` returns the current user.
+**Users and roles.** The `users` table has one row per person: `id` (the Supabase auth user id), `email`, `full_name`, `role`. The row is created by an admin in the admin panel, or on a person's first authenticated request, always as FACULTY. The role is never read from the token; only the seed script or a database edit makes someone ADMIN. `GET /api/v1/me` returns the current user.
 
 | Role | Sees and changes |
 |---|---|
@@ -261,10 +262,25 @@ python backend/scripts/reset_data.py
 
 **Row Level Security.** The anon key is public, and Supabase exposes every table through its own REST API. Migration `d5c2a8f4e961` turns RLS on for every table with no policies, so the anon key can read and write nothing. The backend connects as the tables' owner and is not affected.
 
+**Admin panel (T1.6, DEC-44).** An ADMIN manages accounts and course ownership in the app, at `/admin`; nobody needs the Supabase dashboard or the database for it.
+
+- *Who may use it.* Every `/api/v1/admin/*` route runs behind `require_admin` (`backend/routes/admin.py`): an ADMIN gets through, anyone else gets 404 — the same answer as for anything outside their scope. The page itself sends a non-admin to `/dashboard`. The "Admin panel" link (lucide `ShieldCheck`) is shown only to admins: on the profile page and next to the avatar in the navbar.
+- *The Supabase side.* Sign-in accounts live in Supabase Auth, so the backend calls its Admin API through `backend/auth/admin_client.py` with `SUPABASE_SERVICE_ROLE_KEY`: create a confirmed user, set a password, ban / unban, delete. That key is used only there (and by the seed script); the browser never has it. The key and passwords are never logged. If the key is missing or Supabase cannot be reached, the action answers 502 and nothing is changed. `services/admin_service.py` makes the Supabase call first and then writes the `users` row and the audit entry in one transaction.
+- *Temporary passwords.* "Add faculty" (`POST /admin/users`) and "Reset password" (`POST /admin/users/{id}/reset-password`) generate a 14-character password (letters, digits and a symbol, no look-alike characters). It is returned in that one response and shown once in the dialog with a Copy button; it is stored nowhere — not in the database, the logs or the audit log — so closing the dialog loses it and the only way forward is another reset. Both set `users.must_change_password`.
+- *First sign-in.* `GET /me` returns `must_change_password`. While it is true, `AuthProvider` shows only `/profile` (every other page redirects there), where the password card is a required "Set a new password" form. When Supabase has accepted the new password (`updateUser`), the page calls `POST /me/password-changed`, which clears the flag, and the rest of the app opens. The backend enforces it too: while the flag is true, `current_user` answers 403 `{"error": {"type": "PasswordChangeRequiredError", "message": "Password change required"}}` on every `/api/v1` route except `GET /me` and `POST /me/password-changed`. `services/apiClient.ts` turns that 403 into a redirect to `/profile`, which also covers a user whose password an admin reset while they were signed in.
+- *Deactivating.* `POST /admin/users/{id}/deactivate` bans the account in Supabase (no new sign-in, no session refresh) and sets `users.is_active = false`. `current_user` then answers 401 to every request of that user, even with an access token that has not expired yet, and the frontend signs them out. Their courses and data stay. `/reactivate` undoes both.
+- *Deleting.* Only a user who owns no courses can be deleted (409 "Transfer their N courses first."). The sign-in account and the `users` row go, and the id is recorded in `deleted_users`: an access token of theirs that has not expired yet (up to an hour) gets 401, and the first-request rule never recreates their row; the audit entries of what they did stay, under their email.
+- *Transferring a course.* `POST /admin/courses/{id}/transfer {new_owner_id}` changes `courses.owner_id`; the new owner must be an active user. Everything under the course goes with it and the old owner gets 404 for it from then on. If the new owner already has a course with the same URL slug, the moved one gets "-2" (`models/slugs.py`); the same course code twice is refused with 409.
+- *Never without an admin.* An admin cannot deactivate, delete or demote themself, and the last active ADMIN cannot be deactivated, demoted or deleted by anyone (409 with a message that says which rule).
+- *Last sign-in.* `users.last_sign_in_at` is copied from the issue time of the access token on a request, and written at most once an hour per user; the Users table shows it.
+- *Audit.* Every action writes an entry — `admin.user.create`, `.update`, `.deactivate`, `.reactivate`, `.reset_password`, `.delete`, `admin.course.transfer` — with the changed fields and never a password (§2.10).
+- *The page.* Three tabs: **Users** (table with search, role and status filters; "Add faculty"; per-row menu: Edit, Reset password, Deactivate / Reactivate, Delete with a typed-email confirmation), **Courses** (every course with its owner and class count; "Transfer"), **Activity** (the whole audit log from `GET /audit` with user, action, course and date filters and "Load more").
+
+
 **Supabase setup (once per project).**
 1. Supabase dashboard → Authentication → Sign In / Providers: keep Email on. Turn "Allow new users to sign up" off so only seeded or invited people have accounts.
 2. Project Settings → API: copy the Project URL and the anon key into the root `.env` (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and the Project URL again as `SUPABASE_URL`).
-3. For the seed script only, add the service-role key and a dev password to the root `.env` (`SUPABASE_SERVICE_ROLE_KEY`, `DEV_SEED_PASSWORD`, at least 8 characters).
+3. Add the service-role key to the root `.env` (`SUPABASE_SERVICE_ROLE_KEY`): the admin panel needs it. For the seed script also add a dev password (`DEV_SEED_PASSWORD`, at least 8 characters).
 4. Apply the migration, then seed:
 
 ```powershell
@@ -367,3 +383,5 @@ Also written: `qp.delete`, `marks.delete`, `attainment.delete`, `report.delete` 
 | 2026-10-12 | UI tweaks: centered /profile and /help columns (max-w-[720px]), diagonal gradient for dark stats/info cards (#334155 to #172B4D), profile avatar and clickable card hover border switched to accent blue token (--color-accent-blue: #2457A7). | UI pass |
 | 2026-10-12 | T1.3 (DEC-40): CP and QP extraction are background jobs. Uploads queue a job and answer `202 {job_id}`; the new worker process (`python -m worker`, `backend/worker/`) runs them one at a time and reports steps; `GET /jobs/{id}` and the two `/jobs/active` endpoints; `JOB_TMP_DIR`; `npm run dev` starts the worker as a third `[worker]` process; frontend `useJob` hook with real step lists and re-attach on load. Source file storage (T1.4) dropped (DEC-41). | PLAN.md T1.3 |
 | 2026-10-13 | T1.5 (DEC-43): append-only audit log. `services/audit.record` is called in the same transaction as every write; `X-Request-ID` on every response; `GET /classes/{id}/audit`, `GET /assessments/{id}/audit`, admin `GET /audit`; collapsible "History" panel on the class page and the assessment workspace. | PLAN.md T1.5 |
+| 2026-10-13 | T1.6 (DEC-44): admin panel. ADMIN-only `/api/v1/admin/*` (users, temporary passwords, deactivate / reactivate, delete, course transfer) backed by the Supabase Auth Admin API wrapper `auth/admin_client.py`; `must_change_password` and `POST /me/password-changed`; deactivated users get 401; frontend `/admin` with Users, Courses and Activity tabs and the forced "Set a new password" on the profile page. `SUPABASE_SERVICE_ROLE_KEY` is now used by the running backend. | PLAN.md T1.6 |
+| 2026-10-13 | T1.6 security follow-up: the backend refuses (403) every route but `/me` and `/me/password-changed` while a temporary password is in use; `deleted_users` keeps a deleted user's still-valid token out (401) and their row from being recreated. | PLAN.md T1.6 |

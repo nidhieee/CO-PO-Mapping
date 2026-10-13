@@ -6,13 +6,15 @@ import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/shared/Avatar";
 import { LayoutContainer } from "@/components/shared/LayoutContainer";
 import { LogoIcon } from "@/components/icons";
-import { Menu, X } from "lucide-react";
+import { Menu, ShieldCheck, X } from "lucide-react";
 import { NAV_TITLE } from "@/constants/dashboard";
 import { useAuth } from "@/components/providers/AuthProvider";
-import { PROFILE_PATH } from "@/lib/routes";
+import { ADMIN_PATH, PROFILE_PATH } from "@/lib/routes";
 
 export function Navbar() {
   const { user } = useAuth();
+  // Shown to admins only (and not while a temporary password must be replaced)
+  const showAdminLink = user.role === "ADMIN" && !user.must_change_password;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
@@ -37,6 +39,15 @@ export function Navbar() {
         <div className="hidden items-center gap-4 md:flex">
           {/* Avatar Area: opens the profile page */}
           <div className="relative ml-1 flex items-center gap-3">
+            {showAdminLink && (
+              <Link
+                href={ADMIN_PATH}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-white/90 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/50"
+              >
+                <ShieldCheck className="h-4 w-4" />
+                Admin panel
+              </Link>
+            )}
             <span className="text-sm text-white/90 font-body font-light tracking-wide hidden lg:inline-block">
               {user.full_name}
             </span>
@@ -84,6 +95,16 @@ export function Navbar() {
           >
             Profile
           </Link>
+          {showAdminLink && (
+            <Link
+              href={ADMIN_PATH}
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex w-full items-center gap-2 py-2 text-left text-sm transition-colors cursor-pointer text-white/90 hover:text-white"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Admin panel
+            </Link>
+          )}
         </div>
       </div>
     </nav>

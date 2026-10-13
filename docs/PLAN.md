@@ -72,7 +72,7 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
    - **T1.3** Background extraction jobs — DONE (2026-10-12)
    - **T1.4** Source file storage — DROPPED (2026-10-12)
    - **T1.5** Audit log — DONE (2026-10-13)
-   - **T1.6** Admin panel — TODO
+   - **T1.6** Admin panel — DONE (2026-10-13)
 7. **Phase 2** Human review of CP/QP (T2.1–T2.6)
 8. **Phase 5** Hardening (T5.1–T5.4)
 
@@ -546,17 +546,38 @@ Details and progress: docs/manav-backlog.md
 - [x] Tests: `backend/tests/test_t15_audit.py` — each listed action writes exactly one entry with the right actor, action and summary; entries survive deleting the class and the course (and the user); UPDATE / DELETE on `audit_log` is rejected, TRUNCATE is not; other faculty get 404 on a class's and an assessment's audit; the admin `/audit` filters; pagination; the worker's job completion is logged with the owner as actor; no student name, roll number or mark value is in the log.
 - Done when: the history of a class or an assessment can be displayed. ✔ (not checked in a browser by the agent)
 
-**T1.6 Admin panel** · High · L · Depends: T1.1 · Status: TODO
-- [ ] Admin-only page (ADMIN role; everyone else gets 404) listing every user
-- [ ] Add, edit, deactivate and delete faculty
-- [ ] Change a user's role (ADMIN / FACULTY)
-- [ ] Reset a user's password
-- [ ] Transfer course ownership from one teacher to another
-- Done when: an admin can manage users and course ownership without touching Supabase or the database directly.
+**T1.6 Admin panel** · High · L · Depends: T1.1, T1.5 · Status: DONE (2026-10-13)
+
+*Decision: DEC-44. How it works: setup-and-architecture.md §2.8 (Admin panel), database.md §2.2 (`users`).*
+
+- [x] `users` gained `is_active` (default true), `must_change_password` (default false) and `last_sign_in_at` (migration `e5b1c7d4a236`). `last_sign_in_at` is copied from the access token's issue time on a request, at most once an hour per user.
+- [x] Supabase Admin API wrapper `backend/auth/admin_client.py` (`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`): create user (email, password, `email_confirm: true`), update password, ban / unban, delete. The service-role key is used only in the backend and is never logged; neither are passwords.
+- [x] Every `/api/v1/admin/*` route is ADMIN only; anyone else gets 404.
+  - [x] `GET /admin/users` (search by name / email, filter by role and status) → name, email, role, active, courses owned, last sign-in, created
+  - [x] `POST /admin/users {full_name, email, role}` → creates the sign-in account with a generated temporary password, returned once in the response and never stored or logged; `must_change_password = true`
+  - [x] `PATCH /admin/users/{id} {full_name?, role?}`
+  - [x] `POST /admin/users/{id}/deactivate` and `/reactivate` (ban / unban in Supabase too). A deactivated user gets 401 on every API call, even with a valid token.
+  - [x] `POST /admin/users/{id}/reset-password` → a new temporary password returned once; `must_change_password = true`
+  - [x] `DELETE /admin/users/{id}` — only when they own no courses (else 409 "Transfer their N courses first."); deletes the sign-in account and the `users` row; their audit entries keep `actor_email`
+  - [x] `POST /admin/courses/{id}/transfer {new_owner_id}` — the new owner must be an active user; a slug the new owner already uses gets the usual -2 suffix; the same course code twice is a 409
+  - [x] `GET /admin/courses` → every course with its owner and class counts
+- [x] Safety: an admin cannot deactivate, delete or demote themself, and the last active ADMIN cannot be deactivated, demoted or deleted (409 with a clear message).
+- [x] Every admin action writes an audit entry (`admin.user.create` / `update` / `deactivate` / `reactivate` / `reset_password` / `delete`, `admin.course.transfer`) with no password in it.
+- [x] First-login password change: `/me` returns `must_change_password`; the frontend keeps the user on `/profile` with a required "Set a new password" form and sends every other page back there; after Supabase `updateUser` succeeds it calls `POST /me/password-changed`, which clears the flag.
+- [x] Frontend `/admin` (admins only; others are redirected to `/dashboard`), with back arrow and breadcrumb; "Admin panel" link (lucide `ShieldCheck`) on `/profile` and next to the navbar avatar, for admins only. Tabs:
+  - [x] Users — table (name, email, role badge, status badge, courses, last sign-in) with search and filters; "Add faculty" (name, email, role → the temporary password once, with Copy and "Share it securely; they must change it on first login."); row ⋮ menu: Edit, Reset password, Deactivate / Reactivate (confirm), Delete (typed-email confirm; disabled with a tooltip while they own courses)
+  - [x] Courses — table (course, code, owner, classes) with "Transfer" (pick an active user)
+  - [x] Activity — the global audit log (`GET /audit`) with filters (user, action, course, date range) and "Load more"
+- **Files:** backend `auth/admin_client.py` (new), `services/admin_service.py` (new), `schemas/admin.py` (new), `routes/admin.py` (new), `alembic/versions/e5b1c7d4a236_user_admin_fields.py` (new), `models/user.py`, `auth/dependencies.py`, `routes/me.py`, `schemas/user.py`, `services/audit.py`, `services/errors.py`, `main.py`, `models/slugs.py` (`admin` is a reserved course slug); frontend `app/(teacher)/admin/page.tsx` (new), `components/admin/` (new: `UsersTab`, `CoursesTab`, `ActivityTab`, `shared`), `services/admin.ts` (new), `services/me.ts`, `components/providers/AuthProvider.tsx`, `app/(teacher)/profile/page.tsx`, `components/dashboard/Navbar.tsx`, `lib/routes.ts`
+- [x] Tests: `backend/tests/test_t16_admin.py` (Supabase admin client mocked) — non-admin gets 404 on every admin route; create returns a temporary password once and sets `must_change_password`; a deactivated user gets 401; reset password; delete blocked while owning courses; transfer changes the owner and the old owner loses access; last-admin and self protections; audit entries without passwords; last sign-in at most once an hour; the wrapper's own requests and error messages.
+- **Security follow-up (2026-10-13):** the backend now enforces the password change — while `must_change_password` is true every `/api/v1` route answers 403 `PasswordChangeRequiredError` ("Password change required") except `GET /me` and `POST /me/password-changed`, and the frontend sends that 403 to the profile page's required form. Deleted users cannot come back — `DELETE /admin/users/{id}` records the id in the new `deleted_users` table (migration `f8d3a6b2c417`); a token whose subject is in it gets 401 and the first-request rule does not recreate the `users` row.
+- **Known limits:** `POST /me/password-changed` trusts the app (the backend cannot see that Supabase really changed the password). A user's name is not pushed back to Supabase's own metadata.
+- Done when: an admin can manage users and course ownership without touching Supabase or the database directly. ✔ (not checked in a browser or against a real Supabase project by the agent)
+
 
 ### End-of-phase verification (pending, needs a network that reaches Supabase)
 
-Phase 1 was built on a machine that could not reach the Supabase database: T1.3 and T1.5 were verified only on a throwaway local Postgres, and nothing was opened in a browser. Before Phase 1 is called finished:
+Phase 1 was built on a machine that could not reach the Supabase database: T1.3, T1.5 and T1.6 were verified only on a throwaway local Postgres (T1.6 with the Supabase Admin API mocked), and nothing was opened in a browser. Before Phase 1 is called finished:
 
 - [x] T1.3 migration `a9c4e2f7b618` (`jobs`) applied to Supabase
 - [ ] Run the full `python -m pytest backend/tests -q` against Supabase
@@ -566,6 +587,15 @@ Phase 1 was built on a machine that could not reach the Supabase database: T1.3 
   - [ ] extract a Question Paper and watch its steps change live
   - [ ] with Ollama stopped, an upload shows the "AI service is not running" message
 - [ ] T1.5: apply migration `c3f8a1d6e925` (`audit_log`), then open the History panel on a class page and on an assessment workspace and check that the actions just made are listed
+- [ ] T1.6: apply migration `e5b1c7d4a236` (`users.is_active`, `must_change_password`, `last_sign_in_at`); make sure `SUPABASE_SERVICE_ROLE_KEY` is in the root `.env`
+- [ ] T1.6 follow-up: apply migration `f8d3a6b2c417` (`deleted_users`); then check that a user with a temporary password who opens any page other than `/profile` is sent back to it, and that a deleted user who is still signed in is signed out on their next click
+- [ ] T1.6 admin panel checks (signed in as an admin):
+  - [ ] the "Admin panel" link shows for an admin and not for faculty; a faculty user who opens `/admin` lands on `/dashboard`
+  - [ ] "Add faculty" shows a temporary password once; sign in with it in another browser: only `/profile` opens until a new password is set, then the dashboard does
+  - [ ] "Reset password" gives a new temporary password and the old one stops working
+  - [ ] Deactivate a user: they are signed out / cannot sign in; Reactivate lets them back in
+  - [ ] Transfer a course: it appears for the new owner and disappears for the old one; then Delete the old owner (blocked until they own no courses)
+  - [ ] the Activity tab lists these actions and the filters narrow them
 
 
 ### Phase 2 — Human review of CP/QP
@@ -801,3 +831,5 @@ Add one row per finished task or significant fix, newest at the bottom.
 | 2026-10-12 | UX-07 | Profile page, Help/FAQ page, lucide-only icons, verification badges, colour tokens (DEC-39): `VerificationBadge` (green `BadgeCheck` / grey `BadgeAlert`) with "Mark as verified" / "Reopen" on the Course Policy panel and Question Paper card; brand red is the `--color-primary` token, now `#C8102E`, with every hard-coded red replaced by it; stats / info cards `#334155`; "Active" badge `#172B4D`; "From course policy" badge removed; `/profile` page (name, email, role, member since, change password, sign out) replaces the account modal (`AccountPanel.tsx` deleted; `/me` returns `created_at`); `/help` searchable FAQ; `profile` and `help` are reserved course slugs; T1.6 Admin panel added as TODO. Verified: `tsc --noEmit`, ESLint (0 errors), `next build`; inline `<svg>` left: 1 (the logo); old red hex left: 0. Not verified in a browser. | | Agent |
 | 2026-10-12 | T1.3 | Background extraction jobs (DEC-40; covers the rest of T0.2 / B-16): new `jobs` table (migration `a9c4e2f7b618`, written, **not applied**); CP and QP uploads (first and replace) validate, save the PDF to `JOB_TMP_DIR` (default `backend/tmp_jobs`) and answer `202 {job_id}`, 409 while a job for the same class / assessment is queued or running; worker `python -m worker` (`backend/worker/`) claims the oldest queued job with `FOR UPDATE SKIP LOCKED`, runs one at a time, reports steps and a heartbeat, holds no DB session during LLM calls, saves with the existing persist / replace rules in one transaction, deletes the temp file; stale jobs (10 min without heartbeat) re-queued once, then failed; `GET /jobs/{id}`, `GET /classes/{id}/jobs/active`, `GET /assessments/{id}/jobs/active`; `modules/cp` / `modules/qp` gained only an optional `progress` callback; `npm run dev` starts the worker as a third `[worker]` process. Frontend: `useJob` hook (2 s polling), real step lists and elapsed time in the class wizard, CP replace, QP extract and QP replace, the "don't close this tab" guard removed, pages re-attach to an active job on load, "Extracting…" on draft classes. T1.4 dropped (DEC-41); CP review is a full page (DEC-42). Verified: on a throwaway local Postgres (the migration chain applied there, `alembic check` clean) `python -m pytest backend/tests -q` → 176 passed; `compileall`, `tsc --noEmit`, ESLint (0 errors), `next build`, `node --check scripts/dev.mjs`. Not verified: the project's Supabase database was unreachable from the dev machine, so the tests were not run against it and the migration is not applied there; nothing was checked in a browser, and the worker was never run as a process. | | Agent |
 | 2026-10-13 | T1.5 | Append-only audit log (DEC-43): new `audit_log` table (migration `c3f8a1d6e925`, written, **not applied**) with a trigger that rejects UPDATE and DELETE; `services/audit.record` writes one entry in the same transaction as every course / class / assessment create, update and delete, course policy upload and replace, question paper extract and replace, marks upload and replace, verify and reopen, attainment generation and report download (the worker's jobs as the job's owner); changed fields for edits, counts and ids for bulk data, never marks or student names; `course_id` / `class_id` without foreign keys so entries survive deletes; `X-Request-ID` on every response and on each entry; `GET /classes/{id}/audit`, `GET /assessments/{id}/audit`, admin `GET /audit` with filters. Frontend: collapsible "History" timeline on the class page and the assessment workspace. Added the "End-of-phase verification" checklist. Verified: Supabase was unreachable from the dev machine (pooler timed out), so on a throwaway local Postgres (the whole migration chain applied there, `alembic check` clean) `python -m pytest backend/tests -q` → 197 passed; `compileall`, `tsc --noEmit`, ESLint (0 errors). Not verified: against Supabase; in a browser. | | Agent |
+| 2026-10-13 | T1.6 | Admin panel (DEC-44): `users.is_active` / `must_change_password` / `last_sign_in_at` (migration `e5b1c7d4a236`, written, **not applied**); Supabase Admin API wrapper `auth/admin_client.py` (service-role key, backend only); ADMIN-only `/api/v1/admin/*` (others 404): list / create / edit / deactivate / reactivate / reset-password / delete users, list and transfer courses; new and reset accounts get a generated temporary password returned once and must change it on first sign-in (`/me` → `must_change_password`, `POST /me/password-changed`); deactivated users get 401 with a valid token; an admin cannot deactivate, delete or demote themself or the last active admin; every admin action is audited without passwords. Frontend: `/admin` with Users, Courses and Activity tabs, "Admin panel" link for admins on the profile page and in the navbar, forced "Set a new password" on `/profile`. Verified: Supabase was unreachable from the dev machine, so on a throwaway local Postgres (the whole migration chain applied there, `alembic check` clean) `python -m pytest backend/tests -q` → 216 passed; `compileall`, `tsc --noEmit`, ESLint (0 errors). Not verified: against Supabase or a real Supabase Auth project (the Admin API is mocked in tests); in a browser. | | Agent |
+| 2026-10-13 | T1.6 follow-up | Security: `current_user` answers 403 `PasswordChangeRequiredError` on every `/api/v1` route except `GET /me` and `POST /me/password-changed` while `must_change_password` is true (the frontend redirects that 403 to `/profile`); new `deleted_users` table (migration `f8d3a6b2c417`, written, **not applied**) — an admin delete records the id, a token with that subject gets 401 and the `users` row is never recreated. Tests added to `test_t16_admin.py`. Verified on a throwaway local Postgres (Supabase unreachable): `alembic check` clean, `python -m pytest backend/tests -q` → 219 passed; `tsc --noEmit`, ESLint (0 errors). | | Agent |
