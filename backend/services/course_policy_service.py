@@ -44,10 +44,11 @@ from models import (
     User,
 )
 from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
+from modules.cp.assessment_scheme import build_assessment_components
 from modules.cp.cp_service import process_cp
-from services import access, assessment_service, audit, llm_health, provenance
+from services import access, assessment_service, audit, llm_health, provenance, review_validation
 from services.class_service import get_class
-from services.errors import NotFoundError
+from services.errors import ConflictError, NotFoundError
 from services.file_utils import guess_mime_type, normalize_strength, sha256_hex
 
 _DEFAULT_REPORTS_DIR = Path(__file__).resolve().parent.parent / "output" / "reports"
@@ -229,6 +230,7 @@ def persist_course_policy(
     returned policy as `auto_assessments` / `assessment_warning`.
     """
     klass = get_class(db, user, class_id)
+    require_class_policy_unlocked(db, class_id)
 
     cp_parsed = extraction["parsed_data"]
     validation = extraction["validation"]
@@ -255,6 +257,25 @@ def persist_course_policy(
     db.flush()
 
     metadata = cp_parsed.get("metadata") or {}
+    cp_year = (metadata.get("academic_year") or "").strip()
+    academic_year_notice = None
+    if cp_year and cp_year != klass.academic_year:
+        old_year = klass.academic_year
+        klass.academic_year = cp_year
+        db.flush()
+        audit.record(
+            db, user, "class.update", klass,
+            before={"academic_year": old_year},
+            after={"academic_year": cp_year},
+            class_id=klass.id,
+            summary=f"Updated academic year from course policy: {cp_year}",
+        )
+        academic_year_notice = cp_year
+
+    raw_extraction = dict(cp_parsed)
+    if academic_year_notice:
+        raw_extraction["academic_year_updated"] = academic_year_notice
+
     policy = CoursePolicy(
         class_id=class_id,
         document_id=document.id,
@@ -268,11 +289,13 @@ def persist_course_policy(
         credits=metadata.get("credits") or None,
         regulation=metadata.get("regulation"),
         academic_year_from_document=metadata.get("academic_year"),
-        raw_extraction=cp_parsed,
+        raw_extraction=raw_extraction,
         assessment_scheme=cp_parsed.get("assessment_scheme") or [],
         status="VALID" if validation.get("valid") else "NEEDS_REVIEW",
         review_status=REVIEW_DRAFT,
     )
+    if academic_year_notice:
+        policy.academic_year_updated = academic_year_notice
     db.add(policy)
     db.flush()
 
@@ -297,7 +320,7 @@ def persist_course_policy(
         row = ProgramOutcome(
             course_policy_id=policy.id,
             code=code, description=po.get("description") or "", display_order=i,
-            provenance=provenance.for_outcome(po, from_regex=methods["po_regex"]),
+            provenance=provenance.for_outcome(po, from_regex=methods.get("po_regex", False)),
         )
         db.add(row)
         po_by_code[code] = row
@@ -310,7 +333,7 @@ def persist_course_policy(
         row = ProgramSpecificOutcome(
             course_policy_id=policy.id,
             code=code, description=pso.get("description") or "", display_order=i,
-            provenance=provenance.for_outcome(pso, from_regex=methods["pso_regex"]),
+            provenance=provenance.for_outcome(pso, from_regex=methods.get("pso_regex", False)),
         )
         db.add(row)
         pso_by_code[code] = row
@@ -327,8 +350,15 @@ def persist_course_policy(
         for target_code, raw_strength in targets.items():
             strength = normalize_strength(raw_strength)
             if strength is None:
-                invalid_strengths.append(f"{co_code} -> {target_code} ({raw_strength!r})")
-                continue
+                try:
+                    as_int = int(str(raw_strength).strip())
+                except (ValueError, TypeError):
+                    as_int = None
+                if as_int is not None:
+                    strength = as_int
+                else:
+                    invalid_strengths.append(f"{co_code} -> {target_code} ({raw_strength!r})")
+                    continue
             po_row = po_by_code.get(target_code)
             pso_row = pso_by_code.get(target_code)
             cell_provenance = provenance.for_mapping_cell(
@@ -351,11 +381,21 @@ def persist_course_policy(
 
     klass.setup_status = "active"
     db.flush()
+    # Earlier failed extractions of this class are history now (T2.5)
+    from services import workflow
+    from models.job import KIND_CP_EXTRACT as _CP
+
+    workflow.supersede_failed_jobs(db, _CP, class_id=class_id)
 
     if unmapped_targets:
         validation = {**validation, "unmapped_co_po_targets": unmapped_targets}
     if invalid_strengths:
         validation = {**validation, "invalid_co_po_strengths": invalid_strengths}
+        raw = dict(policy.raw_extraction or {})
+        val_map = dict(raw.get("validation") or {})
+        val_map["invalid_co_po_strengths"] = invalid_strengths
+        raw["validation"] = val_map
+        policy.raw_extraction = raw
 
     db.refresh(policy)
 
@@ -417,6 +457,25 @@ def _audit_course_policy_saved(
     )
 
 
+LOCKED_MESSAGE = "This course policy is verified and locked. Only an admin can unlock it."
+
+
+def require_unlocked(policy: CoursePolicy) -> None:
+    """A verified Course Policy is locked (T2.2b, DEC-52): no edit, no
+    re-verify, no replace (409) until an admin unlocks it."""
+    if policy.review_status == REVIEW_APPROVED:
+        raise ConflictError(LOCKED_MESSAGE)
+
+
+def require_class_policy_unlocked(db: Session, class_id: UUID) -> None:
+    """For a Course Policy upload: refused (409) while the class's current
+    policy is verified. Checked when the job is queued and again when it
+    saves, in case the policy was verified in between."""
+    status = db.scalar(select(CoursePolicy.review_status).where(CoursePolicy.class_id == class_id).limit(1))
+    if status == REVIEW_APPROVED:
+        raise ConflictError(LOCKED_MESSAGE)
+
+
 def get_course_policy(db: Session, user: User, course_policy_id: UUID) -> CoursePolicy:
     policy = db.scalar(
         select(CoursePolicy)
@@ -432,13 +491,46 @@ def get_course_policy(db: Session, user: User, course_policy_id: UUID) -> Course
         raise NotFoundError(f"Course Policy {course_policy_id} not found.")
     policy.version = 1
     policy.is_active = True
+    policy.assessment_scheme_rows = scheme_rows(policy.assessment_scheme)
+    policy.academic_year_updated = getattr(policy, "academic_year_updated", None) or (policy.raw_extraction or {}).get("academic_year_updated")
+    policy.assessment_warning = getattr(policy, "assessment_warning", None) or (policy.raw_extraction or {}).get("assessment_warning")
     return policy
+
+
+def scheme_rows(scheme) -> list[dict]:
+    """What each row of the assessment scheme reads as (for the review page,
+    T2.2), one entry per row in the same order: the assessment type, marks
+    and scaled marks of the card(s) it would make, how many cards, and
+    whether it is a total row that makes none. Read-only: worked out with
+    the same rules that create the cards (modules/cp/assessment_scheme.py)."""
+    rows = []
+    for item in scheme if isinstance(scheme, list) else []:
+        components, skipped = build_assessment_components([item]) if isinstance(item, dict) else ([], [])
+        first = components[0] if components else {}
+        explicit_type = item.get("type") if isinstance(item, dict) else None
+        rows.append({
+            "type": explicit_type or first.get("type"),
+            "total_marks": first.get("total_marks"),
+            "scaled_marks": first.get("scaled_marks"),
+            "cards": len(components),
+            "is_total": bool(skipped),
+            "note": first.get("note"),
+        })
+    return rows
 
 
 def approve_course_policy(db: Session, user: User, course_policy_id: UUID) -> CoursePolicy:
     """Marks a Course Policy as verified by `user` (its owner or an admin).
+    Refused (409, with the list in error.details.errors) while validation
+    finds blocking errors (T2.1, DEC-45); warnings do not block.
     Flushes only — the caller owns the transaction."""
     policy = get_course_policy(db, user, course_policy_id)
+    require_unlocked(policy)
+    errors = review_validation.validate_course_policy(db, policy)["errors"]
+    if errors:
+        raise ConflictError(
+            review_validation.blocking_message(errors, "course policy"), details={"errors": errors}
+        )
     was = policy.review_status
     policy.review_status = REVIEW_APPROVED
     policy.reviewed_by = user.id
@@ -453,19 +545,54 @@ def approve_course_policy(db: Session, user: User, course_policy_id: UUID) -> Co
 
 
 def reopen_course_policy(db: Session, user: User, course_policy_id: UUID) -> CoursePolicy:
-    """Puts a Course Policy back to DRAFT and clears who verified it."""
+    """Kept for old clients only (T2.2b): a verified policy is locked and
+    only an admin can unlock it (`unlock_course_policy`), so this refuses a
+    verified policy (409) and leaves a draft one as it is."""
     policy = get_course_policy(db, user, course_policy_id)
-    was = policy.review_status
+    require_unlocked(policy)
+    return policy
+
+
+def unlock_course_policy(db: Session, user: User, course_policy_id: UUID) -> CoursePolicy:
+    """Admin only (anyone else 404, the owner included): puts a verified
+    Course Policy back to DRAFT and clears who verified it, so it can be
+    edited, replaced and verified again (T2.2b). The calculations and
+    reports of all the class's assessments are deleted in the same
+    transaction (T2.4). A draft one is returned unchanged. Flushes only."""
+    from services import workflow
+
+    policy = get_course_policy(db, user, course_policy_id)
+    if not access.is_admin(user):
+        raise NotFoundError(f"Course Policy {course_policy_id} not found.")
+    if policy.review_status != REVIEW_APPROVED:
+        return policy
+    before = {
+        "review_status": REVIEW_APPROVED, "reviewed_by": policy.reviewed_by, "reviewed_at": policy.reviewed_at,
+    }
+    # Every result of the class was built on this policy (T2.4, DEC-71)
+    deleted = workflow.delete_results(db, workflow.class_assessment_ids(db, policy.class_id))
     policy.review_status = REVIEW_DRAFT
     policy.reviewed_by = None
     policy.reviewed_at = None
     db.flush()
+    taken = audit.counts_text(deleted, {"calculations": "calculations", "reports": "reports"})
     audit.record(
-        db, user, "cp.reopen", policy,
-        before={"review_status": was}, after={"review_status": REVIEW_DRAFT},
-        summary="Reopened the course policy (not verified)",
+        db, user, "cp.unlock", policy,
+        before={**before, "deleted": deleted}, after={"review_status": REVIEW_DRAFT},
+        summary="Unlocked the course policy (not verified)" + (f" — deleted {taken}" if taken else ""),
     )
     return policy
+
+
+def unlock_impact(db: Session, user: User, course_policy_id: UUID) -> dict[str, int]:
+    """Admin only: the calculations and reports of the class's assessments
+    that unlocking the policy would delete."""
+    from services import workflow
+
+    policy = get_course_policy(db, user, course_policy_id)
+    if not access.is_admin(user):
+        raise NotFoundError(f"Course Policy {course_policy_id} not found.")
+    return workflow.results_impact(db, workflow.class_assessment_ids(db, policy.class_id))
 
 
 def list_course_policies_for_class(db: Session, user: User, class_id: UUID) -> list[CoursePolicy]:
@@ -500,3 +627,50 @@ def get_latest_course_policy_for_class(
         policy.is_active = True
     return policy
 
+
+def create_manual_course_policy(db: Session, user: User, class_id: UUID) -> CoursePolicy:
+    """"Enter manually" (T2.5, DEC-73): an empty DRAFT course policy for a
+    class that has none — course name and code from the class's course, the
+    academic year from the class — to be filled in on the review page with
+    the T2.1 edit endpoints (each added row is `manual`). Activates a draft
+    class, like a successful upload. 409 if the class already has a course
+    policy (replace it instead) or one is being extracted. Flushes only."""
+    from models import Job
+    from models.job import ACTIVE_STATUSES, KIND_CP_EXTRACT
+
+    klass = get_class(db, user, class_id)
+    if db.scalar(select(CoursePolicy.id).where(CoursePolicy.class_id == class_id).limit(1)) is not None:
+        raise ConflictError("This class already has a course policy. Open it to edit it, or replace it.")
+    if db.scalar(
+        select(Job.id).where(
+            Job.kind == KIND_CP_EXTRACT, Job.class_id == class_id, Job.status.in_(ACTIVE_STATUSES)
+        ).limit(1)
+    ) is not None:
+        raise ConflictError("A course policy is already being extracted for this class.")
+
+    course = klass.course
+    policy = CoursePolicy(
+        class_id=class_id,
+        academic_year=klass.academic_year,
+        course_name=course.name if course else None,
+        course_code=course.code if course else None,
+        # The policy row has no provenance column: where it came from is kept here
+        raw_extraction={"source": "manual", "provenance": provenance.for_new_row(user)},
+        assessment_scheme=[],
+        status="NEEDS_REVIEW",
+        review_status=REVIEW_DRAFT,
+    )
+    db.add(policy)
+    was_draft = klass.setup_status == "draft"
+    klass.setup_status = "active"
+    db.flush()
+    from services import workflow
+
+    workflow.supersede_failed_jobs(db, KIND_CP_EXTRACT, class_id=class_id)
+    audit.record(
+        db, user, "cp.manual_create", policy,
+        after={"course_policy_id": policy.id, "course_name": policy.course_name,
+               "course_code": policy.course_code, "class_activated": was_draft},
+        summary="Started entering the course policy by hand" + (" — class activated" if was_draft else ""),
+    )
+    return policy

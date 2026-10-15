@@ -14,13 +14,15 @@ export default function TeacherLayout({
   return (
     <AuthProvider>
       <DataProvider>
-        <Navbar />
-        <main className="flex-1 min-h-[calc(100vh-64px)] bg-[#F3F4F6] font-body">
-          <LayoutContainer className="pt-3 pb-6 sm:pt-4 sm:pb-8 lg:pt-5 lg:pb-10">
-            {children}
-          </LayoutContainer>
-        </main>
-        <Footer />
+        <div className="min-h-screen flex flex-col">
+          <Navbar />
+          <main className="flex-1 bg-page font-body flex flex-col">
+            <LayoutContainer className="pt-3 pb-6 sm:pt-4 sm:pb-8 lg:pt-5 lg:pb-10 flex-1 flex flex-col">
+              {children}
+            </LayoutContainer>
+          </main>
+          <Footer />
+        </div>
       </DataProvider>
     </AuthProvider>
   );

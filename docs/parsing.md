@@ -18,7 +18,7 @@ The two `llm_client.py` files are perfectly duplicated today. They read the exac
 
 Before reaching the LLM, PDFs are parsed into raw text using PyMuPDF (`fitz`) and `pdfplumber` (for tables).
 
-The current extraction logic (`cp_extractor.py`, `pdf_utils.py`) swallows every error and lacks OCR capabilities. Encrypted, corrupt, or scanned PDFs produce an empty text string, but the pipeline still calls the LLM with this empty text, risking LLM hallucinations (B-24).
+The current extraction logic (`cp_extractor.py`, `pdf_utils.py`) swallows every error. There is no OCR, by decision (DEC-75: PDF only, no OCR or DOCX). Encrypted, corrupt, or scanned PDFs produce an empty text string, but the pipeline still calls the LLM with this empty text, risking LLM hallucinations (B-24).
 
 ### 2.3 Extraction Pipeline Architecture
 
@@ -67,7 +67,7 @@ Every saved CO, PO, PSO, CO-PO mapping cell and question keeps a `provenance` re
 | CO, and any PO / PSO from the LLM fallback | `llm` | null | null | `{id, description}` |
 | Question | `llm` | null | null | `{question_no, text, marks, co_ids}` |
 
-`manual` is reserved for rows a teacher adds or edits (T2.1). It is stored only: no endpoint returns it.
+`manual` marks rows a teacher added or edited through the review API (T2.1): an edit sets `method` to `manual`, adds `edited_by` / `edited_at` and keeps `original_value` (the value as first extracted, never overwritten), `page` and `source_text`; a row added by hand starts as `manual` with `original_value` null. Extraction itself is unchanged. Provenance is stored only: no endpoint returns it.
 
 The extraction modules (`modules/cp`, `modules/qp`) return the parsed values but not which step produced each one, so `backend/services/provenance.py` works the method out at save time by running the same deterministic helpers on the same file: `extract_cp` (text and tables), `extract_po_pso_candidates` (the PO regex and its confidence) and `find_co_po_tables` / `extract_matrix_pairs` (the table reader). This reads the PDF a second time (no LLM call) and never fails an upload: if it cannot work the method out, rows are recorded as `llm`. Passing page and source text per field out of the extraction itself is on Manav's backlog.
 
@@ -75,7 +75,7 @@ The extraction modules (`modules/cp`, `modules/qp`) return the parsed values but
 
 - **B-16** — Upload routes block the event loop. → fixed for CP and QP by [PLAN.md T1.3](PLAN.md) (DONE 2026-10-12)
 - **B-19** — The API refuses to start unless Ollama is running. → fixed by [PLAN.md T0.2a](PLAN.md) (DONE 2026-10-12)
-- **B-24** — Scanned/encrypted PDFs silently produce empty text; the LLM is still called. → [PLAN.md T2.6](PLAN.md)
+- **B-24** — Scanned/encrypted PDFs silently produce empty text; the LLM is still called. T2.6 will refuse them with "This PDF has no readable text. Enter it manually." (no OCR, DEC-75). → [PLAN.md T2.6](PLAN.md)
 - **B-25** — Duplicate CO or PO codes from the LLM cause an unhandled 502. → [PLAN.md T2.6](PLAN.md)
 - **B-28** — `llm_client.py` is duplicated between `cp/` and `qp/`. → [PLAN.md T0.11](PLAN.md)
 - **S-07** — Raw LLM responses and errors are printed to stdout. → [PLAN.md T5.4](PLAN.md)
@@ -98,3 +98,4 @@ The extraction modules (`modules/cp`, `modules/qp`) return the parsed values but
 | 2026-10-11 | T0.5 (fixes B-01, B-02, B-05, B-06, B-09, B-10): Robust marks parsing heuristics, sub-part header detection requiring empty ID + >=50% labels, Max Marks row detection & validation, skipped ID-less rows reporting, cell-referenced out-of-range mark rejection, shared `normalize_question_id`, and nan name cleanup. | PLAN.md T0.5 |
 | 2026-10-12 | T1.2: provenance (`table` / `regex` / `llm`) recorded on every extracted row at save time (`services/provenance.py`); database errors during CP/QP upload return 503 "Database unavailable, please try again" instead of the extraction-failed message (NEW-09). Extraction modules unchanged. | PLAN.md T1.2 |
 | 2026-10-12 | T1.3 (DEC-40): CP and QP extraction moved out of the upload request into a background job run by the worker (`backend/worker/`), one at a time, with no DB session held during LLM calls. `process_cp`, `parse_cp_ai`, `process_qp` and `parse_qp_ai` gained an optional `progress` callback that names each step; extraction logic unchanged. Failures become a failed job with a user-safe error. | PLAN.md T1.3 |
+| 2026-10-14 | T2.1: review edits record provenance `manual` (with `edited_by` / `edited_at`) and keep the extracted `original_value`; the extraction modules are unchanged. | PLAN.md T2.1 |

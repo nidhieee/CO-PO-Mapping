@@ -41,7 +41,7 @@ from models import Document, MarksUpload, Question, Student, StudentMark, User
 from modules.attainment.attainment_service import _get_parent_question_id
 from modules.marks.marks_normalizer import normalize_question_id
 from modules.marks.marks_service import process_marks
-from services import access, audit
+from services import access, audit, marks_review_service, workflow
 from services.assessment_service import get_assessment
 from services.errors import ConflictError, NotFoundError, ParsingFailureError
 from services.file_utils import guess_mime_type, sha256_hex
@@ -79,6 +79,10 @@ def process_and_persist_marks_upload(
     replace: bool = False,
 ) -> tuple[MarksUpload, dict]:
     assessment = get_assessment(db, user, assessment_id)
+    # Verified marks are locked; marks need a verified question paper (or,
+    # for a marks-only assessment, a verified course policy) — T2.4
+    marks_review_service.require_marks_unlocked(assessment)
+    workflow.require_marks_upload_allowed(db, assessment)
 
     existing_upload_count = db.scalar(
         select(func.count(MarksUpload.id)).where(MarksUpload.assessment_id == assessment_id)
@@ -198,6 +202,9 @@ def process_and_persist_marks_upload(
     db.add(document)
     db.flush()
 
+    # Kept with the upload for the review's summary: a count, no row content
+    for sheet in sheets.values():
+        sheet.setdefault("validation", {})["skipped_row_count"] = len(sheet.get("skipped_rows") or [])
     all_valid = all(sheet.get("validation", {}).get("valid", True) for sheet in sheets.values())
     marks_upload = MarksUpload(
         assessment_id=assessment_id,
@@ -269,6 +276,10 @@ def process_and_persist_marks_upload(
     except IntegrityError as exc:
         db.rollback()
         raise ConflictError("Duplicate student/question mark detected in the upload.") from exc
+
+    # New or replaced marks have not been verified by anyone yet (T2.4)
+    marks_review_service.reset_marks_review(assessment)
+    db.flush()
 
     # Counts only: never the marks themselves, never a student's name or id
     saved = f"{len(student_cache)} students, {persisted_mark_count} marks"
@@ -420,6 +431,8 @@ def delete_marks_upload(db: Session, user: User, marks_upload_id: UUID) -> None:
     again with the corrected file."""
     upload = get_marks_upload(db, user, marks_upload_id)
     assessment = get_assessment(db, user, upload.assessment_id)
+    marks_review_service.require_marks_unlocked(assessment)
+    marks_review_service.reset_marks_review(assessment)
     mark_count = db.scalar(
         select(func.count(StudentMark.id)).where(StudentMark.marks_upload_id == marks_upload_id)
     ) or 0

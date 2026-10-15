@@ -215,6 +215,7 @@ def test_b06_whole_question_column_stored_and_parent_fallback(db_session, defaul
         course_name="Algorithms",
         course_code=course.code,
         status="APPROVED",
+        review_status="APPROVED",  # T2.4 gate: Generate needs a verified CP
     )
     db.add(cp)
     db.flush()
@@ -224,7 +225,8 @@ def test_b06_whole_question_column_stored_and_parent_fallback(db_session, defaul
     db.flush()
 
     assessment = make_assessment(
-        db,
+        db, qp_review_status="APPROVED",  # T2.4 gate: marks need a verified QP
+       
         class_id=cls.id,
         name="Midterm",
         type="EXAM",
@@ -263,6 +265,7 @@ def test_b06_whole_question_column_stored_and_parent_fallback(db_session, defaul
     assert validation["marks_persisted"] == 2
 
     # Verify parent Q1 was stored and linked to student marks
+    assessment.marks_review_status = "APPROVED"  # T2.4 gate: Generate needs verified marks
     calc = run_and_persist_attainment(
         db, default_user, assessment_id=assessment.id, marks_upload_id=marks_upload.id
     )
@@ -281,7 +284,9 @@ def test_b09_marks_outside_range_rejected_with_cell_references(db_session, defau
     Collect all errors, not just the first.
     """
     db = db_session
-    assessment = make_assessment(db, name="Quiz", type="QUIZ", status="PUBLISHED", total_marks=10)
+    assessment = make_assessment(
+        db, qp_review_status="APPROVED",  # T2.4 gate: marks need a verified QP
+        name="Quiz", type="QUIZ", status="PUBLISHED", total_marks=10)
     make_questions(
         db,
         assessment_id=assessment.id,
@@ -355,7 +360,8 @@ def test_b02_max_marks_mismatch_warning(db_session, default_user):
     """
     db = db_session
     assessment = make_assessment(
-        db,
+        db, qp_review_status="APPROVED",  # T2.4 gate: marks need a verified QP
+       
         name="Test Assessment",
         type="EXAM",
         status="PUBLISHED",

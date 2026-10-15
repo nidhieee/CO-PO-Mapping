@@ -3,6 +3,7 @@
  *   /dm                      a course
  *   /dm/btech-aids-a         a class
  *   /dm/btech-aids-a/mt-1    an assessment
+ *   /dm/btech-aids-a/course-policy   the class's course policy review page
  * Build every link and router push with these helpers.
  */
 
@@ -22,6 +23,12 @@ export function classPath(courseSlug: string, classSlug: string): string {
 
 export function assessmentPath(courseSlug: string, classSlug: string, assessmentSlug: string): string {
   return `${classPath(courseSlug, classSlug)}/${encodeURIComponent(assessmentSlug)}`;
+}
+
+/** The course policy review page (T2.2). "course-policy" is a reserved
+ * assessment slug in the backend, so no assessment can take this URL. */
+export function coursePolicyReviewPath(courseSlug: string, classSlug: string): string {
+  return `${classPath(courseSlug, classSlug)}/course-policy`;
 }
 
 /** The deepest path the given slugs describe. */

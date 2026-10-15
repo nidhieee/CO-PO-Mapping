@@ -27,7 +27,7 @@ from models import (
     User,
 )
 from services import provenance
-from tests.conftest import finish_cp_upload, finish_job, make_class, make_user
+from tests.conftest import finish_cp_upload, finish_job, make_class, make_user, set_review
 
 PROVENANCE_KEYS = {"method", "page", "source_text", "original_value"}
 
@@ -70,7 +70,10 @@ def _class_with_cp_and_qp(client: TestClient, db: Session):
     cls = make_class(db)
     policy_id = _upload_cp(client, cls.id)["course_policy"]["id"]
     assessment = db.query(Assessment).filter(Assessment.class_id == cls.id).first()
+    # T2.4 gate: extracted against a verified CP; back to draft for the CP review tests
+    set_review(db, class_id=cls.id, cp=True)
     job = _upload_qp(client, assessment.id, policy_id)
+    set_review(db, class_id=cls.id, cp=False)
     assert job["status"] == "succeeded", job
     return cls, policy_id, assessment
 
@@ -90,6 +93,7 @@ def test_new_cp_and_qp_start_as_draft(client: TestClient, db_session: Session):
     assert policy["reviewed_at"] is None
 
     assessment = db_session.query(Assessment).filter(Assessment.class_id == cls.id).first()
+    set_review(db_session, class_id=cls.id, cp=True)  # T2.4 gate
     assert _upload_qp(client, assessment.id, policy["id"])["status"] == "succeeded"
 
     read = client.get(f"/api/v1/assessments/{assessment.id}").json()
@@ -98,7 +102,7 @@ def test_new_cp_and_qp_start_as_draft(client: TestClient, db_session: Session):
     assert read["qp_reviewed_at"] is None
 
 
-def test_approve_and_reopen_course_policy(client: TestClient, db_session: Session, default_user: User):
+def test_approve_and_unlock_course_policy(client: TestClient, client_for, db_session: Session, default_user: User):
     cls = make_class(db_session)
     policy_id = _upload_cp(client, cls.id)["course_policy"]["id"]
 
@@ -115,9 +119,15 @@ def test_approve_and_reopen_course_policy(client: TestClient, db_session: Sessio
     assert summary["review_status"] == "APPROVED"
     assert summary["reviewed_by_name"] == "Default Teacher"
 
-    reopened = client.post(f"/api/v1/course-policies/{policy_id}/reopen")
-    assert reopened.status_code == 200, reopened.text
-    data = reopened.json()
+    # Faculty can no longer reopen it (T2.2b): only an admin can unlock it
+    refused = client.post(f"/api/v1/course-policies/{policy_id}/reopen")
+    assert refused.status_code == 409, refused.text
+    assert client.post(f"/api/v1/course-policies/{policy_id}/unlock").status_code == 404
+
+    admin = client_for(make_user(db_session, role="ADMIN", full_name="Admin Person"))
+    unlocked = admin.post(f"/api/v1/course-policies/{policy_id}/unlock")
+    assert unlocked.status_code == 200, unlocked.text
+    data = unlocked.json()
     assert data["review_status"] == "DRAFT"
     assert data["reviewed_by"] is None
     assert data["reviewed_by_name"] is None
@@ -128,10 +138,11 @@ def test_approve_and_reopen_course_policy(client: TestClient, db_session: Sessio
     assert (row.review_status, row.reviewed_by, row.reviewed_at) == ("DRAFT", None, None)
 
 
-def test_approve_and_reopen_question_paper(client: TestClient, db_session: Session, default_user: User):
+def test_approve_and_unlock_question_paper(client: TestClient, client_for, db_session: Session, default_user: User):
     _, _, assessment = _class_with_cp_and_qp(client, db_session)
+    base = f"/api/v1/assessments/{assessment.id}/questions"
 
-    approved = client.post(f"/api/v1/assessments/{assessment.id}/questions/approve")
+    approved = client.post(f"{base}/approve")
     assert approved.status_code == 200, approved.text
     data = approved.json()
     assert data["qp_review_status"] == "APPROVED"
@@ -139,25 +150,45 @@ def test_approve_and_reopen_question_paper(client: TestClient, db_session: Sessi
     assert data["qp_reviewed_by_name"] == "Default Teacher"
     assert data["qp_reviewed_at"] is not None
 
-    reopened = client.post(f"/api/v1/assessments/{assessment.id}/questions/reopen")
-    assert reopened.status_code == 200, reopened.text
-    data = reopened.json()
+    # Faculty can no longer reopen it (T2.3): only an admin can unlock it
+    refused = client.post(f"{base}/reopen")
+    assert refused.status_code == 409
+    assert client.post(f"{base}/unlock").status_code == 404
+
+    unlocked = client_for(make_user(db_session, role="ADMIN", full_name="Admin Person")).post(f"{base}/unlock")
+    assert unlocked.status_code == 200, unlocked.text
+    data = unlocked.json()
     assert data["qp_review_status"] == "DRAFT"
     assert data["qp_reviewed_by"] is None
     assert data["qp_reviewed_by_name"] is None
     assert data["qp_reviewed_at"] is None
 
+    # A draft paper: reopen returns it unchanged
+    assert client.post(f"{base}/reopen").json()["qp_review_status"] == "DRAFT"
 
-def test_replacing_a_cp_or_qp_goes_back_to_draft(client: TestClient, db_session: Session):
+
+def test_replacing_a_cp_or_qp_goes_back_to_draft(client: TestClient, client_for, db_session: Session):
     cls, policy_id, assessment = _class_with_cp_and_qp(client, db_session)
 
+    # A verified question paper cannot be replaced (T2.3) until an admin unlocks it
     assert client.post(f"/api/v1/assessments/{assessment.id}/questions/approve").status_code == 200
+    with patch("modules.qp.qp_service.extract_pdf_text", return_value={"raw_text": "Synthetic QP"}):
+        refused = client.post(
+            f"/api/v1/assessments/{assessment.id}/questions",
+            files={"file": ("qp.pdf", io.BytesIO(b"%PDF-1.4 fake"), "application/pdf")},
+            params={"course_policy_id": str(policy_id), "replace": "true"},
+        )
+    assert refused.status_code == 409
+    admin = client_for(make_user(db_session, role="ADMIN", full_name="Admin Person"))
+    assert admin.post(f"/api/v1/assessments/{assessment.id}/questions/unlock").status_code == 200
+    set_review(db_session, class_id=cls.id, cp=True)  # T2.4 gate
     assert _upload_qp(client, assessment.id, policy_id, replace=True)["status"] == "succeeded"
+    set_review(db_session, class_id=cls.id, cp=False)
     read = client.get(f"/api/v1/assessments/{assessment.id}").json()
     assert read["qp_review_status"] == "DRAFT"
     assert read["qp_reviewed_by"] is None
 
-    assert client.post(f"/api/v1/course-policies/{policy_id}/approve").status_code == 200
+    # A verified course policy cannot be replaced (T2.2b); a draft one can
     replaced = _upload_cp(client, cls.id)["course_policy"]
     assert replaced["id"] != policy_id
     assert replaced["review_status"] == "DRAFT"
@@ -360,6 +391,7 @@ def test_db_error_during_qp_extraction_fails_the_job_with_the_database_message(
     cls = make_class(db_session)
     policy_id = _upload_cp(client, cls.id)["course_policy"]["id"]
     assessment = db_session.query(Assessment).filter(Assessment.class_id == cls.id).first()
+    set_review(db_session, class_id=cls.id, cp=True)  # T2.4 gate
 
     with patch("services.question_service.process_qp", side_effect=_db_error()):
         job = _upload_qp(client, assessment.id, policy_id)

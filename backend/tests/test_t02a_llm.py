@@ -158,7 +158,7 @@ def test_cp_upload_returns_503_when_the_model_is_missing(
 
 def _class_with_policy(db: Session, name: str):
     cls = make_class(db, class_name=name)
-    policy = CoursePolicy(class_id=cls.id, academic_year=cls.academic_year, status="VALID")
+    policy = CoursePolicy(class_id=cls.id, academic_year=cls.academic_year, status="VALID", review_status="APPROVED")
     db.add(policy)
     db.flush()
     db.add(CourseOutcome(course_policy_id=policy.id, class_id=cls.id, code="CO1", description="Outcome"))

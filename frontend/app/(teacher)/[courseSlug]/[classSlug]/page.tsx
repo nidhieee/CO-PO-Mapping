@@ -118,7 +118,12 @@ export default function ClassDashboardPage({
         />
 
         {/* Course Policy Panel */}
-        <CoursePolicyPanel classId={classId} className={classDisplayName} />
+        <CoursePolicyPanel
+          classId={classId}
+          className={classDisplayName}
+          courseSlug={courseSlug}
+          classSlug={classInfo?.class_slug ?? classSlug}
+        />
 
         <AssessmentGrid 
           assessments={assessments} 

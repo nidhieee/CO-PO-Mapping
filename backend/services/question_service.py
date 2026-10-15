@@ -17,28 +17,44 @@ to the caller under `validation["unpersisted_questions"]` instead of
 being silently dropped; the existing qp_validator.py already flags
 "Marks missing" for them independently.
 
-`questions.parent_question_id` (hierarchy) is left unset by this phase:
-qp_parser_ai's final QuestionRecord output does not expose an explicit
-parent link (only the source's own `question_no` string, e.g. "Q1(a)"),
-so populating parent_question_id here would mean guessing a hierarchy
-that isn't "actually represented" in the pipeline's output — the column
-exists and is ready once/if the QP pipeline is extended to expose it.
+`questions.parent_question_id` (hierarchy, T2.3b): the pipeline emits the
+scorable items only and no parent links, so `_save_extracted_questions`
+reads the hierarchy from the question numbers ("Q1(a)(i)" sits under
+"Q1(a)", under "Q1"), adds each missing parent as a `derived` row whose
+marks are the sum of its leaf sub-parts, and links every row to its parent.
+A question with sub-parts is scored through them and has no CO (DEC-67).
+CO tags are matched to the course policy's COs by number ("CO-1", "CO 1",
+"co1" and a policy code "CO-1" all mean CO1).
 """
 
+import re
 from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Optional
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from models import Assessment, CoursePolicy, Document, Question, QuestionCOMapping, User
+from models import Assessment, CoursePolicy, Document, Question, QuestionCOMapping, QuestionGroup, User
 from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
+from modules.marks.marks_normalizer import normalize_question_id
 from modules.qp.qp_service import process_qp
-from services import audit, llm_health, provenance
+from services import access, audit, llm_health, provenance, review_validation, workflow
 from services.assessment_service import get_assessment
 from services.course_policy_service import get_course_policy
-from services.errors import NotFoundError, OwnershipMismatchError
+from services.errors import ConflictError, NotFoundError, OwnershipMismatchError
 from services.file_utils import guess_mime_type, sha256_hex
+
+
+QP_LOCKED_MESSAGE = "This question paper is verified and locked. Only an admin can unlock it."
+
+
+def require_qp_unlocked(assessment: Assessment) -> None:
+    """A verified question paper is locked (T2.3, DEC-63): no edit, no
+    re-verify, no replace or delete (409) until an admin unlocks it."""
+    if assessment.qp_review_status == REVIEW_APPROVED:
+        raise ConflictError(QP_LOCKED_MESSAGE)
 
 
 def check_question_upload(
@@ -48,23 +64,31 @@ def check_question_upload(
     extracted or saved. Returns (assessment, course policy, number of
     questions the assessment already has).
 
-    Raises ConflictError if the assessment already has questions and
-    `replace` is False, and OwnershipMismatchError if the Course Policy
-    doesn't belong to the same Class as the Assessment — the two must
-    describe the same academic context.
+    Raises ConflictError if the question paper is verified (locked; checked
+    when the job is queued and again when it saves), if the class's course
+    policy is not verified yet (T2.4), or if the assessment
+    already has questions and `replace` is False, and OwnershipMismatchError
+    if the Course Policy doesn't belong to the same Class as the Assessment —
+    the two must describe the same academic context.
     """
-    from services.errors import ConflictError
-
     assessment = get_assessment(db, user, assessment_id)
+    require_qp_unlocked(assessment)
     course_policy = get_course_policy(db, user, course_policy_id)
     if course_policy.class_id != assessment.class_id:
         raise OwnershipMismatchError(
             "The Course Policy does not belong to the same Class as this Assessment."
         )
+    # Gate (T2.4, DEC-69): questions are tagged against a verified course policy only
+    workflow.require_cp_verified(db, assessment.class_id)
 
     existing_count = db.scalar(
         select(func.count(Question.id)).where(Question.assessment_id == assessment_id)
     ) or 0
+    if existing_count > 0 and replace:
+        # A replace deletes the marks: verified marks are locked (T2.4)
+        from services.marks_review_service import require_marks_unlocked
+
+        require_marks_unlocked(assessment)
     if existing_count > 0 and not replace:
         raise ConflictError(
             "This assessment already has a question paper. Replace it instead."
@@ -150,7 +174,10 @@ def persist_questions(
     deleted = get_replace_impact(db, user, assessment_id) if replacing else {}
 
     if replace and existing_count > 0:
+        from services.marks_review_service import reset_marks_review
+
         _wipe_assessment_questions_and_dependents(db, assessment_id)
+        reset_marks_review(assessment)
 
     document = Document(
         class_id=assessment.class_id,
@@ -163,47 +190,17 @@ def persist_questions(
     db.add(document)
     db.flush()
 
-    co_by_code = {co.code: co for co in course_policy.course_outcomes}
-
-    persisted: list[Question] = []
-    unpersisted_no_marks: list[str] = []
-    unmapped_co_tags: list[str] = []
-
-    for i, q in enumerate(qp_parsed.get("questions") or []):
-        marks = q.get("marks")
-        if marks is None:
-            unpersisted_no_marks.append(q.get("question_no", f"#{i}"))
-            continue
-
-        question = Question(
-            assessment_id=assessment_id,
-            class_id=assessment.class_id,
-            question_no=q.get("question_no", ""),
-            question_text=q.get("text"),
-            max_marks=marks,
-            section=q.get("section"),
-            is_compulsory=q.get("is_compulsory"),
-            choice_group=q.get("choice_group"),
-            display_order=i,
-            raw_data=q,
-            provenance=provenance.for_question(q),
-        )
-        db.add(question)
-        db.flush()
-        persisted.append(question)
-
-        for co_code in q.get("co_ids") or []:
-            co_row = co_by_code.get(co_code)
-            if co_row is None:
-                unmapped_co_tags.append(f"{q.get('question_no')} -> {co_code}")
-                continue
-            db.add(QuestionCOMapping(
-                question_id=question.id, co_id=co_row.id, class_id=assessment.class_id,
-            ))
+    persisted, unpersisted_no_marks, unmapped_co_tags = _save_extracted_questions(
+        db, assessment, course_policy, qp_parsed.get("questions") or []
+    )
 
     # A new or replaced question paper has not been verified by anyone yet
     _reset_qp_review(assessment)
     db.flush()
+    # Earlier failed extractions of this paper are history now (T2.5)
+    from models.job import KIND_QP_EXTRACT
+
+    workflow.supersede_failed_jobs(db, KIND_QP_EXTRACT, assessment_id=assessment.id)
 
     count = f"{len(persisted)} question{'' if len(persisted) == 1 else 's'}"
     if replacing:
@@ -232,6 +229,184 @@ def persist_questions(
     return persisted, validation
 
 
+# ── Saving an extracted paper: CO tags and the question hierarchy (T2.3b) ──
+
+_CO_TAG = re.compile(r"C\s*O\s*[-‐-―_.:]?\s*0*(\d+)", re.IGNORECASE)
+
+
+def co_keys(text: object) -> list[str]:
+    """The CO numbers written in a tag, as "CO<n>": "CO-1", "CO 1", "co1",
+    "[CO01]" -> ["CO1"]; "CO1, CO-2" -> ["CO1", "CO2"]. Used on both sides,
+    the extracted tag and the course policy's own code, so a policy whose
+    COs were saved as "CO-1" still matches a tag read as "CO1" (T2.3b)."""
+    return [f"CO{int(n)}" for n in _CO_TAG.findall(str(text or ""))]
+
+
+def question_path(question_no: str) -> Optional[list[str]]:
+    """A question number split into its levels: "Q1(a)(i)" -> ["1", "(a)",
+    "(i)"]; "Q2" -> ["2"]. None when it does not read as a question number."""
+    norm = normalize_question_id(question_no)
+    if not norm:
+        return None
+    match = re.fullmatch(r"(\d+)((?:\([^()]+\))*)", norm)
+    if not match:
+        return None
+    return [match.group(1), *re.findall(r"\([^()]+\)", match.group(2))]
+
+
+def _ancestor_label(raw_no: str, depth: int) -> str:
+    """How the paper writes the ancestor `depth` levels deep, taken from a
+    descendant's number: ("Q1(a)(i)", 1) -> "Q1"; ("Q1(a)(i)", 2) -> "Q1(a)"."""
+    path = question_path(raw_no) or []
+    match = re.fullmatch(r"\s*(.*?\d+)\s*((?:\([^()]*\)\s*)*)", raw_no or "")
+    if match:
+        parts = re.findall(r"\([^()]*\)", match.group(2))
+        if len(parts) == len(path) - 1:
+            return match.group(1) + "".join(parts[: depth - 1])
+    return "Q" + "".join(path[:depth])
+
+
+def _save_extracted_questions(
+    db: Session, assessment: Assessment, course_policy: CoursePolicy, extracted: list[dict]
+) -> tuple[list[Question], list[str], list[str]]:
+    """Saves the extracted questions with their hierarchy and CO tags.
+
+    The QP pipeline emits the scorable items only (e.g. Q1(a)(i) … Q1(b)(ii),
+    Q2(a), Q2(b)) and no parent links. Each question number's levels give the
+    hierarchy: a missing parent (Q1, Q1(a), Q2 …) is added as its own row,
+    marked `derived`, whose marks are the sum of its leaf sub-parts, and every
+    row gets its `parent_question_id` (DEC-67). A question with sub-parts is
+    scored through them, so it carries no CO: a CO written at the parent (an
+    extracted parent, or a heading the pipeline returned without marks) goes
+    to those of its sub-parts that have no tag of their own.
+
+    Returns (saved rows, numbers dropped for lack of marks, tags matching no CO).
+    """
+    co_by_key: dict[str, object] = {}
+    for co in course_policy.course_outcomes:
+        for key in co_keys(co.code)[:1]:
+            co_by_key.setdefault(key, co)
+
+    entries = [(q, question_path(q.get("question_no", ""))) for q in extracted]
+    marked = [(q, p) for q, p in entries if q.get("marks") is not None]
+    # Extracted without marks: kept only as the heading of a parent (its text and CO)
+    headings: dict[str, dict] = {}
+    for q, p in entries:
+        if q.get("marks") is None and p:
+            headings.setdefault("".join(p), q)
+    marked_keys = {"".join(p) for _, p in marked if p}
+    # Every level above a marked question
+    ancestors: set[str] = set()
+    for _, p in marked:
+        for depth in range(1, len(p or [])):
+            ancestors.add("".join(p[:depth]))
+
+    unpersisted_no_marks = [
+        q.get("question_no", f"#{i}") for i, (q, p) in enumerate(entries)
+        if q.get("marks") is None and not (p and "".join(p) in ancestors)
+    ]
+
+    def is_leaf(path: Optional[list[str]]) -> bool:
+        return not path or "".join(path) not in ancestors
+
+    def under(path: list[str], other: Optional[list[str]]) -> bool:
+        return bool(other) and len(other) > len(path) and other[: len(path)] == path
+
+    def leaves_under(path: list[str]) -> list[dict]:
+        return [q for q, p in marked if is_leaf(p) and under(path, p)]
+
+    def leaf_marks(path: list[str]) -> Decimal:
+        return sum((Decimal(str(q["marks"])) for q in leaves_under(path)), Decimal(0))
+
+    def common(path: list[str], field: str):
+        values = {q.get(field) for q in leaves_under(path)}
+        return values.pop() if len(values) == 1 else None
+
+    # Paper order, each missing parent just before its first sub-part
+    order: list[tuple[str, dict, Optional[list[str]]]] = []
+    placed: set[str] = set()
+    for q, p in marked:
+        for depth in range(1, len(p or [])):
+            key = "".join(p[:depth])
+            if key in marked_keys or key in placed:
+                continue
+            placed.add(key)
+            order.append(("derived", q, p[:depth]))
+        order.append(("extracted", q, p))
+
+    rows: list[tuple[Question, Optional[list[str]], dict]] = []
+    row_by_key: dict[str, Question] = {}
+    for position, (kind, q, path) in enumerate(order):
+        if kind == "derived":
+            heading = headings.get("".join(path)) or {}
+            question = Question(
+                assessment_id=assessment.id, class_id=assessment.class_id,
+                question_no=heading.get("question_no") or _ancestor_label(q.get("question_no", ""), len(path)),
+                question_text=heading.get("text") or None,
+                max_marks=leaf_marks(path),
+                section=heading.get("section") or common(path, "section"),
+                is_compulsory=heading.get("is_compulsory", common(path, "is_compulsory")),
+                choice_group=heading.get("choice_group") or common(path, "choice_group"),
+                display_order=position,
+                raw_data={"derived_parent": True, "heading": heading or None},
+                provenance=provenance.for_derived_parent(heading or None),
+            )
+            source = heading
+        else:
+            question = Question(
+                assessment_id=assessment.id, class_id=assessment.class_id,
+                question_no=q.get("question_no", ""),
+                question_text=q.get("text"),
+                # An extracted parent is scored through its sub-parts too
+                max_marks=q.get("marks") if is_leaf(path) else leaf_marks(path),
+                section=q.get("section"),
+                is_compulsory=q.get("is_compulsory"),
+                choice_group=q.get("choice_group"),
+                display_order=position,
+                raw_data=q,
+                provenance=provenance.for_question(q),
+            )
+            source = q
+        db.add(question)
+        rows.append((question, path, source))
+        if path:
+            row_by_key.setdefault("".join(path), question)
+    db.flush()
+
+    for question, path, _ in rows:
+        if path and len(path) > 1:
+            parent = row_by_key.get("".join(path[:-1]))
+            if parent is not None and parent is not question:
+                question.parent_question_id = parent.id
+
+    # CO tags on scorable rows only; an untagged sub-part takes its nearest tagged parent's
+    tags_by_key = {"".join(p): list(src["co_ids"]) for _, p, src in rows if p and src.get("co_ids")}
+    for key, heading in headings.items():
+        if heading.get("co_ids"):
+            tags_by_key.setdefault(key, list(heading["co_ids"]))
+    unmapped_co_tags: list[str] = []
+    for question, path, source in rows:
+        if not is_leaf(path):
+            continue
+        tags = list(source.get("co_ids") or [])
+        if not tags and path:
+            for depth in range(len(path) - 1, 0, -1):
+                tags = tags_by_key.get("".join(path[:depth])) or []
+                if tags:
+                    break
+        linked: set = set()
+        for tag in tags:
+            matched = [co_by_key[k] for k in co_keys(tag) if k in co_by_key]
+            if not matched:
+                unmapped_co_tags.append(f"{question.question_no} -> {tag}")
+            for co in matched:
+                if co.id not in linked:
+                    linked.add(co.id)
+                    db.add(QuestionCOMapping(question_id=question.id, co_id=co.id, class_id=assessment.class_id))
+    db.flush()
+    return [question for question, _, _ in rows], unpersisted_no_marks, unmapped_co_tags
+
+
 _QP_DELETED_LABELS = {
     "questions": "questions", "marks_uploads": "marks uploads", "student_marks": "student marks",
     "calculations": "calculations", "reports": "reports",
@@ -246,15 +421,23 @@ def _reset_qp_review(assessment: Assessment) -> None:
 
 def approve_questions(db: Session, user: User, assessment_id: UUID) -> Assessment:
     """Marks an assessment's question paper as verified by `user` (the
-    owner or an admin). Flushes only — the caller owns the transaction."""
-    from services.errors import ConflictError
-
+    owner or an admin). 409 without questions, and 409 with the list in
+    error.details.errors while validation finds blocking errors.
+    A verified paper is locked, so verifying it again is refused (409).
+    Flushes only — the caller owns the transaction."""
     assessment = get_assessment(db, user, assessment_id)
+    require_qp_unlocked(assessment)
     has_questions = db.scalar(
         select(Question.id).where(Question.assessment_id == assessment_id).limit(1)
     ) is not None
     if not has_questions:
         raise ConflictError("This assessment has no question paper to verify yet.")
+    # Blocking validation errors refuse the verify (T2.1, DEC-45); warnings do not
+    errors = review_validation.validate_question_paper(db, assessment)["errors"]
+    if errors:
+        raise ConflictError(
+            review_validation.blocking_message(errors, "question paper"), details={"errors": errors}
+        )
     was = assessment.qp_review_status
     assessment.qp_review_status = REVIEW_APPROVED
     assessment.qp_reviewed_by = user.id
@@ -269,18 +452,54 @@ def approve_questions(db: Session, user: User, assessment_id: UUID) -> Assessmen
 
 
 def reopen_questions(db: Session, user: User, assessment_id: UUID) -> Assessment:
-    """Puts an assessment's question paper back to DRAFT and clears who
-    verified it."""
+    """Kept for old clients only (T2.3): a verified question paper is locked
+    and only an admin can unlock it (`unlock_questions`), so this refuses a
+    verified paper (409) and leaves a draft one as it is."""
     assessment = get_assessment(db, user, assessment_id)
-    was = assessment.qp_review_status
+    require_qp_unlocked(assessment)
+    return assessment
+
+
+def unlock_questions(db: Session, user: User, assessment_id: UUID) -> Assessment:
+    """Admin only (anyone else 404, the owner included): puts a verified
+    question paper back to DRAFT and clears who verified it, so it can be
+    edited, replaced and verified again (T2.3). The calculations and reports
+    built on it are deleted in the same transaction (T2.4, DEC-71). A draft
+    one is returned unchanged. Flushes only."""
+    assessment = _admin_assessment(db, user, assessment_id)
+    if assessment.qp_review_status != REVIEW_APPROVED:
+        return assessment
+    before = {
+        "qp_review_status": REVIEW_APPROVED, "qp_reviewed_by": assessment.qp_reviewed_by,
+        "qp_reviewed_at": assessment.qp_reviewed_at,
+    }
+    deleted = workflow.delete_results(db, [assessment.id])
     _reset_qp_review(assessment)
     db.flush()
+    taken = audit.counts_text(deleted, _RESULT_LABELS)
     audit.record(
-        db, user, "qp.reopen", assessment,
-        before={"qp_review_status": was}, after={"qp_review_status": REVIEW_DRAFT},
-        summary=f"Reopened the question paper of {assessment.name} (not verified)",
+        db, user, "qp.unlock", assessment,
+        before={**before, "deleted": deleted}, after={"qp_review_status": REVIEW_DRAFT},
+        summary=f"Unlocked the question paper of {assessment.name} (not verified)"
+        + (f" — deleted {taken}" if taken else ""),
     )
     return assessment
+
+
+_RESULT_LABELS = {"calculations": "calculations", "reports": "reports"}
+
+
+def _admin_assessment(db: Session, user: User, assessment_id: UUID) -> Assessment:
+    assessment = get_assessment(db, user, assessment_id)
+    if not access.is_admin(user):
+        raise NotFoundError(f"Assessment {assessment_id} not found.")
+    return assessment
+
+
+def unlock_impact(db: Session, user: User, assessment_id: UUID) -> dict[str, int]:
+    """Admin only: the calculations and reports an unlock would delete."""
+    assessment = _admin_assessment(db, user, assessment_id)
+    return workflow.results_impact(db, [assessment.id])
 
 
 def get_replace_impact(db: Session, user: User, assessment_id: UUID) -> dict[str, int]:
@@ -368,14 +587,23 @@ def _wipe_assessment_questions_and_dependents(db: Session, assessment_id: UUID) 
         db.delete(q)
     db.flush()
 
+    # 5. Optional groups (T2.1): they belong to the question set
+    _delete_question_groups(db, assessment_id)
+
+
+def _delete_question_groups(db: Session, assessment_id: UUID) -> None:
+    for group in list(db.scalars(select(QuestionGroup).where(QuestionGroup.assessment_id == assessment_id))):
+        db.delete(group)
+    db.flush()
+
 
 def delete_questions_for_assessment(db: Session, user: User, assessment_id: UUID) -> None:
     """Explicitly deletes this assessment's questions. Blocked with ConflictError
     if marks or calculations use them."""
     from models import AttainmentCalculation, MarksUpload, StudentMark
-    from services.errors import ConflictError
 
     assessment = get_assessment(db, user, assessment_id)
+    require_qp_unlocked(assessment)
 
     has_marks = db.scalar(
         select(StudentMark.id).where(StudentMark.assessment_id == assessment_id).limit(1)
@@ -395,7 +623,11 @@ def delete_questions_for_assessment(db: Session, user: User, assessment_id: UUID
     questions = list(db.scalars(select(Question).where(Question.assessment_id == assessment_id)))
     for q in questions:
         db.delete(q)
+    db.flush()
+    _delete_question_groups(db, assessment_id)
     _reset_qp_review(assessment)
+    # No question set any more, extracted or entered by hand
+    assessment.qp_manual_started_at = None
     db.flush()
     if questions:
         audit.record(
@@ -416,3 +648,37 @@ def list_questions_for_assessment(db: Session, user: User, assessment_id: UUID) 
         )
     )
 
+
+def start_manual_question_paper(db: Session, user: User, assessment_id: UUID) -> Assessment:
+    """"Enter questions manually" (T2.5, DEC-73): the assessment gets an
+    (empty) DRAFT question set that the teacher fills in the review modal
+    with the T2.1 edit endpoints. Same gate as extraction — the class's
+    course policy must be verified — and 409 if the paper is verified, if
+    questions already exist or while an extraction is queued or running.
+    Starting twice is a no-op. Verifying follows the usual rules. Flushes only."""
+    from models import Job
+    from models.job import ACTIVE_STATUSES, KIND_QP_EXTRACT
+
+    assessment = get_assessment(db, user, assessment_id)
+    require_qp_unlocked(assessment)
+    workflow.require_cp_verified(db, assessment.class_id)
+    if db.scalar(select(Question.id).where(Question.assessment_id == assessment_id).limit(1)) is not None:
+        raise ConflictError("This assessment already has a question paper. Open it to edit it, or replace it.")
+    if db.scalar(
+        select(Job.id).where(
+            Job.kind == KIND_QP_EXTRACT, Job.assessment_id == assessment_id, Job.status.in_(ACTIVE_STATUSES)
+        ).limit(1)
+    ) is not None:
+        raise ConflictError("A question paper is already being extracted for this assessment.")
+    if assessment.qp_manual_started_at is not None:
+        return assessment
+    assessment.qp_manual_started_at = datetime.now(timezone.utc)
+    _reset_qp_review(assessment)
+    db.flush()
+    workflow.supersede_failed_jobs(db, KIND_QP_EXTRACT, assessment_id=assessment.id)
+    audit.record(
+        db, user, "qp.manual_create", assessment,
+        after={"qp_manual_started_at": assessment.qp_manual_started_at},
+        summary=f"Started entering the question paper of {assessment.name} by hand",
+    )
+    return assessment

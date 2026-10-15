@@ -15,6 +15,8 @@ persist / replace rules as before, and marks the row `succeeded` or
   result   what was saved (ids, warnings, auto-created assessments)
   attempts how many times a worker has claimed it (a stale job is re-queued once)
   heartbeat_at   refreshed while running; no heartbeat for 10 minutes = stale
+  dismissed_at   a failed job the teacher dismissed (T2.5); until then the
+                 "active job" endpoints keep returning the failure
 
 The uploaded file itself lives only in the temp folder (`temp_file_path`)
 until the job finishes; originals are not kept (T1.4 dropped).
@@ -80,6 +82,8 @@ class Job(Base, UUIDPKMixin, CreatedAtMixin):
     heartbeat_at = Column(DateTime(timezone=True), nullable=True)
     started_at = Column(DateTime(timezone=True), nullable=True)
     finished_at = Column(DateTime(timezone=True), nullable=True)
+    # A failed job stays visible (class page, workspace) until dismissed (T2.5)
+    dismissed_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         CheckConstraint("kind IN ('cp_extract', 'qp_extract')", name="ck_jobs_kind"),

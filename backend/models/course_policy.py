@@ -131,6 +131,7 @@ class CoursePolicy(Base, UUIDPKMixin, TimestampMixin):
             ["classes.id", "classes.academic_year"],
             name="fk_course_policies_class_year",
             ondelete="RESTRICT",
+            onupdate="CASCADE",
         ),
         # Composite (not a plain document_id FK): also proves the linked
         # Document belongs to the same Class as this policy. This is why

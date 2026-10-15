@@ -15,13 +15,15 @@ from pathlib import Path
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import select
+from datetime import datetime, timezone
+
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models import Job, User
-from models.job import ACTIVE_STATUSES, KIND_CP_EXTRACT, KIND_QP_EXTRACT, STATUS_QUEUED
-from services import access, llm_health, question_service
+from models.job import ACTIVE_STATUSES, KIND_CP_EXTRACT, KIND_QP_EXTRACT, STATUS_FAILED, STATUS_QUEUED
+from services import access, course_policy_service, llm_health, question_service
 from services.assessment_service import get_assessment
 from services.class_service import get_class
 from services.errors import ConflictError, NotFoundError
@@ -113,6 +115,8 @@ def enqueue_cp_job(db: Session, user: User, *, class_id: UUID, content: bytes, f
     """Queues the extraction of a Course Policy for a class (first upload
     or replace — a CP upload always replaces whatever the class has)."""
     get_class(db, user, class_id)
+    # A verified course policy is locked: no replace until an admin unlocks it
+    course_policy_service.require_class_policy_unlocked(db, class_id)
     if _active_job(db, KIND_CP_EXTRACT, class_id=class_id) is not None:
         raise ConflictError(CP_JOB_ACTIVE_MESSAGE)
     # Ollama down or model missing -> 503, nothing queued
@@ -162,13 +166,47 @@ def get_job(db: Session, user: User, job_id: UUID) -> Job:
     return job
 
 
+def _latest_failed(db: Session, kind: str, **target) -> Optional[Job]:
+    """The newest failed, not dismissed job for the target. Saving a newer
+    course policy or question paper dismisses older failures
+    (`workflow.supersede_failed_jobs`), so this is "newer than the current
+    CP / QP" without comparing clocks (T2.5, DEC-74)."""
+    query = select(Job).where(Job.kind == kind, Job.status == STATUS_FAILED, Job.dismissed_at.is_(None))
+    for column, value in target.items():
+        query = query.where(getattr(Job, column) == value)
+    return db.scalar(query.order_by(func.coalesce(Job.finished_at, Job.created_at).desc()).limit(1))
+
+
 def get_active_job_for_class(db: Session, user: User, class_id: UUID) -> Optional[Job]:
-    """The queued/running Course Policy job of a class, or None."""
+    """The queued/running Course Policy job of a class; else its latest
+    failed one that is not dismissed and is newer than the class's current
+    course policy (T2.5); else None."""
     get_class(db, user, class_id)
-    return _active_job(db, KIND_CP_EXTRACT, class_id=class_id)
+    active = _active_job(db, KIND_CP_EXTRACT, class_id=class_id)
+    if active is not None:
+        return active
+    return _latest_failed(db, KIND_CP_EXTRACT, class_id=class_id)
 
 
 def get_active_job_for_assessment(db: Session, user: User, assessment_id: UUID) -> Optional[Job]:
-    """The queued/running Question Paper job of an assessment, or None."""
+    """The queued/running Question Paper job of an assessment; else its latest
+    failed one that is not dismissed and is newer than the current question
+    paper (its newest question, or the start of manual entry; T2.5); else None."""
     get_assessment(db, user, assessment_id)
-    return _active_job(db, KIND_QP_EXTRACT, assessment_id=assessment_id)
+    active = _active_job(db, KIND_QP_EXTRACT, assessment_id=assessment_id)
+    if active is not None:
+        return active
+    return _latest_failed(db, KIND_QP_EXTRACT, assessment_id=assessment_id)
+
+
+def dismiss_job(db: Session, user: User, job_id: UUID) -> Job:
+    """Hides a failed job (T2.5): the active-job endpoints stop returning it.
+    Same access as reading it (else 404); a job still queued or running
+    cannot be dismissed (409). Dismissing twice keeps the first time."""
+    job = get_job(db, user, job_id)
+    if job.status in ACTIVE_STATUSES:
+        raise ConflictError("This job is still running and cannot be dismissed.")
+    if job.dismissed_at is None:
+        job.dismissed_at = datetime.now(timezone.utc)
+        db.flush()
+    return job

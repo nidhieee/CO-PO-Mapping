@@ -27,6 +27,9 @@ from models.course import Class, Course
 RESERVED_COURSE_SLUGS = frozenset(
     {"dashboard", "api", "login", "profile", "help", "admin", "_next"}
 )
+# Class-level frontend routes an assessment slug must never shadow
+# (/<course>/<class>/course-policy is the course policy review page, T2.2).
+RESERVED_ASSESSMENT_SLUGS = frozenset({"course-policy"})
 SLUG_MAX_LENGTH = 60
 
 
@@ -82,6 +85,8 @@ def _taken_slugs(session: Session, obj, parent_column, pending: dict) -> set:
     taken |= pending.setdefault((model, parent_id), set())
     if model is Course:
         taken |= RESERVED_COURSE_SLUGS
+    elif model is Assessment:
+        taken |= RESERVED_ASSESSMENT_SLUGS
     return taken
 
 

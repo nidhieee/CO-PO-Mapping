@@ -98,6 +98,9 @@ def create_assessments_from_course_policy(
         db.flush()
         scaled = component["scaled_marks"]
         info[str(assessment.id)] = {
+            "scheme_index": component.get("scheme_index"),
+            "name": assessment.name,
+            "type": assessment.type,
             "scaled_marks": str(scaled) if scaled is not None else None,
             "note": component["note"],
             "type_flagged": component["type_flagged"],

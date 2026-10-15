@@ -29,7 +29,9 @@ router = APIRouter(tags=["Attainment"])
         "from this Assessment's persisted Questions/CO-mappings and the given "
         "Marks Upload, and persists the full result. Creating a new calculation "
         "never overwrites a previous one — each run is independently traceable "
-        "to the Marks Upload and calculation_version that produced it."
+        "to the Marks Upload and calculation_version that produced it. 409 until the "
+        "course policy, the question paper (not for a marks-only assessment) and the marks "
+        "are verified; `error.details.missing` lists what is not (T2.4)."
     ),
 )
 def create_attainment_calculation(

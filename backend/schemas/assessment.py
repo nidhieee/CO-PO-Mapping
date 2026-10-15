@@ -18,6 +18,7 @@ AssessmentType = Literal[
     "Practical",
     "Class Participation",
     "Final Exam",
+    "ICA",
 ]
 
 AssessmentStatus = Literal["Pending", "Completed", "Active"]
@@ -64,6 +65,13 @@ class AssessmentRead(BaseModel):
     qp_reviewed_by: Optional[UUID] = None
     qp_reviewed_by_name: Optional[str] = None
     qp_reviewed_at: Optional[datetime] = None
+    # Teacher sign-off on the marks (T2.4)
+    marks_review_status: str = "DRAFT"
+    marks_reviewed_by: Optional[UUID] = None
+    marks_reviewed_by_name: Optional[str] = None
+    marks_reviewed_at: Optional[datetime] = None
+    # Set when the question paper is entered by hand (T2.5)
+    qp_manual_started_at: Optional[datetime] = None
 
 
 class AssessmentsFromCoursePolicyResult(BaseModel):

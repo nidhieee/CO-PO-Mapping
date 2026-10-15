@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   BadgeCheck,
@@ -8,8 +8,10 @@ import {
   ChevronDown,
   Download,
   History,
+  LockOpen,
   Loader2,
   Pencil,
+  PencilLine,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -29,6 +31,8 @@ interface HistoryPanelProps {
   scope: "class" | "assessment";
   /** The class / assessment UUID. */
   id: string;
+  /** Change it after a change made on the page: an open panel reads the entries again */
+  refreshKey?: number;
 }
 
 /** Icon and tint per kind of action, by the part after the dot. */
@@ -41,6 +45,8 @@ const ACTION_STYLES: Record<string, { icon: LucideIcon; className: string }> = {
   replace: { icon: RefreshCw, className: "bg-amber-50 text-amber-700" },
   verify: { icon: BadgeCheck, className: "bg-[#E6F4EA] text-[#216E39]" },
   reopen: { icon: RotateCcw, className: "bg-slate-100 text-slate-600" },
+  unlock: { icon: LockOpen, className: "bg-amber-50 text-amber-700" },
+  manual_create: { icon: PencilLine, className: "bg-emerald-50 text-emerald-700" },
   generate: { icon: Calculator, className: "bg-primary/10 text-primary" },
   download: { icon: Download, className: "bg-slate-100 text-slate-600" },
 };
@@ -75,7 +81,7 @@ function exactTime(iso: string): string {
  * compact timeline. Collapsed by default; the entries are read when it is
  * opened (and again each time, so it is never stale).
  */
-export function HistoryPanel({ scope, id }: HistoryPanelProps) {
+export function HistoryPanel({ scope, id, refreshKey = 0 }: HistoryPanelProps) {
   const [open, setOpen] = useState(false);
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
@@ -118,6 +124,17 @@ export function HistoryPanel({ scope, id }: HistoryPanelProps) {
       setLoadingMore(false);
     }
   };
+
+  // An open panel follows changes made elsewhere on the page
+  const reload = useRef(loadLatest);
+  const isOpen = useRef(open);
+  useEffect(() => {
+    reload.current = loadLatest;
+    isOpen.current = open;
+  });
+  useEffect(() => {
+    if (refreshKey > 0 && isOpen.current) void reload.current();
+  }, [refreshKey]);
 
   const toggle = () => {
     const opening = !open;

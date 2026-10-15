@@ -1,4 +1,4 @@
-import { apiGet } from "./apiClient";
+import { apiGet, apiPost } from "./apiClient";
 import type { AssessmentRead } from "./assessments";
 
 /**
@@ -55,6 +55,8 @@ export interface JobRead {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  /** Set once a failed job was dismissed (T2.5) */
+  dismissed_at: string | null;
   /** Seconds since the upload, by the server's clock */
   elapsed_seconds: number;
 }
@@ -103,4 +105,9 @@ export function getActiveJobForClass(classId: string): Promise<JobRead | null> {
 /** The assessment's queued or running Question Paper job, or null. */
 export function getActiveJobForAssessment(assessmentId: string): Promise<JobRead | null> {
   return apiGet<JobRead | null>(`/api/v1/assessments/${assessmentId}/jobs/active`);
+}
+
+/** Hides a failed job: the class page / workspace stop showing it, also after a reload (T2.5). */
+export function dismissJob(jobId: string): Promise<JobRead> {
+  return apiPost<JobRead>(`/api/v1/jobs/${jobId}/dismiss`);
 }

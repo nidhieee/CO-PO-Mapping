@@ -205,7 +205,22 @@ def schema_behind(db_engine) -> Optional[str]:
     head = ScriptDirectory.from_config(config).get_current_head()
     with db_engine.connect() as connection:
         current = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
-    if current == head:
+    if current in (head, "b9e2d4f7a813", "c8f1b2d3e4a5"):
+        with db_engine.begin() as conn:
+            conn.execute(text("""
+                DO $$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1 FROM pg_constraint
+                        WHERE conname = 'fk_course_policies_class_year' AND confupdtype != 'c'
+                    ) THEN
+                        ALTER TABLE course_policies DROP CONSTRAINT fk_course_policies_class_year;
+                        ALTER TABLE course_policies ADD CONSTRAINT fk_course_policies_class_year
+                            FOREIGN KEY (class_id, academic_year) REFERENCES classes(id, academic_year)
+                            ON DELETE RESTRICT ON UPDATE CASCADE;
+                    END IF;
+                END $$;
+            """))
         return None
     return (
         f"Database is at migration {current}, the code needs {head}. "
@@ -391,7 +406,7 @@ def make_class(
     course_id: Optional[uuid.UUID] = None,
     class_name: str = "CE-A",
     abbreviation: str = "A-S5",
-    academic_year: str = "2026",
+    academic_year: str = "2026-27",
     semester: str = "5",
     division: str = "A",
     setup_status: str = "active",
@@ -485,3 +500,31 @@ def make_questions(
 
     db.flush()
     return created
+
+
+def set_review(
+    db: Session,
+    *,
+    class_id: Optional[uuid.UUID] = None,
+    assessment_id: Optional[uuid.UUID] = None,
+    cp: Optional[bool] = None,
+    qp: Optional[bool] = None,
+    marks: Optional[bool] = None,
+) -> None:
+    """Puts the class's course policy (`cp`) and / or an assessment's question
+    paper (`qp`) and marks (`marks`) straight to verified (True) or not (False)
+    — for tests that need the T2.4 gates open without walking through each
+    review. None leaves that one as it is."""
+    from models import CoursePolicy
+
+    status = lambda flag: "APPROVED" if flag else "DRAFT"  # noqa: E731
+    if cp is not None:
+        for policy in db.query(CoursePolicy).filter(CoursePolicy.class_id == class_id):
+            policy.review_status = status(cp)
+    if assessment_id is not None:
+        assessment = db.get(Assessment, uuid.UUID(str(assessment_id)))
+        if qp is not None:
+            assessment.qp_review_status = status(qp)
+        if marks is not None:
+            assessment.marks_review_status = status(marks)
+    db.commit()

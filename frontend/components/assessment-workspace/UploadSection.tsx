@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Card } from "@/components/shared/Card";
 import FileUpload from "@/components/shared/FileUpload";
 import { Button } from "@/components/shared/Button";
@@ -19,18 +20,22 @@ import {
   Table,
   Lock,
   RotateCcw,
-  BadgeCheck,
+  ClipboardCheck,
+  PencilLine,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ApiError, isAiUnavailable } from "@/services/apiClient";
 import * as questionsApi from "@/services/questions";
-import * as assessmentsApi from "@/services/assessments";
 import type { AssessmentRead } from "@/services/assessments";
-import { VerificationBadge } from "@/components/shared/VerificationBadge";
+import { VerificationBadge, verificationDetails } from "@/components/shared/VerificationBadge";
+import { QuestionPaperReviewModal } from "@/components/review/QuestionPaperReviewModal";
+import { MarksReviewModal } from "@/components/review/MarksReviewModal";
+import { VerificationChecklist } from "@/components/assessment-workspace/VerificationChecklist";
 import * as marksUploadsApi from "@/services/marksUploads";
 import type { QuestionRead, QuestionReplaceImpact } from "@/services/questions";
 import type { MarksUploadRead, MarksUploadResult, MarksReplaceImpact } from "@/services/marksUploads";
-import { QP_JOB_STEPS, getActiveJobForAssessment, qpJobResult } from "@/services/jobs";
+import { QP_JOB_STEPS, dismissJob, getActiveJobForAssessment, qpJobResult } from "@/services/jobs";
 import { getJobSnapshot, primeJob, useJob } from "@/hooks/useJob";
 
 const MARKS_VALIDATION_STEPS = [
@@ -56,8 +61,24 @@ interface UploadSectionProps {
   onQpReplaced: (questions: QuestionRead[], validation?: Record<string, unknown>) => void;
   onMarksUploaded: (result: MarksUploadResult) => void;
   onMarksReplaced: (result: MarksUploadResult) => void;
+  /** Sign-off of this assessment's question paper and marks (the page reads it; T2.4) */
+  review: AssessmentRead | null;
+  /** The class's course policy is verified: the gate for the QP (and for a marks-only assessment's marks) */
+  cpVerified: boolean;
+  /** Who verified the course policy and when, for the checklist */
+  cpDetail?: string;
+  /** The course policy review page */
+  cpReviewHref: string;
+  /** A review saved, verified or unlocked something: reload the statuses, questions and History */
+  onReviewChanged: (assessment: AssessmentRead | null) => void;
   hideQp?: boolean;
 }
+
+/** The verification part of the props, which the workspace page owns and the templates pass on (T2.4). */
+export type UploadWorkflowProps = Pick<
+  UploadSectionProps,
+  "review" | "cpVerified" | "cpDetail" | "cpReviewHref" | "onReviewChanged"
+>;
 
 export function UploadSection({
   assessmentId,
@@ -70,6 +91,11 @@ export function UploadSection({
   onQpReplaced,
   onMarksUploaded,
   onMarksReplaced,
+  review,
+  cpVerified,
+  cpDetail,
+  cpReviewHref,
+  onReviewChanged,
   hideQp = false,
 }: UploadSectionProps) {
   // ─── Initial Upload States ───
@@ -196,51 +222,16 @@ export function UploadSection({
   const [marksStepIdx, setMarksStepIdx] = useState(0);
   const [marksElapsedSeconds, setMarksElapsedSeconds] = useState(0);
 
-  // ─── Question Paper verification (Mark as verified / Reopen) ───
-  const [qpReview, setQpReview] = useState<Pick<
-    AssessmentRead,
-    "qp_review_status" | "qp_reviewed_by_name" | "qp_reviewed_at"
-  > | null>(null);
-  const [qpReviewSaving, setQpReviewSaving] = useState(false);
-  const [qpReviewError, setQpReviewError] = useState<string | null>(null);
-  const qpVerified = qpReview?.qp_review_status === "APPROVED";
-  const hasSavedQuestions = savedQuestions.length > 0;
-  // Changes whenever the saved question paper does (upload, replace)
-  const savedQpKey = savedQuestions[0]?.id ?? "";
-
-  // A new or replaced question paper starts as "Not verified": read it again
-  useEffect(() => {
-    if (hideQp || !hasSavedQuestions) return;
-    let ignore = false;
-    assessmentsApi
-      .getAssessment(assessmentId)
-      .then((assessment) => {
-        if (!ignore) setQpReview(assessment);
-      })
-      .catch(() => {
-        if (!ignore) setQpReview(null);
-      });
-    return () => {
-      ignore = true;
-    };
-  }, [assessmentId, hideQp, hasSavedQuestions, savedQpKey]);
-
-  const handleToggleQpVerified = async () => {
-    setQpReviewSaving(true);
-    setQpReviewError(null);
-    try {
-      const updated = qpVerified
-        ? await questionsApi.reopenQuestions(assessmentId)
-        : await questionsApi.approveQuestions(assessmentId);
-      setQpReview(updated);
-    } catch (err) {
-      setQpReviewError(
-        err instanceof ApiError ? err.message : "Could not update the verification status."
-      );
-    } finally {
-      setQpReviewSaving(false);
-    }
-  };
+  // ─── Verification: the QP review (T2.3) and marks review (T2.4) modals ───
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [marksReviewOpen, setMarksReviewOpen] = useState(false);
+  const qpReview = review;
+  const qpVerified = review?.qp_review_status === "APPROVED";
+  // Entered by hand (T2.5): a question set, possibly still empty
+  const qpManual = Boolean(review?.qp_manual_started_at);
+  const hasQuestionSet = savedQuestions.length > 0 || qpManual;
+  const marksVerified = review?.marks_review_status === "APPROVED";
+  const handleQpReviewChanged = (assessment: AssessmentRead | null) => onReviewChanged(assessment);
 
   // Timer for the marks validation progress state
   useEffect(() => {
@@ -352,6 +343,40 @@ export function UploadSection({
     setQpLoadError(null);
   };
 
+  /** "Dismiss": the failure is not shown again, here or after a reload (T2.5). */
+  const dismissFailedQpJob = async () => {
+    const id = qpTracked?.id;
+    if (id && !qpJobGoing) {
+      await dismissJob(id).catch(() => {
+        // Not reachable: hidden here, shown again after a reload
+      });
+    }
+    setInitialQpError(null);
+    setQpAiUnavailable(false);
+    forgetFailedQpJob();
+  };
+
+  // ─── Manual question paper (T2.5, DEC-73) ───
+  const [startingManualQp, setStartingManualQp] = useState(false);
+  const [manualQpError, setManualQpError] = useState<string | null>(null);
+  /** "Enter questions manually": an empty question set, filled in the review modal. */
+  const handleEnterQuestionsManually = async () => {
+    setStartingManualQp(true);
+    setManualQpError(null);
+    try {
+      const updated = await questionsApi.startManualQuestionPaper(assessmentId);
+      setInitialQpFile(null);
+      setInitialQpError(null);
+      forgetFailedQpJob();
+      onReviewChanged(updated);
+      setReviewOpen(true);
+    } catch (err) {
+      setManualQpError(err instanceof ApiError ? err.message : "Could not start the question paper.");
+    } finally {
+      setStartingManualQp(false);
+    }
+  };
+
   // ─── Initiate Replace Marks ───
   const handleInitiateReplaceMarks = async () => {
     setReplaceMarksWarningOpen(true);
@@ -401,8 +426,81 @@ export function UploadSection({
     }
   };
 
-  // Strict order: questions must be saved before marks can be extracted
-  const marksLocked = !hideQp && savedQuestions.length === 0;
+  // Strict order (T2.4, DEC-69): course policy -> question paper (extracted, verified) -> marks.
+  // A marks-only assessment needs only the course policy verified.
+  const marksLockReason: "cp" | "questions" | "qp" | null = hideQp
+    ? cpVerified
+      ? null
+      : "cp"
+    : savedQuestions.length === 0
+      ? "questions"
+      : !qpVerified
+        ? "qp"
+        : null;
+  // Marks already saved stay visible; only a new upload waits
+  const marksLocked = marksLockReason !== null && !latestMarksUpload;
+
+  const cpLink = (label: string) => (
+    <Link
+      href={cpReviewHref}
+      className="inline-flex items-center gap-1.5 rounded-lg border border-border/60 bg-white px-3 py-1.5 text-sm font-medium text-foreground hover:bg-secondary-bg"
+    >
+      <ClipboardCheck className="h-4 w-4" />
+      {label}
+    </Link>
+  );
+
+  const checklist = [
+    {
+      key: "cp",
+      label: "Course policy",
+      verified: cpVerified,
+      detail: cpDetail,
+      action: cpLink(cpVerified ? "Open" : "Review"),
+    },
+    ...(hideQp
+      ? []
+      : [
+          {
+            key: "qp",
+            label: "Question paper",
+            verified: qpVerified,
+            detail: verificationDetails(review?.qp_reviewed_by_name, review?.qp_reviewed_at),
+            action: (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 bg-white"
+                onClick={() => setReviewOpen(true)}
+                disabled={!hasQuestionSet}
+                title={!hasQuestionSet ? "Extract or enter the questions first" : undefined}
+              >
+                <ClipboardCheck className="h-4 w-4" />
+                {qpVerified ? "Open" : "Review"}
+              </Button>
+            ),
+          },
+        ]),
+    {
+      key: "marks",
+      label: "Marks",
+      verified: marksVerified,
+      detail: verificationDetails(review?.marks_reviewed_by_name, review?.marks_reviewed_at),
+      action: (
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-1.5 bg-white"
+          onClick={() => setMarksReviewOpen(true)}
+          disabled={!latestMarksUpload}
+          title={!latestMarksUpload ? "Extract the marks first" : undefined}
+        >
+          <ClipboardCheck className="h-4 w-4" />
+          {marksVerified ? "Open" : "Review"}
+        </Button>
+      ),
+    },
+  ];
 
   const isQpNameMatched =
     typedQpName.trim().toLowerCase() === assessmentName.trim().toLowerCase();
@@ -413,6 +511,8 @@ export function UploadSection({
         <FileUp className="h-5 w-5 text-foreground" />
         <h2 className="text-xl font-bold text-foreground font-heading">Upload Files</h2>
       </div>
+
+      <VerificationChecklist items={checklist} />
 
       <div className={`grid grid-cols-1 ${hideQp ? "" : "lg:grid-cols-2"} gap-6`}>
         {/* ─── Question Paper Card ─── */}
@@ -425,7 +525,7 @@ export function UploadSection({
                   Used to extract questions and map them to Course Outcomes.
                 </p>
               </div>
-              {savedQuestions.length > 0 ? (
+              {hasQuestionSet ? (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 shrink-0">
                   <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
                   Saved
@@ -443,7 +543,7 @@ export function UploadSection({
               ) : null}
             </div>
 
-            {savedQuestions.length === 0 && uploadingQp ? (
+            {!hasQuestionSet && uploadingQp ? (
               <div className="mt-4">
                 <JobProgress
                   icon={<FileText className="h-7 w-7 text-primary absolute" />}
@@ -453,7 +553,7 @@ export function UploadSection({
                   elapsedSeconds={qpJob.elapsedSeconds}
                 />
               </div>
-            ) : savedQuestions.length > 0 ? (
+            ) : hasQuestionSet ? (
               <div className="space-y-4 mt-4">
                 <div className="rounded-xl border border-border/60 bg-slate-50/80 p-4 space-y-2 text-sm">
                   <div className="flex items-center gap-2 font-medium text-slate-800">
@@ -463,23 +563,18 @@ export function UploadSection({
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Questions and Course Outcome mappings are saved. You can inspect them in the table below.
+                    {savedQuestions.length === 0
+                      ? "Entered by hand: add the questions, their marks and COs in Review question paper."
+                      : qpManual
+                        ? "Entered by hand. You can inspect the questions in the table below."
+                        : "Questions and Course Outcome mappings are saved. You can inspect them in the table below."}
                   </p>
-                  <div className="pt-1">
-                    <VerificationBadge
-                      verified={qpVerified}
-                      name={qpReview?.qp_reviewed_by_name}
-                      date={qpReview?.qp_reviewed_at}
-                    />
-                  </div>
+                  {!qpVerified && (
+                    <div className="pt-1">
+                      <VerificationBadge verified={false} />
+                    </div>
+                  )}
                 </div>
-
-                {qpReviewError && (
-                  <div className="flex items-center gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
-                    <AlertCircle className="h-4 w-4 shrink-0" />
-                    <span>{qpReviewError}</span>
-                  </div>
-                )}
 
                 {/* A replace is running in the background (also after coming back to this page) */}
                 {replacingQp && !replaceQpUploadOpen && (
@@ -504,39 +599,72 @@ export function UploadSection({
                       <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                       <span>Replacing the question paper failed: {replaceError}</span>
                     </div>
-                    <Button variant="outline" size="sm" onClick={forgetFailedQpJob}>
-                      Dismiss
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button variant="outline" size="sm" onClick={() => void handleInitiateReplaceQp()} className="bg-white">
+                        <UploadCloud className="h-4 w-4" />
+                        Upload again
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => void dismissFailedQpJob()}>
+                        <X className="h-4 w-4" />
+                        Dismiss
+                      </Button>
+                    </div>
                   </div>
                 )}
 
                 <div className="pt-2 flex flex-wrap items-center gap-3">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={handleInitiateReplaceQp}
-                    disabled={replacingQp}
-                    className="gap-2"
-                  >
-                    <UploadCloud className="h-4 w-4" />
-                    Replace
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleToggleQpVerified}
-                    disabled={qpReviewSaving}
-                    className="gap-2"
-                  >
-                    {qpReviewSaving ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : qpVerified ? (
-                      <RotateCcw className="h-4 w-4" />
-                    ) : (
-                      <BadgeCheck className="h-4 w-4" />
-                    )}
-                    {qpVerified ? "Reopen" : "Mark as verified"}
-                  </Button>
+                  {qpVerified ? (
+                    // Verified and locked: the badge opens the review read-only; no Replace
+                    <button
+                      type="button"
+                      onClick={() => setReviewOpen(true)}
+                      title="Open the verified question paper"
+                      className="rounded-full cursor-pointer transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    >
+                      <VerificationBadge
+                        verified
+                        name={qpReview?.qp_reviewed_by_name}
+                        date={qpReview?.qp_reviewed_at}
+                      />
+                    </button>
+                  ) : (
+                    <>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={handleInitiateReplaceQp}
+                        disabled={replacingQp}
+                        className="gap-2"
+                      >
+                        <UploadCloud className="h-4 w-4" />
+                        Replace
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setReviewOpen(true)}
+                        disabled={replacingQp}
+                        className="gap-2"
+                      >
+                        <ClipboardCheck className="h-4 w-4" />
+                        Review question paper
+                      </Button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : !cpVerified ? (
+              <div className="space-y-4">
+                <div className="flex flex-col items-center justify-center p-8 text-center rounded-lg border-2 border-dashed border-border/60 bg-secondary-bg">
+                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-white border border-border/40">
+                    <Lock className="h-6 w-6 text-gray-500" />
+                  </div>
+                  <p className="mb-1 text-sm font-medium text-gray-700">Verify the course policy first</p>
+                  <p className="mb-4 text-xs text-gray-500">
+                    Questions are tagged with the course policy&apos;s COs, so it has to be verified before a question
+                    paper is extracted.
+                  </p>
+                  {cpLink("Review course policy")}
                 </div>
               </div>
             ) : (
@@ -561,19 +689,55 @@ export function UploadSection({
                 {firstQpError && (
                   <div className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
                     <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <div className="space-y-1">
+                    <div className="space-y-2 min-w-0 flex-1">
                       {qpAiUnavailable && <p className="font-semibold">AI service unavailable</p>}
                       <p>{firstQpError}</p>
                       {qpAiUnavailable ? (
                         <p>Nothing was saved. Fix the above, then press Retry.</p>
                       ) : (
-                        !initialQpFile && <p>Nothing was saved. Choose the file again to retry.</p>
+                        !initialQpFile && <p>Nothing was saved. Choose the file again to upload it again, or enter the questions by hand.</p>
+                      )}
+                      {/* Shown until dismissed, also after a reload or in another browser (T2.5) */}
+                      {!qpAiUnavailable && qpTracked !== null && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => void handleEnterQuestionsManually()}
+                            disabled={startingManualQp}
+                            className="bg-white"
+                          >
+                            {startingManualQp ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
+                            Enter questions manually
+                          </Button>
+                          <Button variant="ghost" size="sm" onClick={() => void dismissFailedQpJob()}>
+                            <X className="h-4 w-4" />
+                            Dismiss
+                          </Button>
+                        </div>
                       )}
                     </div>
                   </div>
                 )}
 
-                <div className="flex justify-end pt-1">
+                {manualQpError && (
+                  <div role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                    <span>{manualQpError}</span>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap justify-end gap-2 pt-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={uploadingQp || startingManualQp}
+                    onClick={() => void handleEnterQuestionsManually()}
+                    className="gap-2"
+                  >
+                    {startingManualQp ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
+                    Enter questions manually
+                  </Button>
                   <Button
                     variant="primary"
                     size="sm"
@@ -638,18 +802,35 @@ export function UploadSection({
           </div>
 
           {marksLocked ? (
-            <div className="space-y-4 opacity-60">
-              <div className="flex flex-col items-center justify-center p-8 text-center rounded-lg border-2 border-dashed border-border/60 bg-white cursor-not-allowed">
+            <div className="space-y-4">
+              <div className="flex flex-col items-center justify-center p-8 text-center rounded-lg border-2 border-dashed border-border/60 bg-white">
                 <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-secondary-bg border border-border/40">
                   <Lock className="h-6 w-6 text-gray-500" />
                 </div>
-                <p className="mb-1 text-sm font-medium text-gray-700">Extract questions first</p>
-                <p className="text-xs text-gray-500">
-                  Student marks can be added once the questions are saved.
+                <p className="mb-1 text-sm font-medium text-gray-700">
+                  {marksLockReason === "cp"
+                    ? "Verify the course policy first"
+                    : marksLockReason === "qp"
+                      ? "Verify the question paper first"
+                      : "Extract questions first"}
                 </p>
+                <p className="mb-4 text-xs text-gray-500">
+                  {marksLockReason === "cp"
+                    ? "Marks are checked against the verified course policy."
+                    : marksLockReason === "qp"
+                      ? "Marks columns are matched to the verified questions."
+                      : "Student marks can be added once the questions are saved."}
+                </p>
+                {marksLockReason === "cp" && cpLink("Review course policy")}
+                {marksLockReason === "qp" && (
+                  <Button variant="outline" size="sm" className="gap-1.5 bg-white" onClick={() => setReviewOpen(true)}>
+                    <ClipboardCheck className="h-4 w-4" />
+                    Review question paper
+                  </Button>
+                )}
               </div>
 
-              <div className="flex justify-end pt-1">
+              <div className="flex justify-end pt-1 opacity-60">
                 <Button variant="primary" size="sm" disabled className="gap-2">
                   <FileUp className="h-4 w-4" />
                   Extract marks
@@ -687,16 +868,42 @@ export function UploadSection({
                 )}
               </div>
 
-              <div className="pt-2">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={handleInitiateReplaceMarks}
-                  className="gap-2"
-                >
-                  <UploadCloud className="h-4 w-4" />
-                  Replace
-                </Button>
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                {marksVerified ? (
+                  // Verified and locked: the badge opens the review read-only; no Replace
+                  <button
+                    type="button"
+                    onClick={() => setMarksReviewOpen(true)}
+                    title="Open the verified marks"
+                    className="rounded-full cursor-pointer transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    <VerificationBadge
+                      verified
+                      name={review?.marks_reviewed_by_name}
+                      date={review?.marks_reviewed_at}
+                    />
+                  </button>
+                ) : (
+                  <>
+                    {/* A disabled button gets no hover, so the tooltip sits on its wrapper */}
+                    <span title={marksLockReason === "qp" ? "Verify the question paper first" : marksLockReason === "cp" ? "Verify the course policy first" : undefined}>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={handleInitiateReplaceMarks}
+                        disabled={marksLockReason !== null}
+                        className="gap-2"
+                      >
+                        <UploadCloud className="h-4 w-4" />
+                        Replace
+                      </Button>
+                    </span>
+                    <Button variant="outline" size="sm" onClick={() => setMarksReviewOpen(true)} className="gap-2">
+                      <ClipboardCheck className="h-4 w-4" />
+                      Review marks
+                    </Button>
+                  </>
+                )}
               </div>
             </div>
           ) : (
@@ -745,6 +952,25 @@ export function UploadSection({
           )}
         </Card>
       </div>
+
+      {marksReviewOpen && (
+        <MarksReviewModal
+          assessmentId={assessmentId}
+          assessmentName={assessmentName}
+          onClose={() => setMarksReviewOpen(false)}
+          onChanged={(assessment) => onReviewChanged(assessment)}
+        />
+      )}
+
+      {reviewOpen && (
+        <QuestionPaperReviewModal
+          assessmentId={assessmentId}
+          assessmentName={assessmentName}
+          coursePolicyId={coursePolicyId}
+          onClose={() => setReviewOpen(false)}
+          onChanged={handleQpReviewChanged}
+        />
+      )}
 
       {/* ─── Replace Question Paper: what will be deleted + typed confirmation ─── */}
       <Modal

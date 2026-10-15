@@ -1,14 +1,18 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  PencilLine,
+  X,
   FileText,
   AlertCircle,
   Loader2,
   UploadCloud,
   RotateCcw,
   ShieldCheck,
-  BadgeCheck,
+  ClipboardCheck,
 } from "lucide-react";
 import { Card } from "@/components/shared/Card";
 import { Button } from "@/components/shared/Button";
@@ -19,8 +23,8 @@ import FileUpload from "@/components/shared/FileUpload";
 import { cn } from "@/lib/utils";
 import * as classesApi from "@/services/classes";
 import type { CoursePolicyReplaceImpact } from "@/services/classes";
-import * as coursePoliciesApi from "@/services/coursePolicies";
 import type { CoursePolicySummary } from "@/services/coursePolicies";
+import { coursePolicyReviewPath } from "@/lib/routes";
 import { VerificationBadge } from "@/components/shared/VerificationBadge";
 import { ApiError, isAiUnavailable } from "@/services/apiClient";
 import { outcomeFromCpResult, useData } from "@/components/providers/DataProvider";
@@ -31,10 +35,21 @@ import { CreatedAssessmentsList } from "./CreatedAssessmentsList";
 interface CoursePolicyPanelProps {
   classId: string;
   className?: string;
+  /** For the link to the review page */
+  courseSlug: string;
+  classSlug: string;
 }
 
-export function CoursePolicyPanel({ classId, className: propClassName }: CoursePolicyPanelProps) {
+export function CoursePolicyPanel({
+  classId,
+  className: propClassName,
+  courseSlug,
+  classSlug,
+}: CoursePolicyPanelProps) {
   const { classes } = useData();
+  const router = useRouter();
+  // "Enter manually" (T2.5): creating the empty course policy
+  const [startingManual, setStartingManual] = useState(false);
 
   const [policy, setPolicy] = useState<CoursePolicySummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -84,9 +99,6 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
       (jobFailed
         ? cpJob.job?.error || "Course Policy extraction failed."
         : cpJob.error);
-
-  // Mark as verified / Reopen
-  const [reviewSaving, setReviewSaving] = useState(false);
 
   useEffect(() => {
     let ignore = false;
@@ -205,27 +217,40 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
 
   const isVerified = policy?.review_status === "APPROVED";
 
-  const handleToggleVerified = async () => {
-    if (!policy) return;
-    setReviewSaving(true);
+  /** No policy yet: straight to choosing a file. With one, the replace warning comes first. */
+  const handleUpload = () => {
+    if (policy) {
+      void handleInitiateReplace();
+      return;
+    }
+    setFileToUpload(null);
+    setUploadError(null);
+    setAiUnavailable(false);
+    if (!extracting) cpJob.forget();
+    setUploadModalOpen(true);
+  };
+
+  /** "Enter manually" (T2.5, DEC-73): an empty course policy, filled in on the review page. */
+  const handleEnterManually = async () => {
+    setStartingManual(true);
     setError(null);
     try {
-      const updated = isVerified
-        ? await coursePoliciesApi.reopenCoursePolicy(policy.id)
-        : await coursePoliciesApi.approveCoursePolicy(policy.id);
-      setPolicy({
-        ...policy,
-        review_status: updated.review_status,
-        reviewed_by: updated.reviewed_by,
-        reviewed_by_name: updated.reviewed_by_name,
-        reviewed_at: updated.reviewed_at,
-      });
+      await classesApi.createManualCoursePolicy(classId);
+      cpJob.forget();
+      router.push(coursePolicyReviewPath(courseSlug, classSlug));
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not update the verification status.");
+      setError(err instanceof ApiError ? err.message : "Could not start the course policy.");
     } finally {
-      setReviewSaving(false);
+      setStartingManual(false);
     }
   };
+
+  const manualButton = (
+    <Button variant="outline" size="sm" onClick={() => void handleEnterManually()} disabled={startingManual} className="bg-white">
+      {startingManual ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
+      Enter manually
+    </Button>
+  );
 
   const formatDate = (isoString: string) => {
     if (!isoString) return "—";
@@ -269,16 +294,19 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
           </div>
         </div>
 
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={handleInitiateReplace}
-          disabled={extracting}
-          className="gap-2 shrink-0 self-start sm:self-auto"
-        >
-          <UploadCloud className="h-4 w-4" />
-          Replace course policy
-        </Button>
+        {/* A verified course policy is locked: no replace until an admin unlocks it (DEC-52) */}
+        {!isVerified && (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={handleUpload}
+            disabled={extracting}
+            className="gap-2 shrink-0 self-start sm:self-auto"
+          >
+            <UploadCloud className="h-4 w-4" />
+            {policy ? "Replace course policy" : "Upload course policy"}
+          </Button>
+        )}
       </div>
 
       {/* A replace is running in the background (also after coming back to this page) */}
@@ -303,13 +331,25 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
           <div className="flex items-start gap-2 min-w-0">
             <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
             <span>
-              Replacing the course policy failed: {extractionError} Your existing class data was not
-              modified or deleted.
+              {policy
+                ? `Replacing the course policy failed: ${extractionError} Your existing class data was not modified or deleted.`
+                : `Extracting the course policy failed: ${extractionError} Nothing was saved.`}
             </span>
           </div>
-          <Button variant="outline" size="sm" onClick={cpJob.forget} className="bg-white">
-            Dismiss
-          </Button>
+          {/* Shown until dismissed, also after a reload or in another browser (T2.5) */}
+          <div className="flex flex-wrap items-center gap-2">
+            {!isVerified && (
+              <Button variant="outline" size="sm" onClick={handleUpload} className="bg-white">
+                <UploadCloud className="h-4 w-4" />
+                Upload again
+              </Button>
+            )}
+            {!policy && manualButton}
+            <Button variant="ghost" size="sm" onClick={() => void cpJob.dismiss()}>
+              <X className="h-4 w-4" />
+              Dismiss
+            </Button>
+          </div>
         </div>
       )}
 
@@ -343,11 +383,7 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
                 >
                   {policy.status}
                 </span>
-                <VerificationBadge
-                  verified={isVerified}
-                  name={policy.reviewed_by_name}
-                  date={policy.reviewed_at}
-                />
+                {!isVerified && <VerificationBadge verified={false} />}
               </div>
               <p className="text-xs text-slate-600">
                 Uploaded {formatDate(policy.created_at)}
@@ -357,28 +393,42 @@ export function CoursePolicyPanel({ classId, className: propClassName }: CourseP
               <div className="text-xs font-mono text-slate-500">
                 Academic Year: {policy.academic_year}
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleToggleVerified}
-                disabled={reviewSaving}
-                className="gap-2 bg-white"
-              >
-                {reviewSaving ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : isVerified ? (
-                  <RotateCcw className="h-4 w-4" />
-                ) : (
-                  <BadgeCheck className="h-4 w-4" />
-                )}
-                {isVerified ? "Reopen" : "Mark as verified"}
-              </Button>
+              {/* Verifying happens at the end of the review page (DEC-49); once
+                  verified, the badge opens it read-only (DEC-52) */}
+              {isVerified ? (
+                <Link
+                  href={coursePolicyReviewPath(courseSlug, classSlug)}
+                  title="Open the verified course policy (read-only)"
+                  className="rounded-full transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                >
+                  <VerificationBadge verified name={policy.reviewed_by_name} date={policy.reviewed_at} />
+                </Link>
+              ) : (
+                <Link
+                  href={coursePolicyReviewPath(courseSlug, classSlug)}
+                  className={cn(
+                    "inline-flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium min-h-[36px]",
+                    "border border-border/60 bg-white text-foreground hover:bg-secondary-bg hover:border-border",
+                    "transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  )}
+                >
+                  <ClipboardCheck className="h-4 w-4" />
+                  Review course policy
+                </Link>
+              )}
             </div>
           </div>
         </div>
       ) : (
-        <div className="py-6 text-center text-slate-500 text-sm">
-          No Course Policy uploaded for this class.
+        <div className="py-6 text-center text-slate-500 text-sm space-y-3">
+          <p>No Course Policy for this class yet. Upload its PDF, or enter it by hand on the review page.</p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button variant="primary" size="sm" onClick={handleUpload} disabled={extracting}>
+              <UploadCloud className="h-4 w-4" />
+              Upload course policy
+            </Button>
+            {manualButton}
+          </div>
         </div>
       )}
 

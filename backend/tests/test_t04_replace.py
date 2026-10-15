@@ -16,7 +16,7 @@ backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
-from conftest import finish_job, make_assessment, make_class, make_course, make_questions
+from conftest import finish_job, make_assessment, make_class, make_course, make_questions, set_review
 from models import (
     Assessment,
     AttainmentCalculation,
@@ -56,6 +56,7 @@ def _setup_full_assessment_chain(db_session: Session):
         course_name="Replace Course",
         academic_year=cls.academic_year,
         status="VALID",
+        review_status="APPROVED",  # T2.4 gate: QP extraction needs a verified CP
     )
     db_session.add(cp)
     db_session.flush()
@@ -165,6 +166,7 @@ def test_qp_second_plain_upload_returns_409(client: TestClient, db_session: Sess
 def test_marks_second_plain_upload_returns_409(client: TestClient, db_session: Session):
     """If a marks upload exists, a plain upload -> 409 'This assessment already has a marks upload. Replace it instead.'"""
     cls, cp, cos, assessment, questions, student, mu, calc, rep = _setup_full_assessment_chain(db_session)
+    set_review(db_session, assessment_id=assessment.id, qp=True)  # T2.4 gates
 
     excel_data = make_excel_bytes([
         ["Roll No", "Student Name", "Q1", "Q2"],
@@ -236,6 +238,7 @@ def test_qp_replace_wipes_questions_marks_calc_reports(client: TestClient, db_se
 def test_marks_replace_wipes_marks_calc_reports_keeps_questions_students(client: TestClient, db_session: Session):
     """Marks replace (?replace=true): validate first; deletes marks, calc, reports; keeps students and questions; does NOT calculate."""
     cls, cp, cos, assessment, questions, student, mu, calc, rep = _setup_full_assessment_chain(db_session)
+    set_review(db_session, assessment_id=assessment.id, qp=True)  # T2.4 gates
 
     # Check replace-impact endpoint first
     impact_res = client.get(f"/api/v1/assessments/{assessment.id}/marks/replace-impact")
@@ -278,6 +281,7 @@ def test_marks_replace_wipes_marks_calc_reports_keeps_questions_students(client:
 def test_generate_replaces_existing_calculation(client: TestClient, db_session: Session):
     """If a calculation already exists, running Generate replaces it and its reports atomically."""
     cls, cp, cos, assessment, questions, student, mu, calc, rep = _setup_full_assessment_chain(db_session)
+    set_review(db_session, assessment_id=assessment.id, qp=True, marks=True)  # T2.4 gates
 
     # Initial state: 1 calculation and 1 report
     assert db_session.query(AttainmentCalculation).filter(AttainmentCalculation.assessment_id == assessment.id).count() == 1
@@ -321,6 +325,7 @@ def test_failed_qp_replace_changes_nothing(client: TestClient, db_session: Sessi
 def test_failed_marks_replace_changes_nothing(client: TestClient, db_session: Session):
     """Failed marks validation during replace: error returned and old data preserved."""
     cls, cp, cos, assessment, questions, student, mu, calc, rep = _setup_full_assessment_chain(db_session)
+    set_review(db_session, assessment_id=assessment.id, qp=True)  # T2.4 gates
 
     # Q1 max_marks is 10.0, passing mark 99.0 should fail validation
     excel_data = make_excel_bytes([
@@ -364,6 +369,7 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(
         course_name="B06 Course",
         academic_year=cls.academic_year,
         status="VALID",
+        review_status="APPROVED",  # T2.4 gate: QP extraction needs a verified CP
     )
     db_session.add(cp)
     db_session.flush()
@@ -372,7 +378,7 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(
     db_session.add(co1)
     db_session.flush()
 
-    assessment = make_assessment(db_session, class_id=cls.id, name="B06 Exam")
+    assessment = make_assessment(db_session, class_id=cls.id, name="B06 Exam", qp_review_status="APPROVED")
     # QP has sub-questions Q1(a) and Q1(b)
     q1a = Question(
         assessment_id=assessment.id,
@@ -430,6 +436,7 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(
     db_session.flush()
 
     # 3. Calculate attainment -> must succeed and NOT double count marks
+    assessment.marks_review_status = "APPROVED"  # T2.4 gate: Generate needs verified marks
     calc = run_and_persist_attainment(
         db_session, default_user, assessment_id=assessment.id, marks_upload_id=mu2.id
     )

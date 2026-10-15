@@ -22,8 +22,13 @@ function formatDate(iso: string): string {
  * panel and the question paper card: green BadgeCheck = verified, grey
  * BadgeAlert = not verified.
  */
+/** "Name, Oct 15, 2026": who verified it and when, as the badge shows it. */
+export function verificationDetails(name?: string | null, date?: string | null): string {
+  return [name, date ? formatDate(date) : null].filter(Boolean).join(", ");
+}
+
 export function VerificationBadge({ verified, name, date, className }: VerificationBadgeProps) {
-  const details = [name, date ? formatDate(date) : null].filter(Boolean).join(", ");
+  const details = verificationDetails(name, date);
 
   return (
     <span

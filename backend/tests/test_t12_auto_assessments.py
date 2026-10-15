@@ -33,6 +33,7 @@ EXPECTED_CARDS = {
     "Class Test 2": ("Mid-Term", 10),
     "Mini Project": ("Project", 15),
     "Lab Exam + Viva": ("Lab Exam", 5),
+    "ICA (Internal Continuous Assessment)": ("ICA", 50),
     "TEE": ("Final Exam", 100),
 }
 
@@ -180,14 +181,17 @@ def test_type_mapping_uses_allowed_types_and_flags_unknown():
     assert assessment_type in ALLOWED_TYPES and flagged
 
 
-def test_scheme_totals_are_not_turned_into_cards():
+def test_scheme_totals_and_ica_get_cards():
     components, skipped = build_assessment_components([
         {"assessment_type": "Class test 1 and 2", "weightage": "20 Marks", "rules": ""},
         {"assessment_type": "ICA (Internal Continuous Assessment)", "weightage": "50 Marks", "rules": ""},
         {"assessment_type": "Total", "weightage": "150", "rules": ""},
     ])
-    assert [(c["name"], c["total_marks"]) for c in components] == [
-        ("Class Test 1", 10), ("Class Test 2", 10),
+    assert [(c["name"], c["type"], int(c["total_marks"])) for c in components] == [
+        ("Class Test 1", "Mid-Term", 10),
+        ("Class Test 2", "Mid-Term", 10),
+        ("ICA (Internal Continuous Assessment)", "ICA", 50),
+        ("Total", "ICA", 150),
     ]
-    assert skipped == ["ICA (Internal Continuous Assessment)", "Total"]
+    assert skipped == []
     assert build_assessment_components({}) == ([], [])

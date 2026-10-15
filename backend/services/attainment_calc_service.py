@@ -53,7 +53,7 @@ from modules.attainment.attainment_service import (
     normalize_question_id,
     _resolve_questions_against_marks,
 )
-from services import access, audit
+from services import access, audit, workflow
 from services.assessment_service import get_assessment
 from services.errors import CalculationFailureError, NotFoundError, OwnershipMismatchError
 from services.marks_upload_service import get_marks_upload
@@ -67,6 +67,8 @@ def run_and_persist_attainment(
     db: Session, user: User, *, assessment_id: UUID, marks_upload_id: UUID
 ) -> AttainmentCalculation:
     assessment = get_assessment(db, user, assessment_id)
+    # Gate (T2.4, DEC-69): verified course policy, question paper and marks
+    workflow.require_ready_to_generate(db, assessment)
     marks_upload = get_marks_upload(db, user, marks_upload_id)
     if marks_upload.assessment_id != assessment_id:
         raise OwnershipMismatchError(
@@ -80,7 +82,13 @@ def run_and_persist_attainment(
     question_by_norm_id = {normalize_question_id(q.question_no): q for q in questions}
     co_by_code: dict[str, CourseOutcome] = {}
     qp_questions = []
+    # A question with sub-parts is scored through them (DEC-67): only the
+    # leaves are questions to the engine (a marks column for the parent
+    # still resolves as the engine's "parent_collapsed" case)
+    parent_ids = {q.parent_question_id for q in questions if q.parent_question_id is not None}
     for q in questions:
+        if q.id in parent_ids:
+            continue
         co_ids = []
         for mapping in q.co_mappings:
             co_by_code[mapping.course_outcome.code] = mapping.course_outcome

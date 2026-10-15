@@ -27,7 +27,7 @@ if backend_dir not in sys.path:
 
 from models import Assessment, AuditLog, Class, Course, User
 from services import audit, report_service
-from tests.conftest import finish_cp_upload, finish_job, make_class, make_course, make_user
+from tests.conftest import finish_cp_upload, finish_job, make_class, make_course, make_user, set_review
 
 EXTRACTED_CP = {"raw_text": "Synthetic course policy text", "pages": [], "tables": []}
 EXTRACTED_QP = {"raw_text": "Synthetic QP"}
@@ -101,7 +101,10 @@ def workspace(client: TestClient, db_session: Session):
         db_session.query(Assessment).filter(Assessment.class_id == cls.id)
         .order_by(Assessment.name).first()
     )
+    # T2.4 gate: extracted against a verified CP; back to draft for the CP audit tests
+    set_review(db_session, class_id=cls.id, cp=True)
     _upload_qp(client, assessment.id, policy_id)
+    set_review(db_session, class_id=cls.id, cp=False)
     return SimpleNamespace(cls=cls, policy_id=policy_id, assessment=assessment)
 
 
@@ -266,6 +269,7 @@ def test_qp_extract_and_replace_are_logged_by_the_worker_with_the_owner_as_actor
     # Ids and counts, not the questions themselves
     assert "Dijkstra" not in json.dumps(entry.after)
 
+    set_review(db_session, class_id=workspace.cls.id, cp=True)  # T2.4 gate
     _upload_qp(client, assessment.id, workspace.policy_id, replace=True)
     entry = _only(db_session, "qp.replace", entity_id=assessment.id)
     assert entry.actor_id == default_user.id
@@ -297,8 +301,8 @@ def test_failed_job_and_refused_request_write_no_entry(client: TestClient, db_se
 # 3. Verify / reopen
 # ══════════════════════════════════════════════════════════════════════════════
 
-def test_cp_and_qp_verify_and_reopen_each_write_one_entry(
-    client: TestClient, db_session: Session, default_user: User, workspace
+def test_cp_and_qp_verify_and_unlock_each_write_one_entry(
+    client: TestClient, client_for, db_session: Session, default_user: User, workspace
 ):
     policy, assessment = workspace.policy_id, workspace.assessment
 
@@ -309,21 +313,34 @@ def test_cp_and_qp_verify_and_reopen_each_write_one_entry(
     assert entry.summary == "Marked the course policy as verified"
     assert entry.actor_id == default_user.id
 
-    assert client.post(f"/api/v1/course-policies/{policy}/reopen").status_code == 200
-    entry = _only(db_session, "cp.reopen", class_id=workspace.cls.id)
-    assert (entry.before, entry.after) == ({"review_status": "APPROVED"}, {"review_status": "DRAFT"})
-    assert entry.summary == "Reopened the course policy (not verified)"
+    admin_user = make_user(db_session, role="ADMIN", full_name="Admin Person")
+    assert client_for(admin_user).post(f"/api/v1/course-policies/{policy}/unlock").status_code == 200
+    entry = _only(db_session, "cp.unlock", class_id=workspace.cls.id)
+    assert entry.before["review_status"] == "APPROVED"
+    assert entry.before["reviewed_by"] == str(default_user.id)
+    assert entry.after == {"review_status": "DRAFT"}
+    assert entry.summary == "Unlocked the course policy (not verified)"
+    assert entry.actor_id == admin_user.id
 
     assert client.post(f"/api/v1/assessments/{assessment.id}/questions/approve").status_code == 200
     entry = _only(db_session, "qp.verify", entity_id=assessment.id)
     assert entry.after == {"qp_review_status": "APPROVED"}
     assert entry.summary == f"Marked the question paper of {assessment.name} as verified"
 
-    assert client.post(f"/api/v1/assessments/{assessment.id}/questions/reopen").status_code == 200
-    entry = _only(db_session, "qp.reopen", entity_id=assessment.id)
+    # Faculty reopen is refused and logs nothing (T2.3); an admin unlock is logged
+    assert client.post(f"/api/v1/assessments/{assessment.id}/questions/reopen").status_code == 409
+    assert client.post(f"/api/v1/assessments/{assessment.id}/questions/unlock").status_code == 404
+    assert client_for(admin_user).post(f"/api/v1/assessments/{assessment.id}/questions/unlock").status_code == 200
+    entry = _only(db_session, "qp.unlock", entity_id=assessment.id)
+    assert entry.entity_type == "assessment"
+    assert entry.class_id == workspace.cls.id
+    assert entry.before["qp_review_status"] == "APPROVED"
+    assert entry.before["qp_reviewed_by"] == str(default_user.id)
     assert entry.after == {"qp_review_status": "DRAFT"}
-    assert entry.summary == f"Reopened the question paper of {assessment.name} (not verified)"
-    assert entry.actor_id == default_user.id
+    assert entry.summary == f"Unlocked the question paper of {assessment.name} (not verified)"
+    assert entry.actor_id == admin_user.id
+    db_session.expire_all()
+    assert db_session.query(AuditLog).filter(AuditLog.action == "qp.reopen").count() == 0
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -337,6 +354,9 @@ def test_marks_attainment_and_report_each_write_one_entry_without_mark_data(
     (tmp_path / "reports").mkdir()
     assessment = workspace.assessment
     marks_url = f"/api/v1/assessments/{assessment.id}/marks-uploads"
+    # T2.4 gates: verified CP and QP before marks
+    set_review(db_session, class_id=workspace.cls.id, cp=True)
+    assert client.post(f"/api/v1/assessments/{assessment.id}/questions/approve").status_code == 200
 
     uploaded = client.post(marks_url, files=_marks_xlsx(MARKS_ROWS))
     assert uploaded.status_code == 201, uploaded.text
@@ -347,6 +367,12 @@ def test_marks_attainment_and_report_each_write_one_entry_without_mark_data(
     assert entry.after["marks_upload_id"] == upload_id
     assert (entry.after["students"], entry.after["marks"]) == (2, 4)
     assert entry.before is None
+
+    # Verified marks: one marks.verify entry, then Generate is allowed
+    assert client.post(f"/api/v1/assessments/{assessment.id}/marks/approve").status_code == 200
+    entry = _only(db_session, "marks.verify", entity_id=assessment.id)
+    assert (entry.before, entry.after) == ({"marks_review_status": "DRAFT"}, {"marks_review_status": "APPROVED"})
+    assert entry.summary == f"Marked the marks of {assessment.name} as verified"
 
     generated = client.post(
         f"/api/v1/assessments/{assessment.id}/attainment-calculations", json={"marks_upload_id": upload_id}
@@ -369,6 +395,8 @@ def test_marks_attainment_and_report_each_write_one_entry_without_mark_data(
     assert entry.summary == f"Downloaded the attainment report of {assessment.name}"
     assert str(entry.request_id) == downloaded.headers["X-Request-ID"]
 
+    # Verified marks are locked (T2.4); straight back to draft so the replace's own entry is checked
+    set_review(db_session, assessment_id=assessment.id, marks=False)
     replaced = client.post(marks_url + "?replace=true", files=_marks_xlsx(MARKS_ROWS + [["STU-003", "Carol Secret", 1, 1]]))
     assert replaced.status_code == 201, replaced.text
     entry = _only(db_session, "marks.replace", entity_id=assessment.id)

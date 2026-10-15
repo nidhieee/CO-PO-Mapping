@@ -3,6 +3,7 @@ import logging
 import config  # noqa: F401  (loads the root .env before anything reads os.environ)
 
 from fastapi import APIRouter, Depends, FastAPI, Request, UploadFile, File, HTTPException
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
@@ -26,6 +27,7 @@ from services.errors import (
     CalculationFailureError,
     ConflictError,
     DatabaseUnavailableError,
+    InvalidInputError,
     LLMUnavailableError,
     NotFoundError,
     OwnershipMismatchError,
@@ -65,6 +67,7 @@ app.include_router(api_router, prefix="/api/v1", dependencies=[Depends(current_u
 _SERVICE_ERROR_STATUS = {
     NotFoundError: 404,
     ConflictError: 409,
+    InvalidInputError: 422,
     OwnershipMismatchError: 409,
     UnsupportedFileTypeError: 415,
     ParsingFailureError: 422,
@@ -84,10 +87,10 @@ async def service_error_handler(request: Request, exc: ServiceError) -> JSONResp
     status_code = _SERVICE_ERROR_STATUS.get(type(exc), 400)
     if status_code >= 500:
         logger.error("%s on %s: %s", type(exc).__name__, request.url.path, exc.message)
-    return JSONResponse(
-        status_code=status_code,
-        content={"error": {"type": type(exc).__name__, "message": exc.message}},
-    )
+    error = {"type": type(exc).__name__, "message": exc.message}
+    if exc.details is not None:
+        error["details"] = jsonable_encoder(exc.details)
+    return JSONResponse(status_code=status_code, content={"error": error})
 
 
 @app.exception_handler(HTTPException)

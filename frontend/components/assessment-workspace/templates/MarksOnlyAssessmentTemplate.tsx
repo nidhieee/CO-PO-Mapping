@@ -1,6 +1,6 @@
 "use client";
 
-import { UploadSection } from "@/components/assessment-workspace/UploadSection";
+import { UploadSection, type UploadWorkflowProps } from "@/components/assessment-workspace/UploadSection";
 import { EqualDistributionCard } from "./EqualDistributionCard";
 import type { MarksUploadRead, MarksUploadResult } from "@/services/marksUploads";
 
@@ -16,6 +16,7 @@ interface MarksOnlyAssessmentTemplateProps {
   } | null;
   onMarksUploaded: (result: MarksUploadResult) => void;
   onMarksReplaced: (result: MarksUploadResult) => void;
+  workflow: UploadWorkflowProps;
 }
 
 export function MarksOnlyAssessmentTemplate({
@@ -26,6 +27,7 @@ export function MarksOnlyAssessmentTemplate({
   marksSummary,
   onMarksUploaded,
   onMarksReplaced,
+  workflow,
 }: MarksOnlyAssessmentTemplateProps) {
   return (
     <div className="space-y-6">
@@ -40,6 +42,7 @@ export function MarksOnlyAssessmentTemplate({
         onQpReplaced={() => {}}
         onMarksUploaded={onMarksUploaded}
         onMarksReplaced={onMarksReplaced}
+        {...workflow}
         hideQp={true}
       />
       <EqualDistributionCard />

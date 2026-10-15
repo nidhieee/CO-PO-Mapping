@@ -188,18 +188,22 @@ info(
   `Starting backend on ${BACKEND_URL}, the extraction worker and frontend on ${FRONTEND_URL} (Ctrl+C stops all three)`
 );
 
+// UTF-8 for Python's own I/O, so text such as "−" or "≤" in a document can never
+// crash the backend or the worker on a Windows console (cp1252) — QF-6
+const pythonEnv = { ...process.env, PYTHONUNBUFFERED: "1", PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" };
+
 start(
   "backend",
   colour.cyan,
   config.PYTHON,
   ["-m", "uvicorn", "main:app", "--reload", "--port", config.BACKEND_PORT],
-  { cwd: BACKEND_DIR, env: { ...process.env, PYTHONUNBUFFERED: "1" } }
+  { cwd: BACKEND_DIR, env: pythonEnv }
 );
 
 // Runs the queued Course Policy / Question Paper extractions, one at a time
 start("worker", colour.blue, config.PYTHON, ["-m", "worker"], {
   cwd: BACKEND_DIR,
-  env: { ...process.env, PYTHONUNBUFFERED: "1" },
+  env: pythonEnv,
 });
 
 const frontendEnv = { ...process.env, PORT: config.FRONTEND_PORT };

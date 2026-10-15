@@ -9,7 +9,7 @@ No table is created and no query is run by importing this package; it
 only declares the ORM mappings.
 """
 
-from models.assessment import Assessment, Question, QuestionCOMapping
+from models.assessment import Assessment, Question, QuestionCOMapping, QuestionGroup
 from models.audit_log import AuditLog
 from models.attainment import AttainmentCalculation, COAttainment, QuestionAttainment
 from models.course import Class, Course
@@ -49,6 +49,7 @@ __all__ = [
     "Question",
     "QuestionAttainment",
     "QuestionCOMapping",
+    "QuestionGroup",
     "Report",
     "Student",
     "StudentMark",

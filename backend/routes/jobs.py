@@ -41,10 +41,29 @@ def get_job(job_id: UUID, db: Session = Depends(get_db), user: User = Depends(cu
     return to_job_read(job_service.get_job(db, user, job_id))
 
 
+@router.post(
+    "/jobs/{job_id}/dismiss", response_model=JobRead,
+    summary="Dismiss a failed job",
+    description=(
+        "Hides a failed extraction: the active-job endpoints stop returning it (T2.5). "
+        "Same access as `GET /jobs/{id}` (anyone else 404); 409 while the job is still "
+        "queued or running."
+    ),
+)
+def dismiss_job(job_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)) -> JobRead:
+    job = job_service.dismiss_job(db, user, job_id)
+    db.commit()
+    return to_job_read(job)
+
+
 @router.get(
     "/classes/{class_id}/jobs/active", response_model=Optional[JobRead],
     summary="Get a class's active Course Policy job",
-    description="The queued or running Course Policy extraction of this class, or `null`.",
+    description=(
+        "The queued or running Course Policy extraction of this class; else its latest "
+        "failed one that is not dismissed and finished after the class's current course "
+        "policy was saved (T2.5); else `null`."
+    ),
 )
 def get_active_class_job(
     class_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)
@@ -56,7 +75,11 @@ def get_active_class_job(
 @router.get(
     "/assessments/{assessment_id}/jobs/active", response_model=Optional[JobRead],
     summary="Get an assessment's active Question Paper job",
-    description="The queued or running Question Paper extraction of this assessment, or `null`.",
+    description=(
+        "The queued or running Question Paper extraction of this assessment; else its latest "
+        "failed one that is not dismissed and finished after the current question paper "
+        "(its newest question, or the start of manual entry; T2.5); else `null`."
+    ),
 )
 def get_active_assessment_job(
     assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)

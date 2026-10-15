@@ -17,12 +17,16 @@ const API_BASE_URL = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://127.0.0.1:
 export class ApiError extends Error {
   status: number;
   type: string;
+  /** `error.details` of the response, when the backend sent one (e.g. the
+   * validation errors that refused a verify). */
+  details: unknown;
 
-  constructor(status: number, type: string, message: string) {
+  constructor(status: number, type: string, message: string, details?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.type = type;
+    this.details = details;
   }
 }
 
@@ -59,11 +63,13 @@ async function authorizedFetch(path: string, init: RequestInit = {}): Promise<Re
 async function parseErrorResponse(response: Response): Promise<ApiError> {
   let type = "HTTPError";
   let message = `Request failed with status ${response.status}`;
+  let details: unknown;
   try {
     const body = await response.json();
     if (body?.error?.message) {
       message = body.error.message;
       type = body.error.type || type;
+      details = body.error.details;
     } else if (body?.detail) {
       // FastAPI's default HTTPException shape ...
       if (typeof body.detail === "string") {
@@ -78,7 +84,7 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
   } catch {
     // Response body wasn't JSON — keep the generic message.
   }
-  return new ApiError(response.status, type, message);
+  return new ApiError(response.status, type, message, details);
 }
 
 /** The backend's 403 for a user who still has a temporary password: every
@@ -136,8 +142,17 @@ export function apiPatch<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
-export function apiDelete(path: string): Promise<void> {
-  return request<void>(path, { method: "DELETE" });
+export function apiPut<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** DELETE; `T` for the few deletes that answer with a body. */
+export function apiDelete<T = void>(path: string): Promise<T> {
+  return request<T>(path, { method: "DELETE" });
 }
 
 export function apiUpload<T>(path: string, file: File, fileFieldName = "file"): Promise<T> {

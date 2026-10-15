@@ -8,6 +8,8 @@ import {
   UploadCloud,
   ArrowRight,
   RotateCcw,
+  PencilLine,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/shared/Button";
 import { Modal, ModalError } from "@/components/shared/Modal";
@@ -20,7 +22,8 @@ import { outcomeFromCpResult, useData } from "@/components/providers/DataProvide
 import { useClassPolicyJob } from "@/hooks/useClassPolicyJob";
 import { CP_JOB_STEPS, cpJobResult } from "@/services/jobs";
 import { ApiError, isAiUnavailable } from "@/services/apiClient";
-import { classPath } from "@/lib/routes";
+import { classPath, coursePolicyReviewPath } from "@/lib/routes";
+import { createManualCoursePolicy } from "@/services/classes";
 import { DisplayNameChoice } from "@/components/shared/DisplayNameChoice";
 import { ABBREVIATION_MAX_LENGTH, type DisplayNameChoice as DisplayChoice } from "@/lib/displayName";
 import { CreatedAssessmentsList } from "@/components/class-dashboard/CreatedAssessmentsList";
@@ -65,7 +68,7 @@ export function AddClassModal({
   initialStep = 1,
 }: AddClassModalProps) {
   const router = useRouter();
-  const { classes, createDraftClass, updateClass, deleteClass } = useData();
+  const { classes, createDraftClass, updateClass, deleteClass, refreshCourse } = useData();
 
   // Wizard state: 1 = Class details, 2 = Course policy
   const [step, setStep] = useState<1 | 2>(initialStep);
@@ -89,6 +92,8 @@ export function AddClassModal({
   const [uploadError, setUploadError] = useState<string | null>(null);
   // The upload was refused because Ollama is not running / the model is missing (HTTP 503)
   const [aiUnavailable, setAiUnavailable] = useState(false);
+  // "Enter manually" (T2.5): creating the empty course policy
+  const [startingManual, setStartingManual] = useState(false);
 
   // Step 2: the background extraction job of this draft class. Also picks up
   // a job that was already running when the dialog was opened again.
@@ -371,6 +376,39 @@ export function AddClassModal({
     cpJob.forget();
   };
 
+  /** "Upload again": back to choosing a file (the failure stays on record until dismissed). */
+  const handleUploadAgain = handleChooseAnotherFile;
+
+  /** "Dismiss": the failure is not shown again, here or after a reload (T2.5). */
+  const handleDismissFailure = async () => {
+    setPolicyFile(null);
+    setUploadError(null);
+    setAiUnavailable(false);
+    await cpJob.dismiss();
+  };
+
+  /** "Enter manually" (T2.5, DEC-73): an empty course policy, filled in on the review page; the class becomes active. */
+  const handleEnterManually = async () => {
+    if (!draftClass) return;
+    setStartingManual(true);
+    setUploadError(null);
+    try {
+      await createManualCoursePolicy(draftClass.id);
+      const classSlug = draftClass.class_slug;
+      cpJob.forget();
+      await refreshCourse(courseId, draftClass.id).catch(() => {
+        // The page reads the class again when it opens
+      });
+      resetForm();
+      onClose();
+      if (classSlug) router.push(coursePolicyReviewPath(courseSlug, classSlug));
+    } catch (err) {
+      setUploadError(err instanceof ApiError ? err.message : "Could not start the course policy.");
+    } finally {
+      setStartingManual(false);
+    }
+  };
+
   const handleOpenClass = () => {
     const classSlug = draftClass?.class_slug;
     cpJob.forget();
@@ -450,8 +488,19 @@ export function AddClassModal({
         </div>
         {extractionError ? (
           <>
-            <Button type="button" variant="outline" onClick={handleChooseAnotherFile}>
-              Choose Another File
+            {jobFailed && (
+              <Button type="button" variant="ghost" onClick={() => void handleDismissFailure()}>
+                <X className="h-4 w-4" />
+                Dismiss
+              </Button>
+            )}
+            <Button type="button" variant="outline" onClick={() => void handleEnterManually()} disabled={startingManual}>
+              {startingManual ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
+              Enter manually
+            </Button>
+            <Button type="button" variant="outline" onClick={handleUploadAgain}>
+              <UploadCloud className="h-4 w-4" />
+              Upload again
             </Button>
             {/* After a reload the browser no longer has the file: it must be chosen again */}
             {policyFile && (
@@ -462,6 +511,11 @@ export function AddClassModal({
             )}
           </>
         ) : (
+          <>
+          <Button type="button" variant="outline" onClick={() => void handleEnterManually()} disabled={startingManual}>
+            {startingManual ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
+            Enter manually
+          </Button>
           <Button
             type="button"
             variant="primary"
@@ -471,6 +525,7 @@ export function AddClassModal({
             <UploadCloud className="h-4 w-4" />
             Extract &amp; Activate Class
           </Button>
+          </>
         )}
       </>
     );
@@ -623,8 +678,8 @@ export function AddClassModal({
               }
             />
             <p className="text-xs text-gray-500">
-              Class &ldquo;{draftClass?.class_name}&rdquo; remains in draft state until a valid Course
-              Policy is extracted.
+              Class &ldquo;{draftClass?.class_name}&rdquo; remains in draft state until a Course Policy is
+              extracted or entered manually. This failure stays listed until you dismiss it.
             </p>
           </>
         ) : (
@@ -635,7 +690,8 @@ export function AddClassModal({
               </p>
               <p>
                 Upload the Course Policy PDF for this class. Once extracted successfully, the class
-                becomes active and ready for assessments.
+                becomes active and ready for assessments. No PDF, or it cannot be read? Choose
+                &ldquo;Enter manually&rdquo; and type it in on the review page.
               </p>
             </div>
 

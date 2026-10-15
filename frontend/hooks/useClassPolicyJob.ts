@@ -4,7 +4,7 @@ import { useCallback, useEffect } from "react";
 import { useData } from "@/components/providers/DataProvider";
 import { ApiError } from "@/services/apiClient";
 import { uploadCoursePolicy } from "@/services/classes";
-import { getActiveJobForClass } from "@/services/jobs";
+import { dismissJob, getActiveJobForClass } from "@/services/jobs";
 import { primeJob, useJob, type UseJobResult } from "./useJob";
 
 export interface ClassPolicyJob extends UseJobResult {
@@ -12,8 +12,10 @@ export interface ClassPolicyJob extends UseJobResult {
   jobId: string | null;
   /** Uploads the file and starts following its job. Rejects if the upload is refused. */
   start: (file: File) => Promise<void>;
-  /** Stops showing a finished job (e.g. before choosing another file). */
+  /** Stops showing a finished job here (e.g. before choosing another file). */
   forget: () => void;
+  /** Dismisses a failed job for good: not shown again after a reload or elsewhere (T2.5). */
+  dismiss: () => Promise<void>;
 }
 
 /**
@@ -68,5 +70,14 @@ export function useClassPolicyJob(classId: string | null): ClassPolicyJob {
     if (classId) clearClassPolicyJob(classId);
   }, [classId, clearClassPolicyJob]);
 
-  return { ...followed, jobId, start, forget };
+  const dismiss = useCallback(async () => {
+    if (jobId) {
+      await dismissJob(jobId).catch(() => {
+        // Could not reach the server: it is hidden here, and shows again after a reload
+      });
+    }
+    forget();
+  }, [jobId, forget]);
+
+  return { ...followed, jobId, start, forget, dismiss };
 }

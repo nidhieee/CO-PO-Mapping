@@ -57,3 +57,27 @@ class DashboardStats(BaseModel):
     total_classes: int = 0
     total_students: int = 0
     total_assessments: int = 0
+
+
+class ValidationIssue(BaseModel):
+    """One finding of a Course Policy / Question Paper check (T2.1)."""
+
+    code: str
+    message: str
+    # {"kind", "id", "label"} of the row it is about, or None
+    ref: Optional[dict[str, Any]] = None
+
+
+class ValidationReport(BaseModel):
+    """`errors` block verifying; `warnings` never do."""
+
+    errors: list[ValidationIssue] = []
+    warnings: list[ValidationIssue] = []
+
+
+class UnlockImpact(BaseModel):
+    """What an admin unlock deletes (T2.4, DEC-71): the attainment
+    calculations and reports built on the verified data."""
+
+    calculations: int = 0
+    reports: int = 0

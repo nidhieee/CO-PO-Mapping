@@ -46,6 +46,13 @@ export interface AssessmentRead {
   qp_reviewed_by: string | null;
   qp_reviewed_by_name: string | null;
   qp_reviewed_at: string | null;
+  /** Teacher sign-off on the marks (T2.4): "DRAFT" until verified; verified marks are locked */
+  marks_review_status: ReviewStatus;
+  marks_reviewed_by: string | null;
+  marks_reviewed_by_name: string | null;
+  marks_reviewed_at: string | null;
+  /** Set when the question paper is entered by hand (T2.5): it has a question set, maybe still empty */
+  qp_manual_started_at: string | null;
 }
 
 export interface AssessmentsFromCoursePolicyResult {

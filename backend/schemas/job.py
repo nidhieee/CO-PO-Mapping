@@ -36,6 +36,8 @@ class JobRead(BaseModel):
     created_at: datetime
     started_at: Optional[datetime] = None
     finished_at: Optional[datetime] = None
+    # A dismissed failure is no longer shown (T2.5)
+    dismissed_at: Optional[datetime] = None
     # Seconds since the upload (until it finished, once it has): the server's
     # own clock, so the UI's timer does not depend on the browser's
     elapsed_seconds: int = 0

@@ -1,5 +1,5 @@
 import { apiDelete, apiGet, apiPatch, apiPost, apiUpload } from "./apiClient";
-import type { CoursePolicySummary } from "./coursePolicies";
+import type { CoursePolicyRead, CoursePolicySummary } from "./coursePolicies";
 import type { JobAccepted } from "./jobs";
 
 export interface ClassCreate {
@@ -91,6 +91,12 @@ export function getCoursePolicyReplaceImpact(classId: string): Promise<CoursePol
  * the AI service is not running and 409 when the class already has one going. */
 export function uploadCoursePolicy(classId: string, file: File): Promise<JobAccepted> {
   return apiUpload(`/api/v1/classes/${classId}/course-policy`, file);
+}
+
+/** "Enter manually" (T2.5): an empty DRAFT course policy to fill in on the review page;
+ * activates a draft class. 409 if the class already has one. */
+export function createManualCoursePolicy(classId: string): Promise<CoursePolicyRead> {
+  return apiPost<CoursePolicyRead>(`/api/v1/classes/${classId}/course-policy/manual`);
 }
 
 export function listCoursePoliciesForClass(classId: string): Promise<CoursePolicySummary[]> {

@@ -14,7 +14,7 @@ if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
 from models import Assessment, Class, Course
-from models.slugs import RESERVED_COURSE_SLUGS, slugify, unique_slug
+from models.slugs import RESERVED_ASSESSMENT_SLUGS, RESERVED_COURSE_SLUGS, slugify, unique_slug
 from tests.conftest import make_assessment, make_class, make_course
 
 
@@ -107,6 +107,14 @@ def test_course_slug_never_shadows_a_frontend_route(db_session: Session):
     course = make_course(db_session, abbreviation="Dashboard")
     assert course.slug not in RESERVED_COURSE_SLUGS
     assert course.slug.startswith("dashboard-")
+
+
+def test_assessment_slug_never_shadows_the_course_policy_page(db_session: Session):
+    """/<course>/<class>/course-policy is the course policy review page (T2.2)."""
+    assert "course-policy" in RESERVED_ASSESSMENT_SLUGS
+    klass = make_class(db_session)
+    assessment = make_assessment(db_session, class_id=klass.id, name="Course Policy")
+    assert assessment.slug == "course-policy-2"
 
 
 def test_lookups_by_slug(client: TestClient, db_session: Session):

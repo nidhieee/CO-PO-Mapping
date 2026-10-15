@@ -43,3 +43,32 @@ class MarksReplaceImpact(BaseModel):
     calculations: int = 0
     reports: int = 0
 
+
+class MarksGridQuestion(BaseModel):
+    id: UUID
+    question_no: str
+    max_marks: float
+
+
+class MarksGridStudent(BaseModel):
+    id: UUID
+    identifier: str
+    name: str
+    # One value per question, in `questions` order; None = blank in the sheet
+    marks: list[Optional[float]]
+
+
+class MarksGridSummary(BaseModel):
+    students: int = 0
+    questions: int = 0
+    skipped_rows: int = 0
+    warnings: int = 0
+
+
+class MarksGrid(BaseModel):
+    """The latest marks upload as students × questions, read-only (T2.4)."""
+
+    marks_upload_id: Optional[UUID] = None
+    questions: list[MarksGridQuestion] = []
+    students: list[MarksGridStudent] = []
+    summary: MarksGridSummary = MarksGridSummary()

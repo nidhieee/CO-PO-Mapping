@@ -3,7 +3,7 @@
 Every CO, PO, PSO, CO-PO mapping cell and question keeps a small record of
 where its value came from, in a nullable JSONB `provenance` column:
 
-    {"method": "llm" | "regex" | "table" | "manual",
+    {"method": "llm" | "regex" | "table" | "manual" | "derived",
      "page": int | None,
      "source_text": str | None,      # at most 500 characters
      "original_value": <the value as first extracted>}
@@ -11,6 +11,11 @@ where its value came from, in a nullable JSONB `provenance` column:
 It is stored only: no API response includes it and the UI never shows it.
 It exists so later review / audit work (T2.x) can tell an edited value
 from the extracted one, and say which step produced it.
+
+Edits through the review APIs (T2.1) set "method" to "manual" and add
+"edited_by" (user id) and "edited_at"; `original_value` keeps the value as
+first extracted and is never overwritten. A row added by hand starts as
+"manual" with original_value None.
 
 The extraction pipeline (modules/cp, modules/qp) does not report which
 step produced each value, so `cp_methods` works it out by running the same
@@ -20,6 +25,7 @@ filled only where those helpers know them, otherwise None.
 """
 
 import logging
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from modules.cp import cp_service as cp_pipeline
@@ -32,6 +38,8 @@ METHOD_LLM = "llm"
 METHOD_REGEX = "regex"
 METHOD_TABLE = "table"
 METHOD_MANUAL = "manual"
+# A parent question added on save from its sub-parts' numbers (T2.3b)
+METHOD_DERIVED = "derived"
 
 SOURCE_TEXT_MAX = 500
 
@@ -51,6 +59,30 @@ def build(
         "page": page,
         "source_text": source_text,
         "original_value": original_value,
+    }
+
+
+def for_new_row(user) -> dict:
+    """Provenance of a row a teacher added by hand (T2.1)."""
+    return {**build(METHOD_MANUAL), **_edited_by(user)}
+
+
+def after_edit(current: Optional[dict], value_before_edit: Any, user) -> dict:
+    """Provenance of an existing row after a teacher edited it (T2.1).
+
+    Keeps the record's `original_value` (the value as first extracted), its
+    page and source text; only the method becomes "manual". A row saved
+    before provenance existed has none: the value it had before this first
+    edit is then the best "original" there is."""
+    if not current:
+        return {**build(METHOD_MANUAL, original_value=value_before_edit), **_edited_by(user)}
+    return {**current, "method": METHOD_MANUAL, **_edited_by(user)}
+
+
+def _edited_by(user) -> dict:
+    return {
+        "edited_by": str(user.id) if user is not None else None,
+        "edited_at": datetime.now(timezone.utc).isoformat(),
     }
 
 
@@ -123,3 +155,17 @@ def for_question(question: dict) -> dict:
             "co_ids": list(question.get("co_ids") or []),
         },
     )
+
+
+def for_derived_parent(heading: Optional[dict]) -> dict:
+    """Provenance of a parent question added on save because its sub-parts'
+    numbers name it (T2.3b); `heading` is what the pipeline returned for it
+    without marks, if anything."""
+    original = None
+    if heading:
+        original = {
+            "question_no": heading.get("question_no"),
+            "text": heading.get("text"),
+            "co_ids": list(heading.get("co_ids") or []),
+        }
+    return build(METHOD_DERIVED, original_value=original)

@@ -24,6 +24,7 @@ if backend_dir not in sys.path:
 from models import Assessment, Class, CourseOutcome, CoursePolicy, Job, Question, User
 from services import job_service, llm_health
 from tests.conftest import (
+    set_review,
     finish_cp_upload,
     finish_job,
     make_assessment,
@@ -53,10 +54,15 @@ def _post_qp(client: TestClient, assessment_id, course_policy_id, *, replace: bo
     )
 
 
-def _class_with_policy(db: Session, name: str = "T13 QP Class"):
-    """A class that already has a Course Policy (CO1, CO2) and one assessment."""
+def _class_with_policy(db: Session, name: str = "T13 QP Class", *, verified: bool = True):
+    """A class that already has a Course Policy (CO1, CO2) and one assessment.
+    Verified by default: a QP is only extracted against a verified CP (T2.4);
+    a verified CP cannot be replaced, so tests that post a CP pass False."""
     cls = make_class(db, class_name=name)
-    policy = CoursePolicy(class_id=cls.id, academic_year=cls.academic_year, status="VALID")
+    policy = CoursePolicy(
+        class_id=cls.id, academic_year=cls.academic_year, status="VALID",
+        review_status="APPROVED" if verified else "DRAFT",
+    )
     db.add(policy)
     db.flush()
     for code in ("CO1", "CO2"):
@@ -273,6 +279,10 @@ def test_failed_cp_extraction_fails_the_job_and_saves_nothing(
     assert list(job_tmp_dir.iterdir()) == []
     # Failed is final: the worker does not pick it up again, and a new upload is allowed
     assert run_worker() == 0
+    # T2.5: the failure stays visible (after a reload too) until it is dismissed
+    shown = client.get(f"/api/v1/classes/{cls.id}/jobs/active").json()
+    assert (shown["id"], shown["status"]) == (job["id"], "failed")
+    assert client.post(f"/api/v1/jobs/{job['id']}/dismiss").status_code == 200
     assert client.get(f"/api/v1/classes/{cls.id}/jobs/active").json() is None
     assert _post_cp(client, cls.id).status_code == 202
 
@@ -413,9 +423,12 @@ def test_second_qp_job_for_the_same_assessment_returns_409(client: TestClient, d
     assert _post_qp(client, other.id, policy.id).status_code == 202
 
     # While the class's Course Policy is being replaced, its assessments are about to go
-    cls2, policy2, assessment2 = _class_with_policy(db_session, "T13 CP Running")
+    cls2, policy2, assessment2 = _class_with_policy(db_session, "T13 CP Running", verified=False)
     assert _post_cp(client, cls2.id).status_code == 202
-    assert _post_qp(client, assessment2.id, policy2.id).status_code == 409
+    set_review(db_session, class_id=cls2.id, cp=True)  # past the T2.4 gate: the running job is the reason
+    refused = _post_qp(client, assessment2.id, policy2.id)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["message"] != "Verify the course policy first."
 
 
 def test_jobs_run_one_at_a_time_oldest_first(client: TestClient, db_session: Session):
@@ -561,7 +574,7 @@ def _session_factory(db: Session):
 # ══════════════════════════════════════════════════════════════════════════════
 
 def test_other_faculty_cannot_read_the_job(client: TestClient, client_for, db_session: Session):
-    cls, policy, assessment = _class_with_policy(db_session, "T13 Private")
+    cls, policy, assessment = _class_with_policy(db_session, "T13 Private", verified=False)
     cp_job = _post_cp(client, cls.id).json()["job_id"]
 
     other = client_for(make_user(db_session, full_name="Other Teacher"))

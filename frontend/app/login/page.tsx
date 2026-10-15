@@ -103,7 +103,7 @@ export default function LoginPage() {
   return (
     <main
       className={cn(
-        "flex min-h-screen flex-1 flex-col items-center justify-center bg-[#F3F4F6] px-4 py-10 font-body",
+        "flex min-h-screen flex-1 flex-col items-center justify-center bg-page px-4 py-10 font-body",
         leagueSpartan.variable,
         poppins.variable
       )}

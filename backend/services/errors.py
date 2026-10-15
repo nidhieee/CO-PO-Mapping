@@ -11,9 +11,12 @@ the client.
 class ServiceError(Exception):
     """Base class for all service-layer errors."""
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, *, details=None):
         super().__init__(message)
         self.message = message
+        # Optional structured detail for the client (e.g. the validation
+        # errors that block a verify), sent as error.details
+        self.details = details
 
 
 class NotFoundError(ServiceError):
@@ -24,6 +27,12 @@ class ConflictError(ServiceError):
     """The operation would violate a database constraint (e.g. a unique
     constraint, or a RESTRICT foreign key blocking a delete because
     dependent rows still exist)."""
+
+
+class InvalidInputError(ServiceError):
+    """The request is well-formed but refers to something it may not use,
+    e.g. tagging a question with a CO that is not in the class's course
+    policy, or an optional group whose "choose k" rule is impossible."""
 
 
 class OwnershipMismatchError(ServiceError):

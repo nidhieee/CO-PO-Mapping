@@ -141,6 +141,11 @@ export interface DataContextType {
   updateAssessment: (classId: string, assessment: Assessment) => Promise<void>;
   deleteAssessment: (classId: string, assessmentId: string) => Promise<void>;
   resetClassData: (classId: string) => void;
+  /** Loads one course again — its name, code and slug, its classes, the
+   * given class's assessments — plus the totals. Call after a change made
+   * elsewhere (e.g. a course policy edit that renamed the course, T2.2b),
+   * so cards, titles and breadcrumbs show it without a reload. */
+  refreshCourse: (courseId: string, classId?: string) => Promise<void>;
   /** Loads everything from the backend again. */
   reload: () => void;
 }
@@ -617,6 +622,39 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return () => stops.forEach((stop) => stop());
   }, [classPolicyJobs, applyClassPolicyResult]);
 
+  const refreshCourse = useCallback(async (courseId: string, classId?: string) => {
+    try {
+      const [courseRows, statsRow, classRows, assessmentRows] = await Promise.all([
+        coursesApi.listCourses(),
+        dashboardApi.getDashboardStats(),
+        classesApi.listClassesForCourse(courseId, { includeDrafts: true }),
+        classId ? assessmentsApi.listAssessmentsForClass(classId) : Promise.resolve(null),
+      ]);
+      const course = courseRows.find((c) => c.id === courseId);
+      // Set together, so a page following a new slug sees course and class at once
+      setCourses(courseRows.map(mapCourse));
+      setStats(statsRow);
+      if (course) {
+        setClasses((prev) => ({
+          ...prev,
+          [courseId]: {
+            course_code: course.code,
+            course_name: course.name,
+            course_slug: course.slug,
+            total_classes: course.class_count,
+            total_students: course.student_count,
+            classes: classRows.map(mapClass),
+          },
+        }));
+      }
+      if (classId && assessmentRows) {
+        setAssessments((prev) => ({ ...prev, [classId]: assessmentRows.map(mapAssessment) }));
+      }
+    } catch (err) {
+      console.error(`Failed to refresh course ${courseId}:`, err);
+    }
+  }, []);
+
   const resetClassData = useCallback((classId: string) => {
     setAssessments((prev) => ({
       ...prev,
@@ -648,6 +686,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         updateAssessment,
         deleteAssessment,
         resetClassData,
+        refreshCourse,
         reload,
       }}
     >
