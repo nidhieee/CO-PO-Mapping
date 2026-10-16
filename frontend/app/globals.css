@@ -2,8 +2,29 @@
 
 /* ─── Design System Tokens ─── */
 :root {
-  --color-primary: #890000;
+  /* Brand red. Every red in the app comes from this one token. */
+  --color-primary: #B22222;
+  /* Darker / lighter ends of the navbar and footer gradient */
+  --color-primary-deep: color-mix(in srgb, var(--color-primary), black 25%);
+  --color-primary-bright: color-mix(in srgb, var(--color-primary), white 10%);
+  /* Stats and info cards: the gradient runs from a darker shade of the
+     base (top-left) to the base itself (bottom-right) */
+  --color-card-dark: #334155;
+  --color-card-dark-deep: color-mix(in srgb, var(--color-card-dark), black 40%);
+  /* Course policy mapping grid: strength 1 / 2 / 3, all from the brand red */
+  --color-strength-1: color-mix(in srgb, var(--color-primary), white 85%);
+  --color-strength-2: color-mix(in srgb, var(--color-primary), white 55%);
+  --color-strength-3: var(--color-primary);
+  --color-accent-blue: #2457A7;
+  /* Status badges */
+  --color-active: #172B4D;
+  --color-verified: #216E39;
+  --color-verified-bg: #E6F4EA;
+  --color-unverified: #4B5563;
+  --color-unverified-bg: #F3F4F6;
   --color-background: #ffffff;
+  /* Behind the cards of every signed-in page (and the login page) */
+  --color-page: #F3F4F6;
   --color-secondary-bg: #f8f8f8;
   --color-border: #b1abab;
   --color-foreground: #1b1b1b;
@@ -11,7 +32,21 @@
 
 @theme inline {
   --color-primary: var(--color-primary);
+  --color-primary-deep: var(--color-primary-deep);
+  --color-primary-bright: var(--color-primary-bright);
+  --color-card-dark: var(--color-card-dark);
+  --color-card-dark-deep: var(--color-card-dark-deep);
+  --color-strength-1: var(--color-strength-1);
+  --color-strength-2: var(--color-strength-2);
+  --color-strength-3: var(--color-strength-3);
+  --color-accent-blue: var(--color-accent-blue);
+  --color-active: var(--color-active);
+  --color-verified: var(--color-verified);
+  --color-verified-bg: var(--color-verified-bg);
+  --color-unverified: var(--color-unverified);
+  --color-unverified-bg: var(--color-unverified-bg);
   --color-background: var(--color-background);
+  --color-page: var(--color-page);
   --color-secondary-bg: var(--color-secondary-bg);
   --color-border: var(--color-border);
   --color-foreground: var(--color-foreground);
@@ -113,7 +148,7 @@ html {
 /* ─── Themed Date Picker ─── */
 input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
-  /* Filter to approximately match #890000 (primary red) */
+  /* Filter that tints the native picker icon red */
   filter: invert(12%) sepia(50%) saturate(7499%) hue-rotate(351deg) brightness(96%) contrast(114%);
   opacity: 0.7;
   transition: opacity 0.2s, transform 0.1s;
@@ -160,3 +195,30 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   }
 }
 
+/* ─── Stats & Info Card Diagonal Gradient ─── */
+/* 135deg = towards the bottom-right: darkest at the top-left, the base colour at the bottom-right */
+.bg-card-dark-gradient {
+  background: linear-gradient(135deg, var(--color-card-dark-deep), var(--color-card-dark));
+}
+
+/* ─── Modal close (×) ─── */
+/* Hover is CSS only. Only the icon moves, and only its `transform` is
+   transitioned, so the red circle behind it is never repainted. */
+.modal-close-icon {
+  transition: transform 200ms ease-out;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+.modal-close-button:hover .modal-close-icon,
+.modal-close-button:focus-visible .modal-close-icon {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-close-icon {
+    transition: none;
+  }
+  .modal-close-button:hover .modal-close-icon,
+  .modal-close-button:focus-visible .modal-close-icon {
+    transform: none;
+  }
+}

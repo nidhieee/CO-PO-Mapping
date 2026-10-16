@@ -27,7 +27,7 @@ export function AcademicYearSection({
         className="group flex w-full items-start gap-3 rounded-lg py-2 text-left transition-colors hover:bg-secondary-bg/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer px-1"
         aria-expanded={expanded}
       >
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#890000]/10 text-[#890000] mt-0.5">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary mt-0.5">
           <CalendarDays className="h-5 w-5" />
         </div>
         <div className="flex flex-col flex-1">
@@ -37,7 +37,7 @@ export function AcademicYearSection({
             </h3>
             <ChevronDown
               className={cn(
-                "h-4 w-4 text-[#890000] group-hover:text-[#6a0000] transition-all duration-300 mt-0.5",
+                "h-4 w-4 text-primary group-hover:text-primary-deep transition-all duration-300 mt-0.5",
                 expanded && "rotate-180"
               )}
             />

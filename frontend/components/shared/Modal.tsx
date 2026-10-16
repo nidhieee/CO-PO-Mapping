@@ -11,13 +11,22 @@ const SIZES = {
   sm: "w-[min(95vw,440px)]", // confirmations
   md: "w-[min(95vw,600px)]", // forms and upload dialogs
   lg: "w-[min(95vw,960px)]", // multi-pane panels
+  full: "w-[95vw] sm:w-[90vw] h-[90vh]", // review workspaces (question paper review)
 } as const;
+
+// Open dialogs, innermost last: Escape closes only the top one, so a confirm
+// opened from inside a larger dialog does not close both
+const openDialogs: string[] = [];
 
 interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title: string;
   subtitle?: string;
+  /** Shown beside the title, e.g. a status badge */
+  titleExtra?: ReactNode;
+  /** A fixed band under the header that does not scroll with the body (e.g. a step bar) */
+  headerBelow?: ReactNode;
   size?: keyof typeof SIZES;
   /** Action buttons: secondary first, primary last. Wrap left-aligned extras in `mr-auto`. */
   footer?: ReactNode;
@@ -43,6 +52,8 @@ export function Modal({
   onClose,
   title,
   subtitle,
+  titleExtra,
+  headerBelow,
   size = "md",
   footer,
   onSubmit,
@@ -63,14 +74,25 @@ export function Modal({
   }, [isOpen]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    openDialogs.push(titleId);
+    return () => {
+      const index = openDialogs.lastIndexOf(titleId);
+      if (index >= 0) openDialogs.splice(index, 1);
+    };
+  }, [isOpen, titleId]);
+
+  useEffect(() => {
     if (!isOpen || disableClose) return;
     const handleKey = (e: KeyboardEvent) => {
-      // Open dropdowns / date pickers consume Escape first
-      if (e.key === "Escape" && !e.defaultPrevented) onClose();
+      // Open dropdowns / date pickers consume Escape first; only the top dialog closes
+      if (e.key === "Escape" && !e.defaultPrevented && openDialogs[openDialogs.length - 1] === titleId) {
+        onClose();
+      }
     };
     document.addEventListener("keydown", handleKey);
     return () => document.removeEventListener("keydown", handleKey);
-  }, [isOpen, disableClose, onClose]);
+  }, [isOpen, disableClose, onClose, titleId]);
 
   if (!isOpen) return null;
 
@@ -111,16 +133,22 @@ export function Modal({
       >
         <div className="shrink-0 px-6 py-5 border-b border-border/20 bg-white flex items-center justify-between gap-4">
           <div className="min-w-0">
-            <h2
-              id={titleId}
-              className="text-lg font-semibold font-heading text-foreground leading-snug break-words"
-            >
-              {title}
-            </h2>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2
+                id={titleId}
+                className="text-lg font-semibold font-heading text-foreground leading-snug break-words"
+              >
+                {title}
+              </h2>
+              {titleExtra}
+            </div>
             {subtitle && <p className="mt-0.5 text-sm text-gray-500">{subtitle}</p>}
           </div>
           <ModalCloseButton onClick={onClose} disabled={disableClose} />
         </div>
+        {headerBelow && (
+          <div className="shrink-0 border-b border-border/20 bg-white px-6 py-3">{headerBelow}</div>
+        )}
 
         {onSubmit ? (
           <form onSubmit={onSubmit} className="flex flex-col flex-1 min-h-0">

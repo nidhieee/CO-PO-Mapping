@@ -12,7 +12,10 @@ from alembic import context
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_ROOT))
 
-from config import get_database_url  # noqa: E402
+from config import get_database_url, load_root_env  # noqa: E402
+
+load_root_env()  # the single root .env; real environment variables win
+
 from database import Base  # noqa: E402
 import models  # noqa: E402,F401  (registers every model on Base.metadata)
 

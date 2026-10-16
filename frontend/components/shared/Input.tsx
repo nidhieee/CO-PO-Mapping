@@ -17,7 +17,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
             className="mb-1.5 block text-sm font-medium text-foreground"
           >
             {label}
-            {required && <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>}
+            {required && <span className="text-primary ml-1 text-[13px] align-top">*</span>}
           </label>
         )}
         <div className="relative">

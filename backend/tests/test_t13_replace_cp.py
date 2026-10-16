@@ -31,7 +31,9 @@ from models import (
 )
 from services import course_policy_service
 from services.errors import AIExtractionError
-from tests.conftest import make_assessment, make_class, make_course, make_questions
+from tests.conftest import (
+    finish_cp_upload, finish_job, make_assessment, make_class, make_course, make_questions,
+)
 
 
 def test_get_replace_impact_counts(client: TestClient, db_session: Session):
@@ -202,9 +204,9 @@ def test_replace_course_policy_wipes_all_dependent_data(client: TestClient, db_s
         fake_pdf = io.BytesIO(b"%PDF-1.4 fake pdf content")
         files = {"file": ("new_course_policy.pdf", fake_pdf, "application/pdf")}
         response = client.post(f"/api/v1/classes/{cls.id}/course-policy", files=files)
+        # The upload only queues a job (T1.3); the worker extracts and replaces
+        res_json = finish_cp_upload(client, response)
 
-    assert response.status_code == 201, response.text
-    res_json = response.json()
     assert res_json["course_policy"]["course_name"] == "New Replacement Course"
     assert res_json["course_policy"]["version"] == 1
     assert res_json["course_policy"]["is_active"] is True
@@ -250,9 +252,10 @@ def test_failed_extraction_leaves_all_data_intact(client: TestClient, db_session
         fake_pdf = io.BytesIO(b"%PDF-1.4 corrupt pdf content")
         files = {"file": ("corrupt.pdf", fake_pdf, "application/pdf")}
         response = client.post(f"/api/v1/classes/{cls.id}/course-policy", files=files)
+        job = finish_job(client, response)
 
-    assert response.status_code == 502
-    assert "Failed to parse PDF" in response.text
+    assert job["status"] == "failed"
+    assert "Failed to parse PDF" in job["error"]
 
     # Verify EVERYTHING remains intact
     assert db_session.query(CoursePolicy).filter(CoursePolicy.class_id == cls.id).count() == 1

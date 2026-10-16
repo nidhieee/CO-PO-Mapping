@@ -16,8 +16,10 @@ import { Plus } from "lucide-react";
 import { useSearch } from "@/hooks/useSearch";
 import type { Course } from "@/types/dashboard";
 import { useData, type CourseFormData } from "@/components/providers/DataProvider";
+import { useAuth } from "@/components/providers/AuthProvider";
 import { courseLabel } from "@/lib/displayName";
 import { DashboardLoader } from "@/components/dashboard/DashboardLoader";
+import { LoadErrorBanner } from "@/components/shared/LoadErrorBanner";
 import { cn } from "@/lib/utils";
 import "./dashboard.css";
 
@@ -34,7 +36,8 @@ const poppins = Poppins({
 
 export default function DashboardPage() {
   const greeting = useGreeting();
-  const { teacherProfile, courses, stats, loading, error, addCourse, updateCourse, deleteCourse } = useData();
+  const { user } = useAuth();
+  const { courses, stats, loading, error, reload, addCourse, updateCourse, deleteCourse } = useData();
   const { query, setQuery, filteredCourses } = useSearch(courses);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -78,11 +81,7 @@ export default function DashboardPage() {
       poppins.variable
     )}>
       <div className="w-full space-y-6 sm:space-y-8">
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {error && <LoadErrorBanner message={error} onRetry={reload} />}
         {/* Header */}
         <section className="mb-5">
           <PageHeader 
@@ -90,7 +89,7 @@ export default function DashboardPage() {
               <span className="uppercase text-3xl sm:text-4xl font-heading font-semibold text-foreground">
                 {greeting},{" "}
                 <span className="text-2xl sm:text-3xl text-primary font-body font-light normal-case tracking-normal">
-                  {teacherProfile.name}
+                  {user.full_name}
                 </span>
               </span>
             }
@@ -117,7 +116,7 @@ export default function DashboardPage() {
                 setEditingCourse(null);
                 setIsModalOpen(true);
               }}
-              className="transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-[#890000] hover:bg-[#890000]/90 text-white whitespace-nowrap"
+              className="transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-primary hover:bg-primary/90 text-white whitespace-nowrap"
             >
               <Plus className="h-4 w-4" />
               <span className="hidden sm:inline">Add Course</span>

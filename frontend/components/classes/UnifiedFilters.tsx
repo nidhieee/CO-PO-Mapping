@@ -62,15 +62,15 @@ export function UnifiedFilters({
         className={cn(
           "inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors duration-200 min-h-[44px]",
           open
-            ? "border-[#890000]/40 bg-[#890000]/5 text-[#890000]"
-            : "border-[#890000]/40 bg-white text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#890000]"
+            ? "border-primary/40 bg-primary/5 text-primary"
+            : "border-primary/40 bg-white text-gray-700 hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         )}
         aria-expanded={open}
       >
         <Filter className="h-4 w-4" />
         Filters
         {hasActiveFilters && (
-          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#890000] text-[9px] font-bold text-white">
+          <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-white">
             {[yearFilter !== "All Years", streamFilter !== "All Streams"].filter(Boolean).length}
           </span>
         )}
@@ -108,7 +108,7 @@ export function UnifiedFilters({
                 setYearFilter("All Years");
                 setStreamFilter("All Streams");
               }}
-              className="w-full rounded-lg border border-[#890000]/20 bg-[#890000]/5 px-4 py-2 text-sm font-medium text-[#890000] transition-colors hover:bg-[#890000] hover:text-white hover:border-[#890000] cursor-pointer"
+              className="w-full rounded-lg border border-primary/20 bg-primary/5 px-4 py-2 text-sm font-medium text-primary transition-colors hover:bg-primary hover:text-white hover:border-primary cursor-pointer"
             >
               Clear Filters
             </button>

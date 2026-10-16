@@ -16,7 +16,7 @@ backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
-from conftest import make_assessment, make_class, make_course, make_questions
+from conftest import finish_job, make_assessment, make_class, make_course, make_questions, set_review, template_file
 from models import (
     Assessment,
     AttainmentCalculation,
@@ -56,6 +56,7 @@ def _setup_full_assessment_chain(db_session: Session):
         course_name="Replace Course",
         academic_year=cls.academic_year,
         status="VALID",
+        review_status="APPROVED",  # T2.4 gate: QP extraction needs a verified CP
     )
     db_session.add(cp)
     db_session.flush()
@@ -165,6 +166,7 @@ def test_qp_second_plain_upload_returns_409(client: TestClient, db_session: Sess
 def test_marks_second_plain_upload_returns_409(client: TestClient, db_session: Session):
     """If a marks upload exists, a plain upload -> 409 'This assessment already has a marks upload. Replace it instead.'"""
     cls, cp, cos, assessment, questions, student, mu, calc, rep = _setup_full_assessment_chain(db_session)
+    set_review(db_session, assessment_id=assessment.id, qp=True)  # T2.4 gates
 
     excel_data = make_excel_bytes([
         ["Roll No", "Student Name", "Q1", "Q2"],
@@ -212,10 +214,11 @@ def test_qp_replace_wipes_questions_marks_calc_reports(client: TestClient, db_se
         files = {"file": ("new_qp.pdf", fake_pdf, "application/pdf")}
         params = {"course_policy_id": str(cp.id), "replace": "true"}
         response = client.post(f"/api/v1/assessments/{assessment.id}/questions", files=files, params=params)
+        # The upload only queues a job (T1.3); the worker extracts and replaces
+        job = finish_job(client, response)
 
-    assert response.status_code == 201, response.text
-    res_json = response.json()
-    assert len(res_json["questions"]) == 3
+    assert job["status"] == "succeeded", job
+    assert job["result"]["question_count"] == 3
 
     # Verify old dependent rows are wiped
     assert db_session.query(Question).filter(Question.assessment_id == assessment.id).count() == 3
@@ -235,6 +238,7 @@ def test_qp_replace_wipes_questions_marks_calc_reports(client: TestClient, db_se
 def test_marks_replace_wipes_marks_calc_reports_keeps_questions_students(client: TestClient, db_session: Session):
     """Marks replace (?replace=true): validate first; deletes marks, calc, reports; keeps students and questions; does NOT calculate."""
     cls, cp, cos, assessment, questions, student, mu, calc, rep = _setup_full_assessment_chain(db_session)
+    set_review(db_session, assessment_id=assessment.id, qp=True)  # T2.4 gates
 
     # Check replace-impact endpoint first
     impact_res = client.get(f"/api/v1/assessments/{assessment.id}/marks/replace-impact")
@@ -244,12 +248,10 @@ def test_marks_replace_wipes_marks_calc_reports_keeps_questions_students(client:
     assert impact_data["calculations"] == 1
     assert impact_data["reports"] == 1
 
-    excel_data = make_excel_bytes([
-        ["Roll No", "Student Name", "Q1", "Q2"],
-        ["STU-001", "Alice", 9.5, 8.5],
-        ["STU-002", "Bob", 7.0, 6.0],
-    ])
-    files = {"file": ("new_marks.xlsx", io.BytesIO(excel_data), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+    files = template_file(client, assessment.id, [
+        ["60001", "1", "Alice", 9.5, 8.5],
+        ["60002", "2", "Bob", 7.0, 6.0],
+    ], name="new_marks.xlsx")
 
     response = client.post(f"/api/v1/assessments/{assessment.id}/marks-uploads?replace=true", files=files)
     assert response.status_code == 201, response.text
@@ -267,7 +269,8 @@ def test_marks_replace_wipes_marks_calc_reports_keeps_questions_students(client:
 
     # Questions and students are PRESERVED
     assert db_session.query(Question).filter(Question.assessment_id == assessment.id).count() == 2
-    assert db_session.query(Student).filter(Student.class_id == cls.id).count() == 2  # Alice + Bob
+    # The earlier student (no SAP ID) stays; the template's two are added by SAP ID
+    assert db_session.query(Student).filter(Student.class_id == cls.id).count() == 3
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -277,6 +280,7 @@ def test_marks_replace_wipes_marks_calc_reports_keeps_questions_students(client:
 def test_generate_replaces_existing_calculation(client: TestClient, db_session: Session):
     """If a calculation already exists, running Generate replaces it and its reports atomically."""
     cls, cp, cos, assessment, questions, student, mu, calc, rep = _setup_full_assessment_chain(db_session)
+    set_review(db_session, assessment_id=assessment.id, qp=True, marks=True)  # T2.4 gates
 
     # Initial state: 1 calculation and 1 report
     assert db_session.query(AttainmentCalculation).filter(AttainmentCalculation.assessment_id == assessment.id).count() == 1
@@ -306,8 +310,10 @@ def test_failed_qp_replace_changes_nothing(client: TestClient, db_session: Sessi
         files = {"file": ("corrupt.pdf", fake_pdf, "application/pdf")}
         params = {"course_policy_id": str(cp.id), "replace": "true"}
         response = client.post(f"/api/v1/assessments/{assessment.id}/questions", files=files, params=params)
+        job = finish_job(client, response)
 
-    assert response.status_code == 502
+    assert job["status"] == "failed"
+    assert job["error"] == "LLM failed"
     # Verify everything was preserved
     assert db_session.query(Question).filter(Question.assessment_id == assessment.id).count() == 2
     assert db_session.query(MarksUpload).filter(MarksUpload.assessment_id == assessment.id).count() == 1
@@ -318,6 +324,7 @@ def test_failed_qp_replace_changes_nothing(client: TestClient, db_session: Sessi
 def test_failed_marks_replace_changes_nothing(client: TestClient, db_session: Session):
     """Failed marks validation during replace: error returned and old data preserved."""
     cls, cp, cos, assessment, questions, student, mu, calc, rep = _setup_full_assessment_chain(db_session)
+    set_review(db_session, assessment_id=assessment.id, qp=True)  # T2.4 gates
 
     # Q1 max_marks is 10.0, passing mark 99.0 should fail validation
     excel_data = make_excel_bytes([
@@ -351,7 +358,9 @@ def test_unique_constraint_assessment_question_no():
 # 7. Check T0.5's B-06: Parent question does not break UNIQUE or double-count
 # ══════════════════════════════════════════════════════════════════════════════
 
-def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(db_session: Session):
+def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(
+    db_session: Session, default_user
+):
     """B-06 parent question created for whole-question marks column does not break UNIQUE or double count."""
     cls = make_class(db_session, class_name="B06 Check Class")
     cp = CoursePolicy(
@@ -359,6 +368,7 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(db
         course_name="B06 Course",
         academic_year=cls.academic_year,
         status="VALID",
+        review_status="APPROVED",  # T2.4 gate: QP extraction needs a verified CP
     )
     db_session.add(cp)
     db_session.flush()
@@ -367,7 +377,7 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(db
     db_session.add(co1)
     db_session.flush()
 
-    assessment = make_assessment(db_session, class_id=cls.id, name="B06 Exam")
+    assessment = make_assessment(db_session, class_id=cls.id, name="B06 Exam", qp_review_status="APPROVED")
     # QP has sub-questions Q1(a) and Q1(b)
     q1a = Question(
         assessment_id=assessment.id,
@@ -399,6 +409,7 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(db
     # 1. Upload marks with whole-question column -> creates parent Question Q1
     mu, val = process_and_persist_marks_upload(
         db_session,
+        default_user,
         assessment_id=assessment.id,
         content=excel_bytes,
         filename="b06_marks.xlsx",
@@ -415,6 +426,7 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(db
     # 2. Replacing marks with the same whole-question column must NOT violate UNIQUE(assessment_id, question_no)
     mu2, val2 = process_and_persist_marks_upload(
         db_session,
+        default_user,
         assessment_id=assessment.id,
         content=excel_bytes,
         filename="b06_marks_replaced.xlsx",
@@ -423,7 +435,10 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(db
     db_session.flush()
 
     # 3. Calculate attainment -> must succeed and NOT double count marks
-    calc = run_and_persist_attainment(db_session, assessment_id=assessment.id, marks_upload_id=mu2.id)
+    assessment.marks_review_status = "APPROVED"  # T2.4 gate: Generate needs verified marks
+    calc = run_and_persist_attainment(
+        db_session, default_user, assessment_id=assessment.id, marks_upload_id=mu2.id
+    )
     db_session.flush()
 
     assert calc.status == "COMPLETED"

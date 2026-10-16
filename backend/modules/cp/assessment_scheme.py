@@ -21,7 +21,7 @@ from typing import Any, Optional
 QUESTION_PAPER_TYPES = ("Mid-Term", "Quiz", "Final Exam")
 MARKS_ONLY_TYPES = (
     "Project", "Assignment", "Lab Exam", "Presentation", "Research",
-    "Tutorial", "Practical", "Class Participation",
+    "Tutorial", "Practical", "Class Participation", "ICA",
 )
 ALLOWED_TYPES = QUESTION_PAPER_TYPES + MARKS_ONLY_TYPES
 FALLBACK_TYPE = "Mid-Term"
@@ -33,6 +33,7 @@ NO_SCHEME_WARNING = (
 # First match wins, so the more specific rules come first ("Lab Exam + Viva"
 # must not fall through to the generic "exam" rule).
 _TYPE_RULES: list[tuple[str, str]] = [
+    (r"\b(?:grand\s+)?total\b|\bica\b|internal\s+continuous\s+assessment|(?:internal|continuous)\s+assessment\b", "ICA"),
     (r"participation|attendance", "Class Participation"),
     (r"quiz", "Quiz"),
     (r"project", "Project"),
@@ -159,20 +160,20 @@ def build_assessment_components(scheme: Any) -> tuple[list[dict], list[str]]:
     skipped: list[str] = []
     seen: set[str] = set()
 
-    for item in scheme:
+    for index, item in enumerate(scheme):
         if not isinstance(item, dict):
             continue
         name = str(item.get("assessment_type") or item.get("tool") or item.get("name") or "").strip()
         if not name:
             continue
-        if _AGGREGATE_RE.match(name):
-            skipped.append(name)
-            continue
-
         weightage = str(item.get("weightage") or item.get("marks") or "")
         rules = str(item.get("rules") or "")
         raw, scaled = _parse_marks(weightage, rules)
-        assessment_type, flagged = map_assessment_type(name)
+        explicit_type = item.get("type") if isinstance(item, dict) else None
+        if explicit_type and explicit_type in ALLOWED_TYPES:
+            assessment_type, flagged = explicit_type, False
+        else:
+            assessment_type, flagged = map_assessment_type(name)
 
         names = _split_names(name, raw, rules)
         split = len(names) > 1
@@ -203,6 +204,7 @@ def build_assessment_components(scheme: Any) -> tuple[list[dict], list[str]]:
                 notes.append("Type guessed from the name — please check")
 
             components.append({
+                "scheme_index": index,
                 "name": tidy,
                 "type": assessment_type,
                 "total_marks": per_raw,

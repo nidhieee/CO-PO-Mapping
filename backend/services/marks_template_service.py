@@ -1,0 +1,617 @@
+"""Marks template download and strict template upload (T3.2 / T3.3, DEC-79–DEC-82).
+
+  * `build_marks_template` — GET /assessments/{id}/marks-template.xlsx: one
+    column per scorable (leaf) question of the verified question paper, in
+    paper order (marks-only assessments: one "Marks" column), signed _meta.
+  * `upload_marks_template` — POST /assessments/{id}/marks-uploads: only a
+    template AttainX made for this assessment, from the question paper as
+    it is verified now, is accepted. Every row is checked and every problem
+    reported with its cell; `dry_run` stops there, otherwise (no errors) the
+    students and marks are saved in the caller's transaction.
+
+Blank = not attempted (NULL), 0 = attempted and scored 0, AB = absent
+(NULL with student_marks.absent). Rows without a SAP ID and without marks
+are ignored. The file's Final column is never read; the app works it out
+(`final_score`). Students are keyed by SAP ID within the class (DEC-79).
+
+The old heuristic parser stays in marks_upload_service as an internal
+function; no route uses it.
+"""
+
+import concurrent.futures
+import re
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from typing import Optional
+from uuid import UUID
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+import config
+from models import Assessment, Class, Course, CoursePolicy, Document, MarksUpload, Question, Student, StudentMark, User
+from modules.marks import marks_template as tpl
+from services import audit, marks_review_service, workflow
+from services.assessment_service import get_assessment
+from services.errors import ConfigurationError, ConflictError, ParsingFailureError
+from services.file_utils import guess_mime_type, sha256_hex
+from services.marks_upload_service import (
+    _MARKS_DELETED_LABELS, _wipe_assessment_marks_and_dependents, get_replace_impact,
+)
+from services.review_validation import load_question_paper, question_paper_total
+
+NOT_TEMPLATE_MESSAGE = (
+    "This isn't the AttainX template for this assessment. Download the template and fill that in."
+)
+BAD_SIGNATURE_MESSAGE = (
+    "This template has been changed outside its marks cells or is damaged. "
+    "Download the template again and fill that in."
+)
+OTHER_ASSESSMENT_MESSAGE = (
+    "This template is for a different assessment. Download the template for this assessment and fill that in."
+)
+STALE_MESSAGE = "The question paper changed. Download a new template."
+STALE_MARKS_ONLY_MESSAGE = "The course policy changed. Download a new template."
+NO_MAX_MARKS_MESSAGE = "Set this assessment's max marks first, then download the template."
+
+# The question row that holds a marks-only assessment's marks (created on
+# the first upload; never shown as a question paper)
+MARKS_ONLY_FLAG = "marks_only_total"
+MARKS_ONLY_LABEL = "Marks"
+
+
+# ── What the template is made of ────────────────────────────────────────────
+
+@dataclass
+class _Paper:
+    spec: tpl.TemplateSpec
+    questions: list[Optional[Question]]   # per column; None = the marks-only column (not created yet)
+
+
+def _signing_key() -> str:
+    key = config.get_template_signing_key()
+    if not key:
+        raise ConfigurationError(
+            "Marks templates are not set up: TEMPLATE_SIGNING_KEY is missing from .env. Run `npm run setup`."
+        )
+    return key
+
+
+def _utc_text(moment: Optional[datetime]) -> str:
+    if moment is None:
+        return ""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).isoformat()
+
+
+def _verified_at(db: Session, assessment: Assessment) -> str:
+    """When what the template is built from was verified: the question
+    paper, or for a marks-only assessment the class's course policy."""
+    if workflow.is_marks_only(assessment):
+        return _utc_text(db.scalar(
+            select(CoursePolicy.reviewed_at).where(CoursePolicy.class_id == assessment.class_id).limit(1)
+        ))
+    return _utc_text(assessment.qp_reviewed_at)
+
+
+def _label(question_no: str) -> str:
+    text = (question_no or "").strip()
+    return f"Q{text}" if text[:1].isdigit() else text
+
+
+def _class_text(cls: Class) -> str:
+    parts = [cls.class_name]
+    if cls.division:
+        parts.append(f"Div {cls.division}")
+    if cls.semester:
+        parts.append(f"Sem {cls.semester}")
+    parts.append(cls.academic_year)
+    return " · ".join(p for p in parts if p)
+
+
+def _marks_only_question(db: Session, assessment_id: UUID) -> Optional[Question]:
+    return db.scalar(select(Question).where(
+        Question.assessment_id == assessment_id,
+        Question.raw_data[MARKS_ONLY_FLAG].astext == "true",
+    ))
+
+
+def _paper(db: Session, assessment: Assessment) -> _Paper:
+    cls = db.get(Class, assessment.class_id)
+    course = db.get(Course, cls.course_id)
+    common = dict(
+        assessment_id=str(assessment.id),
+        exam=assessment.name,
+        course=f"{course.name} ({course.code})",
+        class_text=_class_text(cls),
+        verified_at=_verified_at(db, assessment),
+    )
+    if workflow.is_marks_only(assessment):
+        if assessment.total_marks is None or Decimal(assessment.total_marks) <= 0:
+            raise ConflictError(NO_MAX_MARKS_MESSAGE)
+        total = Decimal(assessment.total_marks)
+        column = tpl.TemplateColumn(id=tpl.MARKS_ONLY_COLUMN_ID, label=MARKS_ONLY_LABEL, max_marks=total)
+        spec = tpl.TemplateSpec(total_marks=total, columns=[column], compulsory=[0], **common)
+        return _Paper(spec=spec, questions=[_marks_only_question(db, assessment.id)])
+
+    questions, groups = load_question_paper(db, assessment.id)
+    # Columns a legacy (pre-template) upload added for whole-question totals are not part of the paper
+    questions = [q for q in questions if not (q.raw_data or {}).get("is_parent_total")]
+    ids = {q.id for q in questions}
+    parent_of = {q.id: (q.parent_question_id if q.parent_question_id in ids else None) for q in questions}
+    with_children = {p for p in parent_of.values() if p is not None}
+    leaves = [q for q in questions if q.id not in with_children]
+
+    def top(q_id: UUID) -> UUID:
+        while parent_of.get(q_id) is not None:
+            q_id = parent_of[q_id]
+        return q_id
+
+    def lineage(q_id: UUID) -> list[UUID]:
+        chain = [q_id]
+        while parent_of.get(chain[-1]) is not None:
+            chain.append(parent_of[chain[-1]])
+        return chain
+
+    top_order = [q.id for q in questions if parent_of[q.id] is None]
+    column_of = {leaf.id: i for i, leaf in enumerate(leaves)}
+    covered: set[int] = set()
+    spec_groups: list[tpl.TemplateGroup] = []
+    notes: dict[int, str] = {}
+    for group in groups:
+        members = [q for q in questions if q.group_id == group.id]
+        if not members:
+            continue
+        member_cols = [
+            [column_of[leaf.id] for leaf in leaves if m.id in lineage(leaf.id)] for m in members
+        ]
+        positions = sorted(top_order.index(top(m.id)) for m in members)
+        names = [_label(m.question_no) for m in members]
+        consecutive = len(members) > 1 and positions == list(range(positions[0], positions[0] + len(positions)))
+        label = f"{names[0]}–{names[-1]}" if consecutive else ", ".join(names)
+        spec_groups.append(tpl.TemplateGroup(label=label, choose_count=group.choose_count, members=member_cols))
+        for cols in member_cols:
+            for c in cols:
+                covered.add(c)
+                notes[c] = f"Optional: {label}, any {group.choose_count}"
+
+    columns = []
+    for i, leaf in enumerate(leaves):
+        codes = sorted(
+            {m.course_outcome.code for m in leaf.co_mappings if m.course_outcome is not None},
+            key=lambda c: (len(c), c),
+        )
+        columns.append(tpl.TemplateColumn(
+            id=str(leaf.id), label=_label(leaf.question_no), max_marks=Decimal(leaf.max_marks or 0),
+            co=", ".join(codes), note=notes.get(i, ""),
+        ))
+    spec = tpl.TemplateSpec(
+        total_marks=question_paper_total(questions, groups),
+        columns=columns,
+        compulsory=[i for i in range(len(leaves)) if i not in covered],
+        groups=spec_groups,
+        **common,
+    )
+    return _Paper(spec=spec, questions=list(leaves))
+
+
+def _file_part(text: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_-]+", "-", (text or "").strip()).strip("-") or "x"
+
+
+def build_marks_template(db: Session, user: User, assessment_id: UUID) -> tuple[bytes, str]:
+    """(xlsx bytes, file name). Owner / admin (others 404); needs a verified
+    question paper (marks-only: the verified course policy)."""
+    assessment = get_assessment(db, user, assessment_id)
+    workflow.require_marks_upload_allowed(db, assessment)
+    key = _signing_key()
+    paper = _paper(db, assessment)
+    cls = db.get(Class, assessment.class_id)
+    course = db.get(Course, cls.course_id)
+    name = (
+        f"AttainX_{_file_part(course.code)}_{_file_part(cls.abbreviation or cls.class_name)}"
+        f"_{_file_part(assessment.name)}.xlsx"
+    )
+    return tpl.build_template(paper.spec, key), name
+
+
+# ── Reading and checking an upload ──────────────────────────────────────────
+
+def _issue(cell: str, message: str) -> dict:
+    return {"cell": cell, "message": f"{cell}: {message}"}
+
+
+def _sap_text(value) -> Optional[str]:
+    """The SAP ID as typed: None when blank; numbers Excel stored as numbers
+    come back as their digits."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return str(int(value)) if value.is_integer() else repr(value)
+    text = str(value).strip()
+    return text or None
+
+
+def _plain_text(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
+_ABSENT = "AB"
+
+
+def _mark(value):
+    """-> ("blank", None) | ("absent", None) | ("number", Decimal) | ("bad", text)."""
+    if value is None:
+        return "blank", None
+    if isinstance(value, bool):
+        return "bad", str(value)
+    if isinstance(value, (int, float)):
+        return "number", Decimal(str(value))
+    text = str(value).strip()
+    if not text:
+        return "blank", None
+    if text.upper() == _ABSENT:
+        return "absent", None
+    try:
+        number = Decimal(text)
+    except InvalidOperation:
+        return "bad", text
+    if not number.is_finite():
+        return "bad", text
+    return "number", number
+
+
+def _check_identity(read: tpl.ReadTemplate, assessment: Assessment, paper: _Paper, key: str) -> None:
+    """Signature, assessment and freshness: anything wrong rejects the file whole (422)."""
+    if not tpl.signature_ok(read, key):
+        raise ParsingFailureError(BAD_SIGNATURE_MESSAGE, details={"code": "BAD_SIGNATURE"})
+    if read.meta.get("assessment_id") != str(assessment.id):
+        raise ParsingFailureError(OTHER_ASSESSMENT_MESSAGE, details={"code": "OTHER_ASSESSMENT"})
+    stale = STALE_MARKS_ONLY_MESSAGE if workflow.is_marks_only(assessment) else STALE_MESSAGE
+    expected_ids = ",".join(c.id for c in paper.spec.columns)
+    if read.meta.get("verified_at") != paper.spec.verified_at or read.meta.get("question_ids") != expected_ids:
+        raise ParsingFailureError(stale, details={"code": "STALE_TEMPLATE"})
+
+
+def _fmt(d: Decimal) -> str:
+    return tpl.number_text(d)
+
+
+def _check_rows(read: tpl.ReadTemplate, paper: _Paper) -> dict:
+    """Every problem, with its cell. Returns the students to save and the report."""
+    from openpyxl.utils import get_column_letter
+
+    spec = paper.spec
+    errors: list[dict] = []
+    warnings: list[dict] = []
+
+    # Header row unchanged (the sheet is protected; this catches edits anyway)
+    expected = [*tpl.FIXED_HEADERS, *(c.label for c in spec.columns), tpl.FINAL_HEADER]
+    for i, want in enumerate(expected):
+        found = read.header[i] if i < len(read.header) else None
+        if str(found or "").strip() != want:
+            errors.append(_issue(
+                f"{get_column_letter(i + 1)}{tpl.HEADER_ROW}",
+                f"this column should be \"{want}\". Don't insert, remove or move columns.",
+            ))
+
+    n = len(spec.columns)
+    attempted = [0] * n
+    absent = [0] * n
+    students: list[dict] = []
+    seen_sap: dict[str, int] = {}
+    ignored = 0
+    for row in read.rows:
+        r = row.row
+        sap = _sap_text(row.sap)
+        kinds = [_mark(v) for v in row.cells]
+        has_marks = any(kind != "blank" for kind, _ in kinds)
+        if sap is None and not has_marks:
+            ignored += 1 if (_plain_text(row.name) or _plain_text(row.roll)) else 0
+            continue
+        row_errors = 0
+        if sap is None:
+            errors.append(_issue(f"A{r}", "the SAP ID is missing."))
+            row_errors += 1
+        elif not sap.isdigit():
+            errors.append(_issue(f"A{r}", f"SAP ID \"{sap}\" can only contain digits."))
+            row_errors += 1
+        elif sap in seen_sap:
+            errors.append(_issue(f"A{r}", f"SAP ID {sap} is also on row {seen_sap[sap]}."))
+            row_errors += 1
+        else:
+            seen_sap[sap] = r
+        name = _plain_text(row.name)
+        if not name:
+            warnings.append(_issue(f"C{r}", "the name is blank."))
+
+        values: list[Optional[float]] = []
+        cells: list[tuple[Optional[Decimal], bool]] = []
+        for i, (kind, value) in enumerate(kinds):
+            ref = f"{get_column_letter(tpl.FIRST_QUESTION_COL + i)}{r}"
+            mx = spec.columns[i].max_marks
+            if kind == "bad":
+                errors.append(_issue(ref, f"\"{value}\" is not a mark. Enter a number, AB (absent) or leave it blank (not attempted)."))
+                row_errors += 1
+                cells.append((None, False)); values.append(None)
+            elif kind == "number" and value < 0:
+                errors.append(_issue(ref, f"{_fmt(value)} is less than 0."))
+                row_errors += 1
+                cells.append((None, False)); values.append(None)
+            elif kind == "number" and value > mx:
+                errors.append(_issue(ref, f"{_fmt(value)} is more than the max {_fmt(mx)}."))
+                row_errors += 1
+                cells.append((None, False)); values.append(None)
+            elif kind == "number":
+                attempted[i] += 1
+                cells.append((value, False)); values.append(float(value))
+            elif kind == "absent":
+                absent[i] += 1
+                cells.append((None, True)); values.append(None)
+            else:
+                cells.append((None, False)); values.append(None)
+
+        for group in spec.groups:
+            tried = sum(1 for cols in group.members if any(values[c] is not None for c in cols))
+            if tried > group.choose_count:
+                warnings.append(_issue(
+                    f"Row {r}",
+                    f"attempted {tried} of {group.label} (any {group.choose_count}); the best {group.choose_count} count.",
+                ))
+        if sap is not None and sap.isdigit():
+            students.append({
+                "row": r, "sap_id": sap, "roll_no": _plain_text(row.roll) or None, "name": name,
+                "cells": cells, "final": tpl.final_score(values, spec.compulsory, spec.groups),
+                "has_errors": row_errors > 0,
+            })
+    return {
+        "errors": errors, "warnings": warnings, "students": students, "ignored_rows": ignored,
+        "attempted": attempted, "absent": absent,
+    }
+
+
+def _parse(content: bytes) -> tpl.ReadTemplate:
+    timeout_seconds = config.get_marks_parse_timeout_seconds()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(tpl.read_template, content)
+        try:
+            return future.result(timeout=timeout_seconds)
+        except concurrent.futures.TimeoutError:
+            raise ParsingFailureError(
+                f"Reading the marks file took longer than {timeout_seconds} seconds. Check the file and try again."
+            )
+        except tpl.NotATemplate:
+            raise ParsingFailureError(NOT_TEMPLATE_MESSAGE, details={"code": "NOT_TEMPLATE"})
+
+
+def _existing_students(db: Session, class_id: UUID, saps: list[str]) -> dict[str, Student]:
+    """Students of the class with these SAP IDs — by sap_id, or (older rows
+    without one) by an identifier equal to it."""
+    if not saps:
+        return {}
+    found: dict[str, Student] = {}
+    for s in db.scalars(select(Student).where(
+        Student.class_id == class_id,
+        or_(Student.sap_id.in_(saps), Student.student_identifier.in_(saps)),
+    )):
+        key = s.sap_id or s.student_identifier
+        if s.sap_id or key not in found:
+            found[key] = s
+    return found
+
+
+def upload_marks_template(
+    db: Session, user: User, *, assessment_id: UUID, content: bytes, filename: str,
+    dry_run: bool, replace: bool = False,
+) -> dict:
+    """The dry-run preview, or (dry_run False) the saved upload:
+    {"preview": {...}, "marks_upload": MarksUpload | None}. A commit with
+    errors raises 422 with the preview in error.details."""
+    assessment = get_assessment(db, user, assessment_id)
+    marks_review_service.require_marks_unlocked(assessment)
+    workflow.require_marks_upload_allowed(db, assessment)
+    existing_upload_count = db.scalar(
+        select(func.count(MarksUpload.id)).where(MarksUpload.assessment_id == assessment_id)
+    ) or 0
+    if not dry_run and existing_upload_count > 0 and not replace:
+        raise ConflictError("This assessment already has a marks upload. Replace it instead.")
+
+    key = _signing_key()
+    read = _parse(content)
+    paper = _paper(db, assessment)
+    _check_identity(read, assessment, paper, key)
+    checked = _check_rows(read, paper)
+
+    existing = _existing_students(db, assessment.class_id, [s["sap_id"] for s in checked["students"]])
+    new_count = sum(1 for s in checked["students"] if s["sap_id"] not in existing)
+    preview = {
+        "students_found": len(checked["students"]),
+        "new_students": new_count,
+        "existing_students": len(checked["students"]) - new_count,
+        "ignored_rows": checked["ignored_rows"],
+        "questions": [
+            {"label": c.label, "max_marks": float(c.max_marks), "co": c.co,
+             "attempted": checked["attempted"][i], "absent": checked["absent"][i]}
+            for i, c in enumerate(paper.spec.columns)
+        ],
+        "errors": checked["errors"],
+        "warnings": checked["warnings"],
+        "can_save": not checked["errors"] and bool(checked["students"]),
+        "replaces_existing": existing_upload_count > 0,
+    }
+    if not checked["students"] and not checked["errors"]:
+        preview["errors"] = [{"cell": "", "message": "The template has no students. Fill in at least one row."}]
+        preview["can_save"] = False
+    if dry_run:
+        return {"preview": preview, "marks_upload": None}
+    if preview["errors"]:
+        count = len(preview["errors"])
+        raise ParsingFailureError(
+            f"The marks file has {count} problem{'s' if count != 1 else ''}. Fix {'them' if count != 1 else 'it'} and upload again.",
+            details={"errors": preview["errors"], "warnings": preview["warnings"]},
+        )
+    marks_upload, saved = _commit(
+        db, user, assessment, paper, checked, existing, content=content, filename=filename,
+        replacing=existing_upload_count > 0,
+    )
+    preview["updated_students"] = saved["updated"]
+    preview["marks_saved"] = saved["marks"]
+    return {"preview": preview, "marks_upload": marks_upload}
+
+
+def _commit(
+    db: Session, user: User, assessment: Assessment, paper: _Paper, checked: dict,
+    existing: dict[str, Student], *, content: bytes, filename: str, replacing: bool,
+) -> tuple[MarksUpload, dict]:
+    marks_deleted = None
+    if replacing:
+        marks_deleted = get_replace_impact(db, user, assessment.id)
+        _wipe_assessment_marks_and_dependents(db, assessment.id)
+
+    questions = list(paper.questions)
+    if workflow.is_marks_only(assessment):
+        question = questions[0]
+        total = paper.spec.columns[0].max_marks
+        if question is None:
+            question = Question(
+                assessment_id=assessment.id, class_id=assessment.class_id,
+                question_no=MARKS_ONLY_LABEL, max_marks=total, display_order=0,
+                is_compulsory=True, raw_data={MARKS_ONLY_FLAG: True},
+            )
+            db.add(question)
+            db.flush()
+        elif Decimal(question.max_marks) != total:
+            question.max_marks = total
+        questions = [question]
+
+    file_hash = sha256_hex(content)
+    document = Document(
+        class_id=assessment.class_id, document_type="MARKS", file_name=filename,
+        mime_type=guess_mime_type(filename), file_size=len(content), sha256_hash=file_hash,
+    )
+    db.add(document)
+    db.flush()
+    warning_texts = [w["message"] for w in checked["warnings"]]
+    marks_upload = MarksUpload(
+        assessment_id=assessment.id, class_id=assessment.class_id, document_id=document.id,
+        template_version=tpl.TEMPLATE_VERSION, file_hash=file_hash, status="VALIDATED",
+        validation_result={tpl.MARKS_SHEET: {
+            "valid": True, "errors": [], "warnings": warning_texts,
+            "skipped_row_count": checked["ignored_rows"], "template": True,
+        }},
+    )
+    db.add(marks_upload)
+    db.flush()
+
+    created = updated = mark_count = 0
+    for entry in checked["students"]:
+        student = existing.get(entry["sap_id"])
+        if student is None:
+            student = Student(
+                class_id=assessment.class_id, student_identifier=entry["sap_id"], sap_id=entry["sap_id"],
+                roll_no=entry["roll_no"], name=entry["name"],
+            )
+            db.add(student)
+            created += 1
+        else:
+            changed = False
+            if student.sap_id is None:
+                student.sap_id = entry["sap_id"]
+            if entry["roll_no"] and entry["roll_no"] != student.roll_no:
+                student.roll_no, changed = entry["roll_no"], True
+            if entry["name"] and entry["name"] != student.name:
+                student.name, changed = entry["name"], True
+            updated += 1 if changed else 0
+        db.flush()
+        for question, (value, is_absent) in zip(questions, entry["cells"]):
+            db.add(StudentMark(
+                marks_upload_id=marks_upload.id, student_id=student.id, question_id=question.id,
+                assessment_id=assessment.id, class_id=assessment.class_id, marks=value, absent=is_absent,
+            ))
+            mark_count += 1
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ConflictError("Two rows of the marks file are for the same student.") from exc
+
+    marks_review_service.reset_marks_review(assessment)
+    db.flush()
+
+    students = len(checked["students"])
+    saved = f"{students} students ({created} new), {mark_count} marks"
+    if replacing:
+        taken = audit.counts_text(marks_deleted or {}, _MARKS_DELETED_LABELS)
+        summary = f"Replaced marks ({saved})" + (f" — deleted {taken}" if taken else "")
+    else:
+        summary = f"Uploaded marks — {saved}"
+    # Counts only: never the marks themselves, never a student's name or id
+    audit.record(
+        db, user, "marks.replace" if replacing else "marks.upload", assessment,
+        before={"deleted": marks_deleted} if replacing else None,
+        after={
+            "marks_upload_id": marks_upload.id, "file_name": filename, "template_version": tpl.TEMPLATE_VERSION,
+            "students": students, "new_students": created, "updated_students": updated,
+            "marks": mark_count, "warnings": len(warning_texts),
+        },
+        summary=summary,
+    )
+    return marks_upload, {"created": created, "updated": updated, "marks": mark_count}
+
+
+# ── Final for the review grid ───────────────────────────────────────────────
+
+def final_scores(db: Session, assessment: Assessment, marks_by_student: dict[UUID, dict[UUID, Optional[float]]]) -> dict[UUID, float]:
+    """The app's Final per student, from the stored marks (same rule as the template)."""
+    try:
+        paper = _paper(db, assessment)
+    except ConflictError:
+        return {}
+    if workflow.is_marks_only(assessment):
+        q = _marks_only_question(db, assessment.id)
+        ids = [q.id if q else None]
+    else:
+        ids = [q.id for q in paper.questions]
+    out = {}
+    for student_id, marks in marks_by_student.items():
+        values = [marks.get(i) if i is not None else None for i in ids]
+        out[student_id] = tpl.final_score(values, paper.spec.compulsory, paper.spec.groups)
+    return out
+
+
+def final_rule(db: Session, assessment: Assessment, question_ids: list[UUID]) -> Optional[dict]:
+    """The Final rule in terms of the review grid's columns (`question_ids`
+    order), so the review can recompute Final while marks are edited:
+    {"compulsory": [index], "groups": [{"label", "choose_count", "members": [[index]]}]}.
+    None when the grid's columns are not the template's (e.g. a legacy upload)."""
+    try:
+        paper = _paper(db, assessment)
+    except ConflictError:
+        return None
+    if workflow.is_marks_only(assessment):
+        q = _marks_only_question(db, assessment.id)
+        ids = [q.id if q else None]
+    else:
+        ids = [q.id for q in paper.questions]
+    position = {qid: i for i, qid in enumerate(question_ids)}
+    if any(i not in position for i in ids):
+        return None
+    at = lambda column: position[ids[column]]  # noqa: E731
+    return {
+        "compulsory": [at(c) for c in paper.spec.compulsory],
+        "groups": [
+            {"label": g.label, "choose_count": g.choose_count, "members": [[at(c) for c in cols] for cols in g.members]}
+            for g in paper.spec.groups
+        ],
+    }

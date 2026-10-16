@@ -8,6 +8,7 @@ import hashlib
 
 from fastapi import UploadFile
 
+import config
 from services.errors import PayloadTooLargeError
 
 _MIME_BY_EXTENSION = {
@@ -16,14 +17,14 @@ _MIME_BY_EXTENSION = {
     ".xls": "application/vnd.ms-excel",
 }
 
-MAX_UPLOAD_BYTES = 20 * 1024 * 1024  # 20 MB
 _READ_CHUNK_BYTES = 1024 * 1024
 
 
-async def read_upload_limited(file: UploadFile, max_bytes: int = MAX_UPLOAD_BYTES) -> bytes:
+async def read_upload_limited(file: UploadFile, max_bytes: int | None = None) -> bytes:
     """Reads an UploadFile's content in chunks, rejecting it as soon as
     `max_bytes` is crossed rather than buffering an arbitrarily large file
     in memory before checking its size."""
+    effective_max = max_bytes if max_bytes is not None else config.get_max_upload_mb() * 1024 * 1024
     chunks: list[bytes] = []
     total = 0
     while True:
@@ -31,9 +32,9 @@ async def read_upload_limited(file: UploadFile, max_bytes: int = MAX_UPLOAD_BYTE
         if not chunk:
             break
         total += len(chunk)
-        if total > max_bytes:
+        if total > effective_max:
             raise PayloadTooLargeError(
-                f"Uploaded file exceeds the {max_bytes // (1024 * 1024)}MB size limit."
+                f"Uploaded file exceeds the {effective_max // (1024 * 1024)}MB size limit."
             )
         chunks.append(chunk)
     return b"".join(chunks)

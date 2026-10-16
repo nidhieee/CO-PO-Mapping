@@ -43,6 +43,7 @@ from models import (
     Question,
     QuestionAttainment,
     StudentMark,
+    User,
 )
 from modules.attainment.attainment_service import (
     _build_qp_question_lookup,
@@ -52,6 +53,7 @@ from modules.attainment.attainment_service import (
     normalize_question_id,
     _resolve_questions_against_marks,
 )
+from services import access, audit, workflow
 from services.assessment_service import get_assessment
 from services.errors import CalculationFailureError, NotFoundError, OwnershipMismatchError
 from services.marks_upload_service import get_marks_upload
@@ -62,23 +64,31 @@ THRESHOLD_PCT = 40
 
 
 def run_and_persist_attainment(
-    db: Session, *, assessment_id: UUID, marks_upload_id: UUID
+    db: Session, user: User, *, assessment_id: UUID, marks_upload_id: UUID
 ) -> AttainmentCalculation:
-    assessment = get_assessment(db, assessment_id)
-    marks_upload = get_marks_upload(db, marks_upload_id)
+    assessment = get_assessment(db, user, assessment_id)
+    # Gate (T2.4, DEC-69): verified course policy, question paper and marks
+    workflow.require_ready_to_generate(db, assessment)
+    marks_upload = get_marks_upload(db, user, marks_upload_id)
     if marks_upload.assessment_id != assessment_id:
         raise OwnershipMismatchError(
             "This Marks Upload does not belong to the given Assessment."
         )
 
-    questions = list_questions_for_assessment(db, assessment_id)
+    questions = list_questions_for_assessment(db, user, assessment_id)
     if not questions:
         raise CalculationFailureError("This Assessment has no persisted Questions to calculate against.")
 
     question_by_norm_id = {normalize_question_id(q.question_no): q for q in questions}
     co_by_code: dict[str, CourseOutcome] = {}
     qp_questions = []
+    # A question with sub-parts is scored through them (DEC-67): only the
+    # leaves are questions to the engine (a marks column for the parent
+    # still resolves as the engine's "parent_collapsed" case)
+    parent_ids = {q.parent_question_id for q in questions if q.parent_question_id is not None}
     for q in questions:
+        if q.id in parent_ids:
+            continue
         co_ids = []
         for mapping in q.co_mappings:
             co_by_code[mapping.course_outcome.code] = mapping.course_outcome
@@ -192,10 +202,22 @@ def run_and_persist_attainment(
 
     db.flush()
     db.refresh(calculation)
+    audit.record(
+        db, user, "attainment.generate", assessment,
+        before={"replaced_calculation_ids": [c.id for c in old_calcs]} if old_calcs else None,
+        after={
+            "calculation_id": calculation.id, "marks_upload_id": marks_upload_id,
+            "calculation_version": CALCULATION_VERSION, "threshold": THRESHOLD_PCT,
+            "course_outcomes": len(co_attainment), "questions": len(question_attainment),
+        },
+        summary=f"Generated attainment for {assessment.name} — {len(co_attainment)} COs",
+    )
     return calculation
 
 
-def get_attainment_calculation(db: Session, calculation_id: UUID) -> AttainmentCalculation:
+def get_attainment_calculation(
+    db: Session, user: User, calculation_id: UUID
+) -> AttainmentCalculation:
     calc = db.scalar(
         select(AttainmentCalculation)
         .where(AttainmentCalculation.id == calculation_id)
@@ -204,13 +226,15 @@ def get_attainment_calculation(db: Session, calculation_id: UUID) -> AttainmentC
             selectinload(AttainmentCalculation.co_attainments),
         )
     )
-    if calc is None:
+    if calc is None or not access.can_access_assessment(db, user, calc.assessment_id):
         raise NotFoundError(f"Attainment calculation {calculation_id} not found.")
     return calc
 
 
-def list_calculations_for_assessment(db: Session, assessment_id: UUID) -> list[AttainmentCalculation]:
-    get_assessment(db, assessment_id)
+def list_calculations_for_assessment(
+    db: Session, user: User, assessment_id: UUID
+) -> list[AttainmentCalculation]:
+    get_assessment(db, user, assessment_id)
     return list(
         db.scalars(
             select(AttainmentCalculation)
@@ -220,12 +244,18 @@ def list_calculations_for_assessment(db: Session, assessment_id: UUID) -> list[A
     )
 
 
-def delete_attainment_calculation(db: Session, calculation_id: UUID) -> None:
-    calc = get_attainment_calculation(db, calculation_id)
+def delete_attainment_calculation(db: Session, user: User, calculation_id: UUID) -> None:
+    calc = get_attainment_calculation(db, user, calculation_id)
     from models import Report
     from services.report_service import delete_report
     reports = list(db.scalars(select(Report).where(Report.calculation_id == calculation_id)))
     for r in reports:
-        delete_report(db, r.id)
+        delete_report(db, user, r.id, _audit=False)
+    assessment = get_assessment(db, user, calc.assessment_id)
+    audit.record(
+        db, user, "attainment.delete", assessment,
+        before={"calculation_id": calc.id, "reports": len(reports)},
+        summary=f"Deleted the attainment calculation of {assessment.name}",
+    )
     db.delete(calc)
     db.flush()

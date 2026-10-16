@@ -1,24 +1,25 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { Avatar } from "@/components/shared/Avatar";
 import { LayoutContainer } from "@/components/shared/LayoutContainer";
 import { LogoIcon } from "@/components/icons";
-import { Menu, X } from "lucide-react";
+import { Menu, LayoutDashboard, X } from "lucide-react";
 import { NAV_TITLE } from "@/constants/dashboard";
-import { useData } from "@/components/providers/DataProvider";
-import { AccountPanel } from "./AccountPanel";
+import { useAuth } from "@/components/providers/AuthProvider";
+import { ADMIN_PATH, PROFILE_PATH } from "@/lib/routes";
 
 export function Navbar() {
-  const { teacherProfile: teacher } = useData();
+  const { user } = useAuth();
+  // Shown to admins only (and not while a temporary password must be replaced)
+  const showAdminLink = user.role === "ADMIN" && !user.must_change_password;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [isAccountPanelOpen, setIsAccountPanelOpen] = useState(false);
 
   return (
     <nav
-      className="sticky top-0 z-30 border-b w-full max-w-none bg-gradient-to-r from-[#650000] via-[#8B0000] to-[#A30000] border-transparent font-body"
+      className="sticky top-0 z-30 border-b w-full max-w-none bg-gradient-to-r from-primary-deep via-primary to-primary-bright border-transparent font-body"
       aria-label="Main navigation"
     >
       <LayoutContainer className="flex h-16 items-center justify-between">
@@ -28,7 +29,7 @@ export function Navbar() {
           className="flex items-center gap-2.5 transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary rounded"
           aria-label="Go to dashboard"
         >
-          <LogoIcon className="shrink-0" fill="#ffffff" stroke="#890000" />
+          <LogoIcon className="shrink-0" fill="#ffffff" stroke="var(--color-primary)" />
           <span className="text-lg font-bold hidden sm:inline text-white font-heading">
             {NAV_TITLE}
           </span>
@@ -36,17 +37,27 @@ export function Navbar() {
 
         {/* Desktop actions */}
         <div className="hidden items-center gap-4 md:flex">
-          {/* Avatar Area */}
+          {/* Avatar Area: opens the profile page */}
           <div className="relative ml-1 flex items-center gap-3">
+            {showAdminLink && (
+              <Link
+                href={ADMIN_PATH}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-white/90 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/50"
+              >
+                <LayoutDashboard className="h-4 w-4" />
+                Admin panel
+              </Link>
+            )}
             <span className="text-sm text-white/90 font-body font-light tracking-wide hidden lg:inline-block">
-              {teacher.name}
+              {user.full_name}
             </span>
-            <button 
-              onClick={() => setIsAccountPanelOpen(true)}
-              className="flex items-center justify-center rounded-full bg-white p-0.5 shadow-sm hover:shadow-md focus:outline-none focus:ring-2 focus:ring-white/50 focus:ring-offset-2 focus:ring-offset-[#890000] transition-all hover:scale-105 cursor-pointer"
+            <Link
+              href={PROFILE_PATH}
+              aria-label="Open your profile"
+              className="flex items-center justify-center rounded-full bg-white p-0.5 shadow-sm hover:shadow-md focus:outline-none focus:ring-2 focus:ring-white/50 focus:ring-offset-2 focus:ring-offset-primary transition-all hover:scale-105 cursor-pointer"
             >
-              <Avatar name={teacher.name} src={teacher.avatar} size="md" />
-            </button>
+              <Avatar name={user.full_name} size="md" />
+            </Link>
           </div>
         </div>
 
@@ -64,23 +75,38 @@ export function Navbar() {
       {/* Mobile menu panel */}
       <div
         className={cn(
-          "overflow-hidden transition-all duration-300 ease-in-out md:hidden w-full bg-[#890000] border-t border-white/20",
+          "overflow-hidden transition-all duration-300 ease-in-out md:hidden w-full bg-primary border-t border-white/20",
           mobileMenuOpen ? "max-h-60 opacity-100" : "max-h-0 opacity-0"
         )}
       >
         <div className="space-y-3 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
-            <Avatar name={teacher.name} src={teacher.avatar} size="md" />
+            <Avatar name={user.full_name} size="md" />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-medium text-white">{user.full_name}</p>
+              <p className="truncate text-xs text-white/80">{user.email}</p>
+            </div>
           </div>
           <div className="h-px bg-white/10 my-2"></div>
-          <button onClick={() => { setIsAccountPanelOpen(true); setMobileMenuOpen(false); }} className="w-full text-left py-2 text-sm transition-colors cursor-pointer text-white/90 hover:text-white">Account Settings</button>
+          <Link
+            href={PROFILE_PATH}
+            onClick={() => setMobileMenuOpen(false)}
+            className="block w-full text-left py-2 text-sm transition-colors cursor-pointer text-white/90 hover:text-white"
+          >
+            Profile
+          </Link>
+          {showAdminLink && (
+            <Link
+              href={ADMIN_PATH}
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex w-full items-center gap-2 py-2 text-left text-sm transition-colors cursor-pointer text-white/90 hover:text-white"
+            >
+              <LayoutDashboard className="h-4 w-4" />
+              Admin panel
+            </Link>
+          )}
         </div>
       </div>
-
-      <AccountPanel 
-        isOpen={isAccountPanelOpen} 
-        onClose={() => setIsAccountPanelOpen(false)} 
-      />
     </nav>
   );
 }

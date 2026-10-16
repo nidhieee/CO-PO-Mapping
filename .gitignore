@@ -12,15 +12,16 @@ node_modules/
 frontend/.next/
 .next/
 
-# Environment files
+# Environment files: one root .env holds everything (never committed);
+# .env.example is the only committed template
 .env
-.env.dev
-.env.local
-frontend/.env.local
-backend/.env
+.env.*
+!.env.example
 
 # Output files
 backend/output/
+# Uploaded files waiting for the extraction worker (JOB_TMP_DIR default)
+backend/tmp_jobs/
 *.tsbuildinfo
 frontend/next-env.d.ts
 

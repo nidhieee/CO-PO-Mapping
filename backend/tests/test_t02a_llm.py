@@ -21,7 +21,7 @@ if backend_dir not in sys.path:
 import main
 from models import Assessment, CourseOutcome, CoursePolicy, Question
 from services import llm_health
-from tests.conftest import make_assessment, make_class
+from tests.conftest import auth_headers, make_assessment, make_class
 
 NOT_RUNNING = "AI service is not running. Start Ollama (ollama serve) and try again."
 MODEL = llm_health.MODEL_NAME
@@ -50,12 +50,13 @@ def _pdf():
 
 # ─── Startup ────────────────────────────────────────────────────────────────
 
-def test_app_starts_with_ollama_down(ollama_down):
+def test_app_starts_with_ollama_down(ollama_down, db_session: Session, default_user):
     """Startup must not touch Ollama: entering the TestClient runs the app's
     startup, and ordinary endpoints answer while Ollama is unreachable."""
     with patch("requests.get", side_effect=AssertionError("startup must not call Ollama")), \
          patch("subprocess.Popen", side_effect=AssertionError("the backend must never spawn a process")):
-        with TestClient(main.app, raise_server_exceptions=False) as client:
+        headers = auth_headers(default_user)
+        with TestClient(main.app, raise_server_exceptions=False, headers=headers) as client:
             assert client.get("/health/db").status_code == 200
             assert client.get("/api/v1/dashboard/stats").status_code == 200
 
@@ -157,7 +158,7 @@ def test_cp_upload_returns_503_when_the_model_is_missing(
 
 def _class_with_policy(db: Session, name: str):
     cls = make_class(db, class_name=name)
-    policy = CoursePolicy(class_id=cls.id, academic_year=cls.academic_year, status="VALID")
+    policy = CoursePolicy(class_id=cls.id, academic_year=cls.academic_year, status="VALID", review_status="APPROVED")
     db.add(policy)
     db.flush()
     db.add(CourseOutcome(course_policy_id=policy.id, class_id=cls.id, code="CO1", description="Outcome"))

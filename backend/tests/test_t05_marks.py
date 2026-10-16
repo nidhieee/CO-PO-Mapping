@@ -198,7 +198,7 @@ def test_b05_headers_without_leading_q_are_recognized():
 # 4. B-06: Whole question marks column & calculation parent fallback
 # ══════════════════════════════════════════════════════════════════════════════
 
-def test_b06_whole_question_column_stored_and_parent_fallback(db_session):
+def test_b06_whole_question_column_stored_and_parent_fallback(db_session, default_user):
     """
     B-06: A marks column for a whole question (e.g. 'Q1' when the paper has Q1(a), Q1(b))
     is stored, and the calculation uses it as the parent total (existing fallback)
@@ -215,6 +215,7 @@ def test_b06_whole_question_column_stored_and_parent_fallback(db_session):
         course_name="Algorithms",
         course_code=course.code,
         status="APPROVED",
+        review_status="APPROVED",  # T2.4 gate: Generate needs a verified CP
     )
     db.add(cp)
     db.flush()
@@ -224,7 +225,8 @@ def test_b06_whole_question_column_stored_and_parent_fallback(db_session):
     db.flush()
 
     assessment = make_assessment(
-        db,
+        db, qp_review_status="APPROVED",  # T2.4 gate: marks need a verified QP
+       
         class_id=cls.id,
         name="Midterm",
         type="EXAM",
@@ -257,13 +259,16 @@ def test_b06_whole_question_column_stored_and_parent_fallback(db_session):
     content = make_excel_bytes(rows)
 
     marks_upload, validation = process_and_persist_marks_upload(
-        db, assessment_id=assessment.id, content=content, filename="marks.xlsx"
+        db, default_user, assessment_id=assessment.id, content=content, filename="marks.xlsx"
     )
     assert marks_upload is not None
     assert validation["marks_persisted"] == 2
 
     # Verify parent Q1 was stored and linked to student marks
-    calc = run_and_persist_attainment(db, assessment_id=assessment.id, marks_upload_id=marks_upload.id)
+    assessment.marks_review_status = "APPROVED"  # T2.4 gate: Generate needs verified marks
+    calc = run_and_persist_attainment(
+        db, default_user, assessment_id=assessment.id, marks_upload_id=marks_upload.id
+    )
     assert calc.status == "COMPLETED"
     assert len(calc.question_attainments) > 0
 
@@ -272,14 +277,16 @@ def test_b06_whole_question_column_stored_and_parent_fallback(db_session):
 # 5. B-09: 0 <= mark <= question max & cell reference reporting
 # ══════════════════════════════════════════════════════════════════════════════
 
-def test_b09_marks_outside_range_rejected_with_cell_references(db_session):
+def test_b09_marks_outside_range_rejected_with_cell_references(db_session, default_user):
     """
     B-09: Every mark must be 0 <= mark <= question max; otherwise reject with
     cell references (e.g. 'D12: 99 is above max 10 for Q2(a)').
     Collect all errors, not just the first.
     """
     db = db_session
-    assessment = make_assessment(db, name="Quiz", type="QUIZ", status="PUBLISHED", total_marks=10)
+    assessment = make_assessment(
+        db, qp_review_status="APPROVED",  # T2.4 gate: marks need a verified QP
+        name="Quiz", type="QUIZ", status="PUBLISHED", total_marks=10)
     make_questions(
         db,
         assessment_id=assessment.id,
@@ -312,7 +319,7 @@ def test_b09_marks_outside_range_rejected_with_cell_references(db_session):
 
     with pytest.raises(ParsingFailureError) as exc_info:
         process_and_persist_marks_upload(
-            db, assessment_id=assessment.id, content=content, filename="marks.xlsx"
+            db, default_user, assessment_id=assessment.id, content=content, filename="marks.xlsx"
         )
 
     err_msg = str(exc_info.value)
@@ -347,13 +354,14 @@ def test_b10_blank_names_never_nan():
         assert s["name"] == ""
 
 
-def test_b02_max_marks_mismatch_warning(db_session):
+def test_b02_max_marks_mismatch_warning(db_session, default_user):
     """
     B-02: Check 'Max Marks' row values against each question's max_marks and warn on mismatch.
     """
     db = db_session
     assessment = make_assessment(
-        db,
+        db, qp_review_status="APPROVED",  # T2.4 gate: marks need a verified QP
+       
         name="Test Assessment",
         type="EXAM",
         status="PUBLISHED",
@@ -377,7 +385,7 @@ def test_b02_max_marks_mismatch_warning(db_session):
     content = make_excel_bytes(rows)
 
     upload, validation = process_and_persist_marks_upload(
-        db, assessment_id=assessment.id, content=content, filename="marks.xlsx"
+        db, default_user, assessment_id=assessment.id, content=content, filename="marks.xlsx"
     )
     assert upload is not None
     assert any("Max marks mismatch for Q1: sheet has 15.0, expected 10" in w for w in validation["max_marks_warnings"])

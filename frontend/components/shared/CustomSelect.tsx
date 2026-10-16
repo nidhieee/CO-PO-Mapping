@@ -131,7 +131,7 @@ export function CustomSelect({
       {label && (
         <label htmlFor={selectId} className="mb-1.5 block text-sm font-medium text-foreground">
           {label}
-          {required && <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>}
+          {required && <span className="text-primary ml-1 text-[13px] align-top">*</span>}
         </label>
       )}
 
@@ -206,10 +206,10 @@ export function CustomSelect({
                   className={cn(
                     "flex w-full items-center justify-between px-4 py-2.5 text-left text-sm transition-colors cursor-pointer",
                     isSelected
-                      ? "bg-[#890000] text-white font-medium"
+                      ? "bg-primary text-white font-medium"
                       : isFocused
-                      ? "bg-[#890000]/8 text-[#890000]"
-                      : "text-foreground hover:bg-[#890000]/8 hover:text-[#890000]"
+                      ? "bg-primary/8 text-primary"
+                      : "text-foreground hover:bg-primary/8 hover:text-primary"
                   )}
                 >
                   <span>{option.label}</span>

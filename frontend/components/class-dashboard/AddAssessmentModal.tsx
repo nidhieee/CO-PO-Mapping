@@ -28,6 +28,7 @@ export const ASSESSMENT_TYPE_OPTIONS = [
   { label: "Tutorial", value: "Tutorial" },
   { label: "Practical", value: "Practical" },
   { label: "Class Participation", value: "Class Participation" },
+  { label: "ICA", value: "ICA" },
 ];
 
 export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddAssessmentModalProps) {

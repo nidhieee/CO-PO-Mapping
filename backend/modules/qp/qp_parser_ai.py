@@ -143,15 +143,20 @@ def _normalize_co_id(raw_id: str) -> str:
 
 
 
-def parse_qp_ai(extracted_data: dict, validated_cos: list[dict] | None = None) -> dict:
+def parse_qp_ai(extracted_data: dict, validated_cos: list[dict] | None = None, progress=None) -> dict:
     """LLM-based Question Paper parser.
 
     Deliberately does not attempt CO inference for untagged questions -
     the model is explicitly instructed to leave co_ids empty rather than
     guess, matching the confirmed design: missing CO tags are filled in by
     faculty via a manual tick-table, never by an LLM guess.
+
+    `progress`, if given, is called with the name of each step as it starts.
     """
+    report = progress or (lambda step: None)
     raw_text = extracted_data.get("raw_text", "")
+
+    report("Questions")
 
     result = generate_json(
         prompt=build_qp_prompt(raw_text, validated_cos=validated_cos),
@@ -162,6 +167,7 @@ def parse_qp_ai(extracted_data: dict, validated_cos: list[dict] | None = None) -
         {"questions": result.get("questions", [])}
     )
 
+    report("CO tags")
     questions = [q.model_dump() for q in validated.questions]
     for q in questions:
         q["co_ids"] = [_normalize_co_id(c) for c in q.get("co_ids", [])]

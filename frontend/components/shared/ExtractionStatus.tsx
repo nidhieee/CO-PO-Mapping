@@ -1,6 +1,11 @@
 import type { ReactNode } from "react";
 import { AlertCircle, CheckCircle2, Clock, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { JobRead } from "@/services/jobs";
+
+/** Shown while a background extraction job runs: closing is safe. */
+export const BACKGROUND_EXTRACTION_NOTICE =
+  "You can leave this page — extraction continues in the background.";
 
 interface ExtractionProgressProps {
   /** Icon shown inside the spinner, e.g. <FileText className="h-7 w-7 text-primary absolute" /> */
@@ -8,12 +13,15 @@ interface ExtractionProgressProps {
   title: string;
   notice: string;
   steps: string[];
+  /** Index of the step running now; -1 when none has started yet. */
   currentStep: number;
   elapsedSeconds: number;
+  /** Extra line under the notice, e.g. that the job is still queued. */
+  hint?: string;
 }
 
 /** The progress screen of every extraction / validation dialog: spinner,
- * a "keep this open" notice, the steps in sequence and an elapsed timer. */
+ * a notice, the steps (done / current / pending) and an elapsed timer. */
 export function ExtractionProgress({
   icon,
   title,
@@ -21,6 +29,7 @@ export function ExtractionProgress({
   steps,
   currentStep,
   elapsedSeconds,
+  hint,
 }: ExtractionProgressProps) {
   return (
     <div className="py-2 flex flex-col items-center text-center space-y-6">
@@ -34,6 +43,7 @@ export function ExtractionProgress({
         <p className="text-xs font-medium text-amber-600 bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-200 inline-block">
           {notice}
         </p>
+        {hint && <p className="text-xs text-gray-500">{hint}</p>}
       </div>
 
       <div className="w-full bg-slate-50 border border-slate-200 rounded-xl p-4 text-left space-y-2 text-sm">
@@ -70,6 +80,33 @@ export function ExtractionProgress({
         </span>
       </div>
     </div>
+  );
+}
+
+interface JobProgressProps {
+  icon: ReactNode;
+  title: string;
+  /** The job being followed (hooks/useJob.ts); null until it has been read once. */
+  job: JobRead | null;
+  /** Steps to list before the job has been read. */
+  fallbackSteps: string[];
+  elapsedSeconds: number;
+}
+
+/** The progress screen of a background extraction job: the job's real
+ * steps — done, running, pending — and the time since the upload. */
+export function JobProgress({ icon, title, job, fallbackSteps, elapsedSeconds }: JobProgressProps) {
+  const queued = !job || job.status === "queued";
+  return (
+    <ExtractionProgress
+      icon={icon}
+      title={title}
+      notice={BACKGROUND_EXTRACTION_NOTICE}
+      hint={queued ? "Queued — waiting for its turn to start." : undefined}
+      steps={job?.steps.length ? job.steps : fallbackSteps}
+      currentStep={queued ? -1 : job.step_index}
+      elapsedSeconds={elapsedSeconds}
+    />
   );
 }
 

@@ -14,7 +14,7 @@ export function LogoIcon(props: IconProps) {
       aria-hidden="true"
       {...props}
     >
-      <rect width="32" height="32" rx="8" fill={props.fill || "#890000"} />
+      <rect width="32" height="32" rx="8" fill={props.fill || "var(--color-primary)"} />
       <path
         d="M8 22V10a2 2 0 0 1 2-2h4a4 4 0 0 1 0 8h-4"
         stroke={props.stroke || "white"}

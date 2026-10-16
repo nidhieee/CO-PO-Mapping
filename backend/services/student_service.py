@@ -11,12 +11,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import Student
+from models import Student, User
 from services.class_service import get_class
 
 
-def list_students_for_class(db: Session, class_id: UUID) -> list[Student]:
-    get_class(db, class_id)
+def list_students_for_class(db: Session, user: User, class_id: UUID) -> list[Student]:
+    get_class(db, user, class_id)
     return list(
         db.scalars(
             select(Student).where(Student.class_id == class_id).order_by(Student.student_identifier)

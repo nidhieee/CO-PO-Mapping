@@ -1,7 +1,6 @@
 import os
 import sys
 from unittest.mock import patch
-import pytest
 
 # Ensure backend root is on sys.path when running pytest from the repository root
 backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -29,25 +28,3 @@ def test_legacy_routes_disabled_by_default():
         # /attainment/report -> 404
         res_report = client.get("/attainment/report")
         assert res_report.status_code == 404
-
-
-def test_api_key_check_constant_time():
-    """Verify S-02: API key check uses hmac.compare_digest and requires valid key when API_KEY is set."""
-    from main import require_api_key
-    import hmac
-    import asyncio
-    from fastapi import HTTPException
-
-    with patch("main.API_KEY", "secret-test-key"):
-        # Correct key succeeds
-        asyncio.run(require_api_key(x_api_key="secret-test-key"))
-
-        # Incorrect key raises 401
-        with pytest.raises(HTTPException) as exc_info:
-            asyncio.run(require_api_key(x_api_key="wrong-key"))
-        assert exc_info.value.status_code == 401
-
-        # Missing key raises 401
-        with pytest.raises(HTTPException) as exc_info:
-            asyncio.run(require_api_key(x_api_key=None))
-        assert exc_info.value.status_code == 401

@@ -1,8 +1,13 @@
 import json
+import logging
 import os
 import time
 
 import requests
+
+# Sizes and status only, never the prompt or the model's answer: they hold
+# document text (S-07, QF-6)
+logger = logging.getLogger("attainx.cp.llm")
 
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
 MODEL_NAME = "qwen2.5:7b"
@@ -84,10 +89,7 @@ def generate_json(prompt: str, schema: dict | None = None) -> dict:
             ) from exc
 
     if not response.ok:
-        print("\n========== OLLAMA ERROR RESPONSE ==========\n")
-        print(f"Status code: {response.status_code}")
-        print(response.text)
-        print("\n============================================\n")
+        logger.debug("Ollama error: status %s, %d chars", response.status_code, len(response.text))
 
     response.raise_for_status()
 
@@ -101,18 +103,14 @@ def generate_json(prompt: str, schema: dict | None = None) -> dict:
                    .strip()
         )
 
-    print("\n========== LLM RAW RESPONSE ==========\n")
-    print(content)
-    print("\n======================================\n")
+    logger.debug("LLM response: %d chars (prompt %d chars)", len(content), len(prompt))
 
     try:
         return json.loads(content)
 
     except json.JSONDecodeError:
 
-        print("\n========== INVALID JSON ==========\n")
-        print(content)
-        print("\n==================================\n")
+        logger.debug("LLM response is not valid JSON: %d chars", len(content))
 
         raise Exception(
             "LLM did not return valid JSON."

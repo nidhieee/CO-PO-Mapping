@@ -164,7 +164,7 @@ export function CustomDatePicker({
       {label && (
         <label htmlFor={pickerId} className="mb-1.5 block text-sm font-medium text-foreground">
           {label}
-          {required && <span className="text-[#890000] ml-1 text-[13px] align-top">*</span>}
+          {required && <span className="text-primary ml-1 text-[13px] align-top">*</span>}
         </label>
       )}
 
@@ -254,10 +254,10 @@ export function CustomDatePicker({
                   className={cn(
                     "rounded-lg py-1.5 text-xs font-medium transition-colors",
                     yr === viewYear
-                      ? "bg-[#890000] text-white"
+                      ? "bg-primary text-white"
                       : yr === today.getFullYear()
-                      ? "border border-[#890000]/40 text-[#890000]"
-                      : "text-foreground hover:bg-[#890000]/8 hover:text-[#890000]"
+                      ? "border border-primary/40 text-primary"
+                      : "text-foreground hover:bg-primary/8 hover:text-primary"
                   )}
                 >
                   {yr}
@@ -289,12 +289,12 @@ export function CustomDatePicker({
                       className={cn(
                         "flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors mx-auto",
                         isSelected(day)
-                          ? "bg-[#890000] text-white font-semibold"
+                          ? "bg-primary text-white font-semibold"
                           : isToday(day)
-                          ? "border border-[#890000]/40 text-[#890000] font-medium hover:bg-[#890000]/8"
+                          ? "border border-primary/40 text-primary font-medium hover:bg-primary/8"
                           : isDisabled(day)
                           ? "text-border/40 cursor-not-allowed"
-                          : "text-foreground hover:bg-[#890000]/8 hover:text-[#890000] cursor-pointer"
+                          : "text-foreground hover:bg-primary/8 hover:text-primary cursor-pointer"
                       )}
                     >
                       {day}
@@ -312,7 +312,7 @@ export function CustomDatePicker({
                     setViewMonth(today.getMonth());
                     selectDay(today.getDate());
                   }}
-                  className="w-full rounded-lg py-1.5 text-xs font-medium text-[#890000] hover:bg-[#890000]/8 transition-colors"
+                  className="w-full rounded-lg py-1.5 text-xs font-medium text-primary hover:bg-primary/8 transition-colors"
                 >
                   Today
                 </button>
