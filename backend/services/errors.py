@@ -11,9 +11,12 @@ the client.
 class ServiceError(Exception):
     """Base class for all service-layer errors."""
 
-    def __init__(self, message: str):
+    def __init__(self, message: str, *, details=None):
         super().__init__(message)
         self.message = message
+        # Optional structured detail for the client (e.g. the validation
+        # errors that block a verify), sent as error.details
+        self.details = details
 
 
 class NotFoundError(ServiceError):
@@ -24,6 +27,12 @@ class ConflictError(ServiceError):
     """The operation would violate a database constraint (e.g. a unique
     constraint, or a RESTRICT foreign key blocking a delete because
     dependent rows still exist)."""
+
+
+class InvalidInputError(ServiceError):
+    """The request is well-formed but refers to something it may not use,
+    e.g. tagging a question with a CO that is not in the class's course
+    policy, or an optional group whose "choose k" rule is impossible."""
 
 
 class OwnershipMismatchError(ServiceError):
@@ -53,6 +62,30 @@ class LLMUnavailableError(ServiceError):
     Ollama and retry."""
 
 
+class AuthProviderError(ServiceError):
+    """The sign-in service (Supabase Auth Admin API) is not configured,
+    could not be reached, or refused a request the admin panel made."""
+
+
+class PasswordChangeRequiredError(ServiceError):
+    """The user still has the temporary password an admin gave them: every
+    route but GET /me and POST /me/password-changed is closed (403) until
+    they have set their own."""
+
+
+DATABASE_UNAVAILABLE_MESSAGE = "Database unavailable, please try again"
+
+
+class DatabaseUnavailableError(ServiceError):
+    """The database could not be reached or dropped the connection. Not
+    the document's fault; the user can simply try again."""
+
+
+class ConfigurationError(ServiceError):
+    """A setting the feature needs is missing from the root .env (e.g.
+    TEMPLATE_SIGNING_KEY). An operator has to fix it; nothing was changed."""
+
+
 class CalculationFailureError(ServiceError):
     """Attainment could not be computed from the available persisted
     data (e.g. no questions matched any marks columns)."""
@@ -65,3 +98,8 @@ class ReportGenerationError(ServiceError):
 
 class PayloadTooLargeError(ServiceError):
     """An uploaded file exceeds the maximum accepted size."""
+
+
+class RateLimitExceededError(ServiceError):
+    """The user has exceeded an upload rate limit or active extractions limit."""
+

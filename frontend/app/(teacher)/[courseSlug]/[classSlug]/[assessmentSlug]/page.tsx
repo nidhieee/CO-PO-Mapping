@@ -3,9 +3,10 @@
 import { use, useEffect, useState } from "react";
 import { useData } from "@/components/providers/DataProvider";
 import { classLabel, courseLabel } from "@/lib/displayName";
-import { classPath, coursePath } from "@/lib/routes";
+import { classPath, coursePath, coursePolicyReviewPath } from "@/lib/routes";
 import { useRouteRecords } from "@/hooks/useRouteRecords";
 import { NotFoundState } from "@/components/shared/NotFoundState";
+import { HistoryPanel } from "@/components/shared/HistoryPanel";
 import { Skeleton } from "@/components/shared/Skeleton";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { AssessmentInfo } from "@/components/assessment-workspace/AssessmentInfo";
@@ -21,6 +22,8 @@ import { MidtermAssessmentTemplate } from "@/components/assessment-workspace/tem
 import { QuizAssessmentTemplate } from "@/components/assessment-workspace/templates/QuizAssessmentTemplate";
 import { MarksOnlyAssessmentTemplate } from "@/components/assessment-workspace/templates/MarksOnlyAssessmentTemplate";
 import { Button } from "@/components/shared/Button";
+import { verificationDetails } from "@/components/shared/VerificationBadge";
+import type { UploadWorkflowProps } from "@/components/assessment-workspace/UploadSection";
 import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
 
 import * as classesApi from "@/services/classes";
@@ -28,6 +31,8 @@ import * as questionsApi from "@/services/questions";
 import * as marksUploadsApi from "@/services/marksUploads";
 import * as attainmentApi from "@/services/attainment";
 import * as coursePoliciesApi from "@/services/coursePolicies";
+import * as assessmentsApi from "@/services/assessments";
+import type { AssessmentRead } from "@/services/assessments";
 import { ApiError } from "@/services/apiClient";
 import type { AttainmentCalculationRead } from "@/services/attainment";
 import type { QuestionRead } from "@/services/questions";
@@ -43,6 +48,7 @@ const MARKS_ONLY_TYPES = [
   "Tutorial",
   "Practical",
   "Class Participation",
+  "ICA",
 ];
 
 export default function AssessmentWorkspacePage({
@@ -72,6 +78,8 @@ export default function AssessmentWorkspacePage({
     warnings: string[];
   } | null>(null);
   const [totalStudentsEvaluated, setTotalStudentsEvaluated] = useState<number | null>(null);
+  // Sign-off of the question paper and marks (T2.4): gates the uploads and Generate
+  const [review, setReview] = useState<AssessmentRead | null>(null);
 
   // Validation warnings from QP upload and Marks upload
   const [qpWarnings, setQpWarnings] = useState<string[]>([]);
@@ -136,8 +144,12 @@ export default function AssessmentWorkspacePage({
           }
         }
 
-        // 2. Fetch saved questions for this assessment
-        const questions = await questionsApi.listQuestionsForAssessment(assessment.id);
+        // 2. Fetch saved questions for this assessment, and who verified what
+        const [questions, reviewState] = await Promise.all([
+          questionsApi.listQuestionsForAssessment(assessment.id),
+          assessmentsApi.getAssessment(assessment.id).catch(() => null),
+        ]);
+        if (!cancelled) setReview(reviewState);
         if (!cancelled) {
           setSavedQuestions(questions);
           setQuestionNoById(Object.fromEntries(questions.map((q) => [q.id, q.question_no])));
@@ -155,8 +167,12 @@ export default function AssessmentWorkspacePage({
             studentCountFromMarks = latestUpload.student_count;
 
             const val = (latestUpload.validation_result || {}) as Record<string, unknown>;
-            const skipped = Array.isArray(val.skipped_rows) ? val.skipped_rows.length : 0;
-            const collectedWarnings: string[] = [];
+            // A template upload (T3.2) keeps {Marks: {warnings, skipped_row_count}}
+            const sheet = (val.Marks || null) as { warnings?: string[]; skipped_row_count?: number } | null;
+            const skipped = sheet
+              ? Number(sheet.skipped_row_count || 0)
+              : Array.isArray(val.skipped_rows) ? val.skipped_rows.length : 0;
+            const collectedWarnings: string[] = sheet?.warnings ? [...sheet.warnings] : [];
             if (
               Array.isArray(val.unmatched_question_columns) &&
               val.unmatched_question_columns.length > 0
@@ -213,6 +229,17 @@ export default function AssessmentWorkspacePage({
     };
   }, [assessment, classInfo]);
 
+  /** Reads the QP / marks sign-off again (an upload or replace starts them as "Not verified"). */
+  const refreshReview = () => {
+    if (!assessment) return;
+    assessmentsApi
+      .getAssessment(assessment.id)
+      .then(setReview)
+      .catch(() => {
+        // The checklist keeps its last state until the page is reloaded
+      });
+  };
+
   // Handlers for Upload & Replace
   const handleQpUploaded = (
     questions: QuestionRead[],
@@ -232,6 +259,7 @@ export default function AssessmentWorkspacePage({
     }
     setQpWarnings(collectedWarnings);
     setGenerationError(null);
+    refreshReview();
   };
 
   const handleQpReplaced = (
@@ -251,11 +279,37 @@ export default function AssessmentWorkspacePage({
     setTimeout(() => setShowToast(false), 3500);
   };
 
+  // Bumped after a review changes something: History reloads
+  const [historyKey, setHistoryKey] = useState(0);
+
+  /** A review modal saved, verified or unlocked: the statuses, the questions table and History follow. */
+  const handleReviewChanged = (updated: AssessmentRead | null) => {
+    if (updated) setReview(updated);
+    else refreshReview();
+    setHistoryKey((k) => k + 1);
+    if (!assessment) return;
+    questionsApi
+      .listQuestionsForAssessment(assessment.id)
+      .then((questions) => {
+        setSavedQuestions(questions);
+        setQuestionNoById(Object.fromEntries(questions.map((q) => [q.id, q.question_no])));
+        setUntaggedCount(questions.filter((q) => !q.co_codes || q.co_codes.length === 0).length);
+      })
+      .catch(() => {
+        // The table keeps its last values until the page is reloaded
+      });
+  };
+
   const handleMarksUploaded = (result: MarksUploadResult) => {
     setLatestMarksUpload(result.marks_upload);
     const val = result.validation || {};
-    const skipped = Array.isArray(val.skipped_rows) ? val.skipped_rows.length : 0;
-    const collectedWarnings: string[] = [];
+    // The template preview (T3.2): {warnings: [{cell, message}], ignored_rows}
+    const skipped = typeof val.ignored_rows === "number"
+      ? val.ignored_rows
+      : Array.isArray(val.skipped_rows) ? val.skipped_rows.length : 0;
+    const collectedWarnings: string[] = Array.isArray(val.warnings)
+      ? (val.warnings as { message: string }[]).map((w) => w.message)
+      : [];
     if (
       Array.isArray(val.unmatched_question_columns) &&
       val.unmatched_question_columns.length > 0
@@ -275,6 +329,7 @@ export default function AssessmentWorkspacePage({
     setMarksWarnings(collectedWarnings);
     setTotalStudentsEvaluated(result.marks_upload.student_count);
     setGenerationError(null);
+    refreshReview();
   };
 
   const handleMarksReplaced = (result: MarksUploadResult) => {
@@ -293,6 +348,29 @@ export default function AssessmentWorkspacePage({
   const hasQp = isMarksOnly || savedQuestions.length > 0;
   const hasMarks = latestMarksUpload !== null;
   const canGenerate = hasQp && hasMarks;
+
+  // Gates (T2.4, DEC-69): Generate needs the course policy, question paper and marks verified
+  const cpVerified = coursePolicy?.review_status === "APPROVED";
+  const notVerified = [
+    !cpVerified ? "course policy" : null,
+    !isMarksOnly && review?.qp_review_status !== "APPROVED" ? "question paper" : null,
+    review?.marks_review_status !== "APPROVED" ? "marks" : null,
+  ].filter((item): item is string => item !== null);
+  const notVerifiedReason = notVerified.length
+    ? `Verify the ${
+        notVerified.length === 1
+          ? notVerified[0]
+          : `${notVerified.slice(0, -1).join(", ")} and ${notVerified[notVerified.length - 1]}`
+      } first.`
+    : undefined;
+
+  const workflow: UploadWorkflowProps = {
+    review,
+    cpVerified,
+    cpDetail: verificationDetails(coursePolicy?.reviewed_by_name, coursePolicy?.reviewed_at),
+    cpReviewHref: coursePolicyReviewPath(courseSlug, classSlug),
+    onReviewChanged: handleReviewChanged,
+  };
   const isCompleted = generationStatus === "completed" && attainmentCalc !== null;
 
   const handleGenerate = async () => {
@@ -535,6 +613,7 @@ export default function AssessmentWorkspacePage({
             onQpReplaced={handleQpReplaced}
             onMarksUploaded={handleMarksUploaded}
             onMarksReplaced={handleMarksReplaced}
+            workflow={workflow}
           />
         )}
 
@@ -550,6 +629,7 @@ export default function AssessmentWorkspacePage({
             onQpReplaced={handleQpReplaced}
             onMarksUploaded={handleMarksUploaded}
             onMarksReplaced={handleMarksReplaced}
+            workflow={workflow}
           />
         )}
 
@@ -562,6 +642,7 @@ export default function AssessmentWorkspacePage({
             marksSummary={marksSummary}
             onMarksUploaded={handleMarksUploaded}
             onMarksReplaced={handleMarksReplaced}
+            workflow={workflow}
           />
         )}
 
@@ -593,12 +674,14 @@ export default function AssessmentWorkspacePage({
         {/* Generate Attainment Button (appears only once marks are saved) */}
         {canGenerate ? (
           <div className="flex flex-col items-center mt-6">
+            {/* A disabled button gets no hover, so the tooltip sits on its wrapper */}
+            <span title={notVerifiedReason}>
             <Button
               variant="primary"
               size="lg"
               className={`min-w-[250px] transition-all duration-300 ${requiresUntaggedConfirmation ? "opacity-50 grayscale cursor-not-allowed" : ""}`}
               onClick={handleGenerate}
-              disabled={requiresUntaggedConfirmation || generationStatus === "processing"}
+              disabled={Boolean(notVerifiedReason) || requiresUntaggedConfirmation || generationStatus === "processing"}
             >
               {generationStatus === "processing" ? (
                 <>
@@ -611,6 +694,12 @@ export default function AssessmentWorkspacePage({
                 <>Generate Attainment</>
               )}
             </Button>
+            </span>
+            {notVerifiedReason && (
+              <p className="text-sm text-muted-foreground font-medium mt-3 text-center">
+                {notVerifiedReason} Use the checklist above.
+              </p>
+            )}
             {requiresUntaggedConfirmation && (
               <p className="text-sm text-amber-700 font-medium mt-3 text-center">
                 Please click &quot;Continue anyway&quot; above to acknowledge untagged questions before generating.
@@ -631,7 +720,7 @@ export default function AssessmentWorkspacePage({
         )}
 
         {/* Results Area */}
-        {!attainmentCalc && canGenerate && (
+        {!attainmentCalc && canGenerate && !notVerifiedReason && (
           <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-6 text-center space-y-2 mt-6">
             <CheckCircle2 className="w-8 h-8 text-blue-600 mx-auto" />
             <h3 className="text-base font-semibold text-blue-900 font-heading">
@@ -666,6 +755,8 @@ export default function AssessmentWorkspacePage({
             />
           </div>
         )}
+
+        {assessment && <HistoryPanel scope="assessment" id={assessment.id} refreshKey={historyKey} />}
 
         {/* Success Toast */}
         {showToast && (

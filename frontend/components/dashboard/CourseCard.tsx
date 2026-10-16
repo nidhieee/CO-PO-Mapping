@@ -30,7 +30,7 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
 
   return (
     <Card 
-      className="group relative h-full flex flex-col transition-all duration-300 shadow-md hover:-translate-y-1 hover:border-[#890000]/60 hover:shadow-xl border border-transparent bg-white"
+      className="group relative h-full flex flex-col transition-all duration-300 shadow-md hover:-translate-y-1 hover:border-accent-blue hover:shadow-xl border border-transparent bg-white"
     >
       <Link
         href={coursePath(course.course_slug)}
@@ -59,7 +59,7 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
                 e.stopPropagation();
                 if (onDelete) onDelete(course);
               }}
-              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[#890000] hover:bg-[#890000]/10 transition-colors cursor-pointer text-left"
+              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-primary hover:bg-primary/10 transition-colors cursor-pointer text-left"
             >
               <Trash2 className="h-4 w-4" /> Delete
             </button>
@@ -67,7 +67,7 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
         </div>
 
         {/* Title */}
-        <h3 className="mt-4 text-lg font-bold text-[#1e293b] leading-snug line-clamp-2 transition-colors duration-300 font-heading group-hover:text-[#890000]">
+        <h3 className="mt-4 text-lg font-bold text-[#1e293b] leading-snug line-clamp-2 transition-colors duration-300 font-heading group-hover:text-primary">
           {primary}
         </h3>
         {secondary && (

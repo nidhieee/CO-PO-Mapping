@@ -43,7 +43,7 @@ export function ClassCard({ classEntry, courseSlug, onEdit, onDelete }: ClassCar
 
   return (
     <Card 
-      className="group relative h-full flex flex-col transition-all duration-300 shadow-md hover:-translate-y-1 hover:border-[#890000]/60 hover:shadow-xl border border-transparent bg-white"
+      className="group relative h-full flex flex-col transition-all duration-300 shadow-md hover:-translate-y-1 hover:border-accent-blue hover:shadow-xl border border-transparent bg-white"
     >
       <Link
         href={classPath(courseSlug, class_slug)}
@@ -77,7 +77,7 @@ export function ClassCard({ classEntry, courseSlug, onEdit, onDelete }: ClassCar
                 e.stopPropagation();
                 if (onDelete) onDelete(classEntry);
               }}
-              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-[#890000] hover:bg-[#890000]/10 transition-colors cursor-pointer text-left"
+              className="w-full flex items-center gap-2 px-3 py-2 text-sm text-primary hover:bg-primary/10 transition-colors cursor-pointer text-left"
             >
               <Trash2 className="h-4 w-4" /> Delete
             </button>

@@ -30,6 +30,12 @@ class Course(Base, UUIDPKMixin, TimestampMixin):
     # Readable URL segment, assigned and kept unique by models/slugs.py
     slug = Column(String, nullable=False)
     credits = Column(Numeric, nullable=True)
+    # The teacher this course belongs to (T1.1). NULL only for courses that
+    # existed before login was added and are not assigned yet: those are
+    # visible to ADMIN only.
+    owner_id = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
     # Deleting a Course must not silently destroy its Classes — a Class's FK
     # is ON DELETE RESTRICT, so the DB rejects the delete while any Class
@@ -37,8 +43,10 @@ class Course(Base, UUIDPKMixin, TimestampMixin):
     classes = relationship("Class", back_populates="course")
 
     __table_args__ = (
-        UniqueConstraint("code", name="uq_courses_code"),
-        UniqueConstraint("slug", name="uq_courses_slug"),
+        # Per owner (T1.1): two teachers may each have a course "CS301" / "dm"
+        UniqueConstraint("owner_id", "code", name="uq_courses_owner_code"),
+        UniqueConstraint("owner_id", "slug", name="uq_courses_owner_slug"),
+        Index("ix_courses_owner_id", "owner_id"),
     )
 
 

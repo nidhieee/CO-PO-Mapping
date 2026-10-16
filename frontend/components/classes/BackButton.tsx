@@ -15,7 +15,7 @@ export function BackButton({
   return (
     <Link
       href={href}
-      className="inline-flex h-11 w-11 items-center justify-center rounded-full font-medium transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-[#890000] text-white shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer shrink-0"
+      className="inline-flex h-11 w-11 items-center justify-center rounded-full font-medium transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-primary text-white shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer shrink-0"
       aria-label={label}
       title={label}
     >

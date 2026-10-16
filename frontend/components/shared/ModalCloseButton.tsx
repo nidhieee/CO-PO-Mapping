@@ -11,7 +11,9 @@ interface ModalCloseButtonProps {
 /**
  * The close (×) button of every modal and wizard: a primary-red circle with a
  * white × that looks the same on hover. Only the × rotates 90° on
- * hover/focus (Tailwind v4's `transition-transform` includes `rotate`).
+ * hover/focus, in CSS (`.modal-close-button` / `.modal-close-icon` in
+ * globals.css): no React state, and only `transform` is transitioned
+ * (200 ms ease-out), so the circle's background is never repainted.
  */
 export function ModalCloseButton({
   onClick,
@@ -25,7 +27,7 @@ export function ModalCloseButton({
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        "group flex h-8 w-8 items-center justify-center rounded-full bg-primary text-white transform-gpu",
+        "modal-close-button flex h-8 w-8 items-center justify-center rounded-full bg-primary text-white",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer shrink-0",
         "disabled:opacity-30 disabled:pointer-events-none disabled:cursor-not-allowed",
         className
@@ -33,7 +35,7 @@ export function ModalCloseButton({
       aria-label={ariaLabel}
     >
       <X
-        className="block h-4 w-4 transform-gpu will-change-transform backface-hidden transition-transform duration-300 ease-out group-hover:rotate-90 group-focus-visible:rotate-90 motion-reduce:transition-none motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0"
+        className="modal-close-icon block h-4 w-4"
         strokeWidth={2.5}
       />
     </button>

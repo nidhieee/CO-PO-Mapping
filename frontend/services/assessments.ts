@@ -1,4 +1,5 @@
 import { apiDelete, apiGet, apiPatch, apiPost } from "./apiClient";
+import type { ReviewStatus } from "./coursePolicies";
 
 export interface AssessmentCreate {
   name: string;
@@ -40,6 +41,18 @@ export interface AssessmentRead {
   /** Set when the scheme scales the component (e.g. TEE 100 → 50); total_marks stays raw */
   scaled_marks: number | null;
   source_note: string | null;
+  /** Teacher sign-off on the question paper: "DRAFT" until marked as verified */
+  qp_review_status: ReviewStatus;
+  qp_reviewed_by: string | null;
+  qp_reviewed_by_name: string | null;
+  qp_reviewed_at: string | null;
+  /** Teacher sign-off on the marks (T2.4): "DRAFT" until verified; verified marks are locked */
+  marks_review_status: ReviewStatus;
+  marks_reviewed_by: string | null;
+  marks_reviewed_by_name: string | null;
+  marks_reviewed_at: string | null;
+  /** Set when the question paper is entered by hand (T2.5): it has a question set, maybe still empty */
+  qp_manual_started_at: string | null;
 }
 
 export interface AssessmentsFromCoursePolicyResult {

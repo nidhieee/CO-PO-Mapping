@@ -1,6 +1,7 @@
 import os
 import sys
 import uuid
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 import pytest
 from sqlalchemy import select
@@ -51,7 +52,8 @@ def test_cp_success_activates_class():
              "validation": {"valid": True},
          }):
         
+        admin = SimpleNamespace(id=uuid.uuid4(), role="ADMIN")
         policy, validation = course_policy_service.process_and_persist_course_policy(
-            mock_db, class_id=mock_class.id, content=b"%PDF-1.4 test", filename="policy.pdf"
+            mock_db, admin, class_id=mock_class.id, content=b"%PDF-1.4 test", filename="policy.pdf"
         )
         assert mock_class.setup_status == "active"

@@ -139,22 +139,29 @@ ASSESSMENT_SCHEMA = {
 }
 
 
-def parse_cp_ai(extracted_data: dict) -> dict:
-    """AI-based Course Policy parser using independent extraction tasks."""
+def parse_cp_ai(extracted_data: dict, progress=None) -> dict:
+    """AI-based Course Policy parser using independent extraction tasks.
+
+    `progress`, if given, is called with the name of each step as it starts.
+    """
+    report = progress or (lambda step: None)
 
     raw_text = extracted_data.get("raw_text", "")
     tables = extracted_data.get("tables", [])
 
+    report("Course details")
     metadata_result = generate_json(
         prompt=build_metadata_prompt(raw_text),
         schema=METADATA_SCHEMA
     )
 
+    report("Course outcomes")
     co_result = generate_json(
         prompt=build_co_prompt(raw_text),
         schema=CO_SCHEMA
     )
 
+    report("Program outcomes")
     po_candidates = extract_po_pso_candidates(raw_text)
 
     if po_candidates["po_confident"] and po_candidates["pso_confident"]:
@@ -185,11 +192,13 @@ def parse_cp_ai(extracted_data: dict) -> dict:
             ),
         }
 
+    report("CO-PO mapping")
     mapping_result = generate_json(
         prompt=build_mapping_prompt(raw_text, tables),
         schema=MAPPING_SCHEMA
     )
 
+    report("Assessment scheme")
     assessment_result = generate_json(
         prompt=build_assessment_prompt(raw_text),
         schema=ASSESSMENT_SCHEMA

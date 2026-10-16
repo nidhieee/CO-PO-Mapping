@@ -18,6 +18,7 @@ AssessmentType = Literal[
     "Practical",
     "Class Participation",
     "Final Exam",
+    "ICA",
 ]
 
 AssessmentStatus = Literal["Pending", "Completed", "Active"]
@@ -59,6 +60,18 @@ class AssessmentRead(BaseModel):
     # total_marks stays the raw maximum.
     scaled_marks: Optional[JsonDecimal] = None
     source_note: Optional[str] = None
+    # Teacher sign-off on the question paper (T1.2): "DRAFT" or "APPROVED"
+    qp_review_status: str = "DRAFT"
+    qp_reviewed_by: Optional[UUID] = None
+    qp_reviewed_by_name: Optional[str] = None
+    qp_reviewed_at: Optional[datetime] = None
+    # Teacher sign-off on the marks (T2.4)
+    marks_review_status: str = "DRAFT"
+    marks_reviewed_by: Optional[UUID] = None
+    marks_reviewed_by_name: Optional[str] = None
+    marks_reviewed_at: Optional[datetime] = None
+    # Set when the question paper is entered by hand (T2.5)
+    qp_manual_started_at: Optional[datetime] = None
 
 
 class AssessmentsFromCoursePolicyResult(BaseModel):

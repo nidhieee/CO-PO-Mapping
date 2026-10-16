@@ -17,7 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models import Class
+from models import Class, User
+from services import access, audit
 from services.course_service import get_course
 from services.errors import ConflictError, NotFoundError
 
@@ -41,6 +42,7 @@ def apply_class_filters(query, include_drafts: bool = False):
 
 def create_class(
     db: Session,
+    user: User,
     *,
     course_id: UUID,
     academic_year: str,
@@ -53,7 +55,7 @@ def create_class(
     strength: Optional[int] = None,
     setup_status: str = "active",
 ) -> Class:
-    get_course(db, course_id)  # 404s if the Course doesn't exist
+    get_course(db, user, course_id)  # 404s if the Course doesn't exist or isn't the user's
     klass = Class(
         course_id=course_id, academic_year=academic_year, class_name=class_name,
         abbreviation=abbreviation, display_name=display_name,
@@ -69,18 +71,27 @@ def create_class(
         raise ConflictError(
             f"A class '{class_name}' already exists for this course in {academic_year}."
         ) from exc
+    audit.record(
+        db, user, "class.create", klass,
+        after={
+            "class_name": class_name, "abbreviation": abbreviation,
+            "academic_year": academic_year, "setup_status": setup_status,
+        },
+        summary=f"Created class {abbreviation} ({class_name})"
+        + (" as a draft" if setup_status == "draft" else ""),
+    )
     return klass
 
 
-def get_class(db: Session, class_id: UUID) -> Class:
+def get_class(db: Session, user: User, class_id: UUID) -> Class:
     klass = db.get(Class, class_id)
-    if klass is None:
+    if klass is None or not access.can_access_class(db, user, class_id):
         raise NotFoundError(f"Class {class_id} not found.")
     return klass
 
 
-def get_class_by_slug(db: Session, course_id: UUID, slug: str) -> Class:
-    get_course(db, course_id)
+def get_class_by_slug(db: Session, user: User, course_id: UUID, slug: str) -> Class:
+    get_course(db, user, course_id)
     klass = db.scalar(select(Class).where(Class.course_id == course_id, Class.slug == slug))
     if klass is None:
         raise NotFoundError(f"Class '{slug}' not found in this course.")
@@ -89,10 +100,11 @@ def get_class_by_slug(db: Session, course_id: UUID, slug: str) -> Class:
 
 def list_classes_for_course(
     db: Session,
+    user: User,
     course_id: UUID,
     include_drafts: bool = False,
 ) -> list[Class]:
-    get_course(db, course_id)
+    get_course(db, user, course_id)
     query = select(Class).where(Class.course_id == course_id)
     query = apply_class_filters(query, include_drafts=include_drafts)
     return list(
@@ -102,8 +114,9 @@ def list_classes_for_course(
     )
 
 
-def update_class(db: Session, class_id: UUID, **fields) -> Class:
-    klass = get_class(db, class_id)
+def update_class(db: Session, user: User, class_id: UUID, **fields) -> Class:
+    klass = get_class(db, user, class_id)
+    before, after = audit.changes(klass, fields)
     for key, value in fields.items():
         setattr(klass, key, value)
     if "semester" in fields:
@@ -113,4 +126,9 @@ def update_class(db: Session, class_id: UUID, **fields) -> Class:
     except IntegrityError as exc:
         db.rollback()
         raise ConflictError("Update would violate a uniqueness constraint.") from exc
+    if after:
+        audit.record(
+            db, user, "class.update", klass, before=before, after=after,
+            summary=f"Updated class {klass.abbreviation}: {', '.join(after)}",
+        )
     return klass

@@ -1,6 +1,6 @@
 "use client";
 
-import { UploadSection } from "@/components/assessment-workspace/UploadSection";
+import { UploadSection, type UploadWorkflowProps } from "@/components/assessment-workspace/UploadSection";
 import { Card } from "@/components/shared/Card";
 import { FileQuestion, HelpCircle, Tag } from "lucide-react";
 import type { QuestionRead } from "@/services/questions";
@@ -21,6 +21,7 @@ interface QuizAssessmentTemplateProps {
   onQpReplaced: (questions: QuestionRead[], validation?: Record<string, unknown>) => void;
   onMarksUploaded: (result: MarksUploadResult) => void;
   onMarksReplaced: (result: MarksUploadResult) => void;
+  workflow: UploadWorkflowProps;
 }
 
 export function QuizAssessmentTemplate({
@@ -34,6 +35,7 @@ export function QuizAssessmentTemplate({
   onQpReplaced,
   onMarksUploaded,
   onMarksReplaced,
+  workflow,
 }: QuizAssessmentTemplateProps) {
   return (
     <div className="space-y-6">
@@ -48,6 +50,7 @@ export function QuizAssessmentTemplate({
         onQpReplaced={onQpReplaced}
         onMarksUploaded={onMarksUploaded}
         onMarksReplaced={onMarksReplaced}
+        {...workflow}
       />
 
       {/* Saved questions with CO tags (read-only) */}

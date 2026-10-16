@@ -1,17 +1,20 @@
 import logging
 
-from fastapi import APIRouter, Depends, FastAPI, Header, Request, UploadFile, File, HTTPException
+import config  # noqa: F401  (loads the root .env before anything reads os.environ)
+
+from fastapi import APIRouter, Depends, FastAPI, Request, UploadFile, File, HTTPException
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from typing import Optional
 from io import BytesIO
 from pathlib import Path
-import hmac
 import os
 
-from sqlalchemy import text
+from sqlalchemy import exc as sa_exc, text
 
+from auth import current_user
 from database import engine
 from modules.cp.cp_service import process_cp
 from modules.qp.qp_service import process_qp
@@ -20,18 +23,25 @@ from modules.attainment.attainment_service import run_attainment
 from routes import api_router
 from services.errors import (
     AIExtractionError,
+    AuthProviderError,
     CalculationFailureError,
+    ConfigurationError,
     ConflictError,
+    DATABASE_UNAVAILABLE_MESSAGE,
+    DatabaseUnavailableError,
+    InvalidInputError,
     LLMUnavailableError,
     NotFoundError,
     OwnershipMismatchError,
     ParsingFailureError,
+    PasswordChangeRequiredError,
     PayloadTooLargeError,
+    RateLimitExceededError,
     ReportGenerationError,
     ServiceError,
     UnsupportedFileTypeError,
 )
-from services import llm_health
+from services import audit, llm_health
 from services.file_utils import read_upload_limited
 
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -43,20 +53,11 @@ logger = logging.getLogger("attainx.api")
 
 app = FastAPI(title="Document Extraction API")
 
-# Optional API-key gate for the persistent-domain API (/api/v1/*). Unset by
-# default so local development behaves exactly as before; set API_KEY in
-# backend/.env before ever exposing this beyond localhost, and every
-# /api/v1 request must then send a matching X-API-Key header.
-API_KEY = os.environ.get("API_KEY")
-
-
-async def require_api_key(x_api_key: Optional[str] = Header(default=None)) -> None:
-    if API_KEY:
-        if not x_api_key or not hmac.compare_digest(x_api_key, API_KEY):
-            raise HTTPException(status_code=401, detail="Missing or invalid API key.")
-
-
-app.include_router(api_router, prefix="/api/v1", dependencies=[Depends(require_api_key)])
+# Every /api/v1 route needs a signed-in user (T1.1): a valid Supabase access
+# token in `Authorization: Bearer <token>`, else 401. Declared here as well
+# as on each route, so a route added later cannot be left open by mistake.
+# Only /health/db and /health/llm below are public.
+app.include_router(api_router, prefix="/api/v1", dependencies=[Depends(current_user)])
 
 
 # ── Service-layer error -> HTTP response mapping ────────────────────
@@ -69,14 +70,20 @@ app.include_router(api_router, prefix="/api/v1", dependencies=[Depends(require_a
 _SERVICE_ERROR_STATUS = {
     NotFoundError: 404,
     ConflictError: 409,
+    InvalidInputError: 422,
     OwnershipMismatchError: 409,
     UnsupportedFileTypeError: 415,
     ParsingFailureError: 422,
     AIExtractionError: 502,
+    AuthProviderError: 502,
     LLMUnavailableError: 503,
+    DatabaseUnavailableError: 503,
+    ConfigurationError: 503,
     CalculationFailureError: 422,
     ReportGenerationError: 500,
     PayloadTooLargeError: 413,
+    PasswordChangeRequiredError: 403,
+    RateLimitExceededError: 429,
 }
 
 
@@ -85,9 +92,24 @@ async def service_error_handler(request: Request, exc: ServiceError) -> JSONResp
     status_code = _SERVICE_ERROR_STATUS.get(type(exc), 400)
     if status_code >= 500:
         logger.error("%s on %s: %s", type(exc).__name__, request.url.path, exc.message)
+    error = {"type": type(exc).__name__, "message": exc.message}
+    if exc.details is not None:
+        error["details"] = jsonable_encoder(exc.details)
+    return JSONResponse(status_code=status_code, content={"error": error})
+
+
+# The database cannot be reached (connect timeout, dropped connection, no
+# pooled connection within pool_timeout): 503 with a message the frontend
+# shows next to Retry, instead of a hang or a 500. IntegrityError and other
+# statement errors are not caught here.
+@app.exception_handler(sa_exc.OperationalError)
+@app.exception_handler(sa_exc.InterfaceError)
+@app.exception_handler(sa_exc.TimeoutError)
+async def database_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.error("Database unavailable on %s: %s", request.url.path, type(exc).__name__)
     return JSONResponse(
-        status_code=status_code,
-        content={"error": {"type": type(exc).__name__, "message": exc.message}},
+        status_code=503,
+        content={"error": {"type": "DatabaseUnavailableError", "message": DATABASE_UNAVAILABLE_MESSAGE}},
     )
 
 
@@ -148,12 +170,14 @@ async def unhandled_error_handler(request: Request, exc: Exception) -> JSONRespo
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    # No cookie/session-based auth is used anywhere in this API (only the
-    # optional X-API-Key header, which doesn't require credentialed CORS) —
-    # allow_credentials=True here would be misleading, not protective.
+    # Sign-in is a bearer token in the Authorization header, never a cookie,
+    # so credentialed CORS is not needed — allow_credentials=True here would
+    # be misleading, not protective.
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
+    # Content-Disposition: the marks template's file name (T3.2)
+    expose_headers=["X-Request-ID", "Content-Disposition"],
 )
 
 
@@ -161,15 +185,24 @@ app.add_middleware(
 async def catch_unhandled_exceptions_middleware(request: Request, call_next):
     """Inner middleware behind CORSMiddleware that catches any unexpected
     exception and returns a 500 JSONResponse. Because CORSMiddleware is
-    outermost, the resulting 500 response receives CORS headers (fixing B-18)."""
+    outermost, the resulting 500 response receives CORS headers (fixing B-18).
+
+    Also gives every request an id (T1.5): returned in the X-Request-ID
+    header and stored on each audit entry the request writes."""
+    request_id = audit.new_request_id()
+    token = audit.request_id_var.set(request_id)
     try:
-        return await call_next(request)
+        response = await call_next(request)
     except Exception as exc:
-        logger.exception("Unexpected exception during request %s", request.url.path)
-        return JSONResponse(
+        logger.exception("Unexpected exception during request %s (%s)", request.url.path, request_id)
+        response = JSONResponse(
             status_code=500,
             content={"error": {"type": "InternalError", "message": "An unexpected error occurred."}},
         )
+    finally:
+        audit.request_id_var.reset(token)
+    response.headers["X-Request-ID"] = str(request_id)
+    return response
 
 @app.get("/health/db")
 async def health_db():
@@ -199,7 +232,7 @@ def health_llm():
 # ── Legacy endpoints (/extract, /attainment, /attainment/report) ────
 # Disabled by default (404) to secure the API against unauthenticated,
 # blocking LLM calls and local file serving (S-02, S-03, D-16).
-# Set ENABLE_LEGACY_ROUTES=true in backend/.env to re-enable them.
+# Set ENABLE_LEGACY_ROUTES=true in the root .env to re-enable them.
 legacy_router = APIRouter()
 
 
@@ -310,7 +343,8 @@ async def download_attainment_report():
 
 
 if os.environ.get("ENABLE_LEGACY_ROUTES", "").strip().lower() in ("true", "1", "yes"):
-    app.include_router(legacy_router)
+    # Even when switched on, they need a signed-in user (T1.1)
+    app.include_router(legacy_router, dependencies=[Depends(current_user)])
 
 
 if __name__ == "__main__":

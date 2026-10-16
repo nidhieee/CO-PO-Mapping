@@ -12,6 +12,7 @@ student count, it is never coerced to 0.
 """
 
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     ForeignKeyConstraint,
@@ -123,6 +124,9 @@ class StudentMark(Base, UUIDPKMixin, CreatedAtMixin):
     assessment_id = Column(UUID(as_uuid=True), nullable=False)
     class_id = Column(UUID(as_uuid=True), nullable=False)
     marks = Column(Numeric, nullable=True)
+    # "AB" in the template (T3.2): absent, marks NULL. Blank (not attempted)
+    # is NULL with absent false; 0 is attempted and scored 0.
+    absent = Column(Boolean, nullable=False, default=False, server_default="false")
 
     marks_upload = relationship(
         "MarksUpload",

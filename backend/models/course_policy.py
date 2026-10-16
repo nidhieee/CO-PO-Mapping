@@ -14,6 +14,7 @@ not-yet-modeled/traceability detail only.
 from sqlalchemy import (
     CheckConstraint,
     Column,
+    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -30,6 +31,16 @@ from sqlalchemy.orm import relationship
 
 from database import Base
 from models.base import CreatedAtMixin, TimestampMixin, UUIDPKMixin
+
+REVIEW_DRAFT = "DRAFT"
+REVIEW_APPROVED = "APPROVED"
+
+
+def reviewer_name(reviewer):
+    """The name shown next to a "Verified" badge."""
+    if reviewer is None:
+        return None
+    return reviewer.full_name or reviewer.email
 
 
 class CoursePolicy(Base, UUIDPKMixin, TimestampMixin):
@@ -58,8 +69,18 @@ class CoursePolicy(Base, UUIDPKMixin, TimestampMixin):
     raw_extraction = Column(JSONB, nullable=True)
     assessment_scheme = Column(JSONB, nullable=True)
     status = Column(String, nullable=False)
+    # Teacher sign-off (T1.2): DRAFT until its owner (or an admin) marks it
+    # verified. A replaced policy is a new row, so it starts as DRAFT again.
+    review_status = Column(
+        String, nullable=False, default=REVIEW_DRAFT, server_default=REVIEW_DRAFT
+    )
+    reviewed_by = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
 
     class_ = relationship("Class", back_populates="course_policies")
+    reviewer = relationship("User", foreign_keys=[reviewed_by])
     # viewonly + explicit primaryjoin: document_id and class_id are both
     # local columns of the SAME composite FK (fk_course_policies_document_
     # class), which otherwise makes SQLAlchemy unable to tell whether this
@@ -92,7 +113,14 @@ class CoursePolicy(Base, UUIDPKMixin, TimestampMixin):
         "COPOMapping", back_populates="course_policy", passive_deletes=True
     )
 
+    @property
+    def reviewed_by_name(self):
+        return reviewer_name(self.reviewer)
+
     __table_args__ = (
+        CheckConstraint(
+            "review_status IN ('DRAFT', 'APPROVED')", name="ck_course_policies_review_status"
+        ),
         # (id, class_id): FK target for course_outcomes/program_outcomes/
         # program_specific_outcomes' own (id, course_policy_id) — and, more
         # importantly, this table's OWN FK below targets classes(id,
@@ -103,6 +131,7 @@ class CoursePolicy(Base, UUIDPKMixin, TimestampMixin):
             ["classes.id", "classes.academic_year"],
             name="fk_course_policies_class_year",
             ondelete="RESTRICT",
+            onupdate="CASCADE",
         ),
         # Composite (not a plain document_id FK): also proves the linked
         # Document belongs to the same Class as this policy. This is why
@@ -136,6 +165,9 @@ class CourseOutcome(Base, UUIDPKMixin, CreatedAtMixin):
     code = Column(String, nullable=False)
     description = Column(Text, nullable=False)
     display_order = Column(Integer, nullable=True)
+    # Where this row came from (T1.2), see services/provenance.py. Stored
+    # only; never returned by the API.
+    provenance = Column(JSONB, nullable=True)
 
     course_policy = relationship("CoursePolicy", back_populates="course_outcomes")
 
@@ -164,6 +196,9 @@ class ProgramOutcome(Base, UUIDPKMixin, CreatedAtMixin):
     code = Column(String, nullable=False)
     description = Column(Text, nullable=False)
     display_order = Column(Integer, nullable=True)
+    # Where this row came from (T1.2), see services/provenance.py. Stored
+    # only; never returned by the API.
+    provenance = Column(JSONB, nullable=True)
 
     course_policy = relationship("CoursePolicy", back_populates="program_outcomes")
 
@@ -183,6 +218,9 @@ class ProgramSpecificOutcome(Base, UUIDPKMixin, CreatedAtMixin):
     code = Column(String, nullable=False)
     description = Column(Text, nullable=False)
     display_order = Column(Integer, nullable=True)
+    # Where this row came from (T1.2), see services/provenance.py. Stored
+    # only; never returned by the API.
+    provenance = Column(JSONB, nullable=True)
 
     course_policy = relationship("CoursePolicy", back_populates="program_specific_outcomes")
 
@@ -216,6 +254,9 @@ class COPOMapping(Base, UUIDPKMixin, CreatedAtMixin):
     po_id = Column(UUID(as_uuid=True), nullable=True)
     pso_id = Column(UUID(as_uuid=True), nullable=True)
     strength = Column(SmallInteger, nullable=False)
+    # Where this row came from (T1.2), see services/provenance.py. Stored
+    # only; never returned by the API.
+    provenance = Column(JSONB, nullable=True)
 
     course_policy = relationship("CoursePolicy", back_populates="co_po_mappings")
     # viewonly + explicit primaryjoin on each: co_id/po_id/pso_id all share

@@ -16,7 +16,9 @@ backend_dir = Path(__file__).resolve().parent.parent
 if str(backend_dir) not in sys.path:
     sys.path.insert(0, str(backend_dir))
 
-from config import get_database_url
+from config import get_database_url, load_root_env
+
+load_root_env()  # the single root .env; real environment variables win
 
 
 def get_reports_dir() -> Path:

@@ -1,7 +1,7 @@
 "use client";
 
-import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, ReactNode } from "react";
-import type { Course, DashboardStats, TeacherProfile } from "@/types/dashboard";
+import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, useRef, ReactNode } from "react";
+import type { Course, DashboardStats } from "@/types/dashboard";
 import type { CourseClassesData, ClassEntry } from "@/types/classes";
 import type { Assessment, CreateFromPolicyOutcome } from "@/components/class-dashboard/AssessmentGrid";
 
@@ -9,18 +9,12 @@ import * as coursesApi from "@/services/courses";
 import * as classesApi from "@/services/classes";
 import * as assessmentsApi from "@/services/assessments";
 import * as dashboardApi from "@/services/dashboard";
-import { ApiError } from "@/services/apiClient";
+import { ApiError, isPasswordChangeRequired } from "@/services/apiClient";
 import type { CourseRead } from "@/services/courses";
 import type { ClassRead } from "@/services/classes";
 import type { AssessmentRead } from "@/services/assessments";
-
-// No teacher/user/auth backend exists yet (see docs/backend code needed.md,
-// BE item on auth/profile) — this stays a local-only default rather than
-// fetched data.
-const DEFAULT_TEACHER_PROFILE: TeacherProfile = {
-  name: "Teacher",
-  id: "local-teacher",
-};
+import { cpJobResult, isJobFinished, type CpJobResult } from "@/services/jobs";
+import { getJobSnapshot, watchJob } from "@/hooks/useJob";
 
 function isoDatePart(iso: string | null | undefined): string {
   return iso ? iso.slice(0, 10) : "";
@@ -86,6 +80,14 @@ function mapAssessment(a: AssessmentRead): Assessment {
   };
 }
 
+/** What a finished Course Policy job created, in the shape the UI lists it. */
+export function outcomeFromCpResult(result: CpJobResult): CreateFromPolicyOutcome {
+  return {
+    created: result.created_assessments.map(mapAssessment),
+    warning: result.assessment_warning,
+  };
+}
+
 const EMPTY_STATS: DashboardStats = {
   total_courses: 0,
   total_classes: 0,
@@ -105,16 +107,12 @@ export interface CourseFormData {
 }
 
 export interface DataContextType {
-  teacherProfile: TeacherProfile;
   courses: Course[];
   classes: Record<string, CourseClassesData>;
   assessments: Record<string, Assessment[]>;
   stats: DashboardStats;
   loading: boolean;
   error: string | null;
-
-  // Profile actions (local-only — no backend, see DEFAULT_TEACHER_PROFILE above)
-  updateTeacherProfile: (profile: Partial<TeacherProfile>) => void;
 
   // Course actions
   addCourse: (data: CourseFormData) => Promise<void>;
@@ -124,8 +122,14 @@ export interface DataContextType {
   // Class actions
   addClass: (courseId: string, cls: ClassEntry, policyFile?: File | null) => Promise<ClassEntry>;
   createDraftClass: (courseId: string, cls: Partial<ClassEntry>) => Promise<ClassEntry>;
-  /** Uploads/replaces the class's CP; resolves with the assessment cards created from it. */
-  uploadClassPolicy: (classId: string, file: File) => Promise<CreateFromPolicyOutcome>;
+  /** Class id -> the Course Policy extraction job last started for it (running
+   * or finished). Follow one with hooks/useClassPolicyJob.ts. */
+  classPolicyJobs: Record<string, string>;
+  /** Starts following a class's CP job; its result is applied here when it
+   * succeeds, whichever page the user is on by then. */
+  trackClassPolicyJob: (classId: string, jobId: string) => void;
+  /** Forgets a class's CP job (it keeps running if it has not finished). */
+  clearClassPolicyJob: (classId: string) => void;
   /** Creates the CP's assessment cards for a class that doesn't have them yet. */
   createAssessmentsFromPolicy: (classId: string) => Promise<CreateFromPolicyOutcome>;
   /** Resolves with the saved class — its slug changes when the abbreviation does. */
@@ -137,6 +141,11 @@ export interface DataContextType {
   updateAssessment: (classId: string, assessment: Assessment) => Promise<void>;
   deleteAssessment: (classId: string, assessmentId: string) => Promise<void>;
   resetClassData: (classId: string) => void;
+  /** Loads one course again — its name, code and slug, its classes, the
+   * given class's assessments — plus the totals. Call after a change made
+   * elsewhere (e.g. a course policy edit that renamed the course, T2.2b),
+   * so cards, titles and breadcrumbs show it without a reload. */
+  refreshCourse: (courseId: string, classId?: string) => Promise<void>;
   /** Loads everything from the backend again. */
   reload: () => void;
 }
@@ -151,8 +160,12 @@ export function useData() {
   return context;
 }
 
+/**
+ * Everything the signed-in user has loaded: courses, classes, assessments
+ * and totals. It holds one user's data only — AuthProvider mounts it per
+ * user and unmounts it on sign-out, so nothing here outlives a session.
+ */
 export function DataProvider({ children }: { children: ReactNode }) {
-  const [teacherProfile, setTeacherProfile] = useState<TeacherProfile>(DEFAULT_TEACHER_PROFILE);
   const [courses, setCourses] = useState<Course[]>([]);
   const [classes, setClasses] = useState<Record<string, CourseClassesData>>({});
   const [assessments, setAssessments] = useState<Record<string, Assessment[]>>({});
@@ -229,7 +242,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
           setAssessments(assessmentsRecord);
         }
       } catch (err) {
-        if (!cancelled) {
+        // A user with a temporary password is on the profile page setting a
+        // new one; the data loads once that is done (not an error to show)
+        if (!cancelled && !isPasswordChangeRequired(err)) {
           setError(errorMessage(err, "Failed to load data from the server."));
         }
       } finally {
@@ -242,10 +257,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [reloadToken]);
-
-  const updateTeacherProfile = (profileUpdate: Partial<TeacherProfile>) => {
-    setTeacherProfile((prev) => ({ ...prev, ...profileUpdate }));
-  };
 
   // Dashboard totals and per-course counts always come from the backend
   // (never derived from client state). Call after anything that creates or
@@ -552,9 +563,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return { created, warning: result.warning };
   }, [refreshCounts]);
 
-  const uploadClassPolicy = useCallback(async (classId: string, file: File) => {
-    const result = await classesApi.uploadCoursePolicy(classId, file);
-    const created = result.created_assessments.map(mapAssessment);
+  // ── Course Policy extraction jobs ───────────────────────────────
+  const [classPolicyJobs, setClassPolicyJobs] = useState<Record<string, string>>({});
+  // Job ids whose result is already in the state below
+  const appliedJobs = useRef<Set<string>>(new Set());
+
+  const trackClassPolicyJob = useCallback((classId: string, jobId: string) => {
+    setClassPolicyJobs((prev) => (prev[classId] === jobId ? prev : { ...prev, [classId]: jobId }));
+  }, []);
+
+  const clearClassPolicyJob = useCallback((classId: string) => {
+    setClassPolicyJobs((prev) => {
+      if (!(classId in prev)) return prev;
+      const next = { ...prev };
+      delete next[classId];
+      return next;
+    });
+  }, []);
+
+  const applyClassPolicyResult = useCallback((classId: string, result: CpJobResult) => {
+    const { created } = outcomeFromCpResult(result);
     // A CP upload/replace wipes the class's assessments; only the cards
     // created from the new policy exist afterwards.
     setAssessments((prev) => ({ ...prev, [classId]: created }));
@@ -571,9 +599,61 @@ export function DataProvider({ children }: { children: ReactNode }) {
       return next;
     });
     // The class may have just become active, and its assessments changed
-    await refreshCounts();
-    return { created, warning: result.assessment_warning };
+    void refreshCounts();
   }, [refreshCounts]);
+
+  // Extraction runs in the background: the job is watched here, not on a
+  // page, so the class becomes active and gets its assessment cards even if
+  // the user has moved elsewhere in the app by the time it finishes.
+  useEffect(() => {
+    const stops = Object.entries(classPolicyJobs).map(([classId, jobId]) => {
+      const applyWhenFinished = () => {
+        const { job } = getJobSnapshot(jobId);
+        if (!isJobFinished(job) || appliedJobs.current.has(jobId)) return;
+        appliedJobs.current.add(jobId);
+        const result = cpJobResult(job);
+        if (result) applyClassPolicyResult(classId, result);
+      };
+      const stop = watchJob(jobId, applyWhenFinished);
+      // It may have finished before anything here was watching
+      queueMicrotask(applyWhenFinished);
+      return stop;
+    });
+    return () => stops.forEach((stop) => stop());
+  }, [classPolicyJobs, applyClassPolicyResult]);
+
+  const refreshCourse = useCallback(async (courseId: string, classId?: string) => {
+    try {
+      const [courseRows, statsRow, classRows, assessmentRows] = await Promise.all([
+        coursesApi.listCourses(),
+        dashboardApi.getDashboardStats(),
+        classesApi.listClassesForCourse(courseId, { includeDrafts: true }),
+        classId ? assessmentsApi.listAssessmentsForClass(classId) : Promise.resolve(null),
+      ]);
+      const course = courseRows.find((c) => c.id === courseId);
+      // Set together, so a page following a new slug sees course and class at once
+      setCourses(courseRows.map(mapCourse));
+      setStats(statsRow);
+      if (course) {
+        setClasses((prev) => ({
+          ...prev,
+          [courseId]: {
+            course_code: course.code,
+            course_name: course.name,
+            course_slug: course.slug,
+            total_classes: course.class_count,
+            total_students: course.student_count,
+            classes: classRows.map(mapClass),
+          },
+        }));
+      }
+      if (classId && assessmentRows) {
+        setAssessments((prev) => ({ ...prev, [classId]: assessmentRows.map(mapAssessment) }));
+      }
+    } catch (err) {
+      console.error(`Failed to refresh course ${courseId}:`, err);
+    }
+  }, []);
 
   const resetClassData = useCallback((classId: string) => {
     setAssessments((prev) => ({
@@ -585,20 +665,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
   return (
     <DataContext.Provider
       value={{
-        teacherProfile,
         courses: sortedCourses,
         classes: sortedClasses,
         assessments: sortedAssessments,
         stats,
         loading,
         error,
-        updateTeacherProfile,
         addCourse,
         updateCourse,
         deleteCourse,
         addClass,
         createDraftClass,
-        uploadClassPolicy,
+        classPolicyJobs,
+        trackClassPolicyJob,
+        clearClassPolicyJob,
         createAssessmentsFromPolicy,
         updateClass,
         deleteClass,
@@ -606,6 +686,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         updateAssessment,
         deleteAssessment,
         resetClassData,
+        refreshCourse,
         reload,
       }}
     >

@@ -13,8 +13,10 @@ added to that join table without changing the relationship shape.
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     Date,
+    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -29,6 +31,7 @@ from sqlalchemy.orm import relationship
 
 from database import Base
 from models.base import CreatedAtMixin, TimestampMixin, UUIDPKMixin
+from models.course_policy import REVIEW_DRAFT, reviewer_name
 
 
 class Assessment(Base, UUIDPKMixin, TimestampMixin):
@@ -44,8 +47,31 @@ class Assessment(Base, UUIDPKMixin, TimestampMixin):
     status = Column(String, nullable=False)
     # Readable URL segment, assigned and kept unique by models/slugs.py
     slug = Column(String, nullable=False)
+    # Teacher sign-off on this assessment's question paper (T1.2): DRAFT
+    # until verified; uploading or replacing the question paper resets it.
+    qp_review_status = Column(
+        String, nullable=False, default=REVIEW_DRAFT, server_default=REVIEW_DRAFT
+    )
+    qp_reviewed_by = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    qp_reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    # Teacher sign-off on the marks (T2.4): DRAFT until verified; a new or
+    # replaced marks upload resets it. Verified marks are locked.
+    marks_review_status = Column(
+        String, nullable=False, default=REVIEW_DRAFT, server_default=REVIEW_DRAFT
+    )
+    marks_reviewed_by = Column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    marks_reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    # The teacher chose to enter the question paper by hand (T2.5): the
+    # assessment has a (possibly still empty) DRAFT question set
+    qp_manual_started_at = Column(DateTime(timezone=True), nullable=True)
 
     class_ = relationship("Class", back_populates="assessments")
+    qp_reviewer = relationship("User", foreign_keys=[qp_reviewed_by])
+    marks_reviewer = relationship("User", foreign_keys=[marks_reviewed_by])
 
     # Deleting an Assessment is an explicit, multi-step application-level
     # operation, not a DB cascade: each of these FKs is ON DELETE RESTRICT,
@@ -56,7 +82,21 @@ class Assessment(Base, UUIDPKMixin, TimestampMixin):
     attainment_calculations = relationship("AttainmentCalculation", back_populates="assessment")
     reports = relationship("Report", back_populates="assessment")
 
+    @property
+    def qp_reviewed_by_name(self):
+        return reviewer_name(self.qp_reviewer)
+
+    @property
+    def marks_reviewed_by_name(self):
+        return reviewer_name(self.marks_reviewer)
+
     __table_args__ = (
+        CheckConstraint(
+            "qp_review_status IN ('DRAFT', 'APPROVED')", name="ck_assessments_qp_review_status"
+        ),
+        CheckConstraint(
+            "marks_review_status IN ('DRAFT', 'APPROVED')", name="ck_assessments_marks_review_status"
+        ),
         Index("ix_assessments_class_id", "class_id"),
         # FK target for Question.(assessment_id, class_id), MarksUpload.
         # (assessment_id, class_id), COAttainment.(assessment_id, class_id).
@@ -87,6 +127,12 @@ class Question(Base, UUIDPKMixin, CreatedAtMixin):
     )
     display_order = Column(Integer, nullable=True)
     raw_data = Column(JSONB, nullable=True)
+    # Where this row came from (T1.2), see services/provenance.py. Stored
+    # only; never returned by the API.
+    provenance = Column(JSONB, nullable=True)
+    # The optional group ("attempt k of n", T2.1) this question belongs to,
+    # if any. The composite FK below keeps it inside the same assessment.
+    group_id = Column(UUID(as_uuid=True), nullable=True)
 
     assessment = relationship("Assessment", back_populates="questions")
     parent_question = relationship("Question", remote_side="Question.id", backref="child_questions")
@@ -108,6 +154,41 @@ class Question(Base, UUIDPKMixin, CreatedAtMixin):
             name="fk_questions_assessment_class",
             ondelete="RESTRICT",
         ),
+        # RESTRICT, not SET NULL: SET NULL on a composite FK would null
+        # assessment_id too. Deleting a group first takes its members out
+        # of it (services/question_edit_service.py).
+        ForeignKeyConstraint(
+            ["group_id", "assessment_id"],
+            ["question_groups.id", "question_groups.assessment_id"],
+            name="fk_questions_group_same_assessment",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_questions_group_id", "group_id"),
+    )
+
+
+class QuestionGroup(Base, UUIDPKMixin, CreatedAtMixin):
+    """An optional-question group of a question paper (T2.1): the student
+    answers `choose_count` of its member questions ("attempt any 2 of 3").
+    Members point here through questions.group_id; a valid group has
+    1 <= choose_count <= members - 1.
+
+    Deleting the assessment deletes its groups (CASCADE); its questions
+    are always deleted before that."""
+
+    __tablename__ = "question_groups"
+
+    assessment_id = Column(
+        UUID(as_uuid=True), ForeignKey("assessments.id", ondelete="CASCADE"), nullable=False
+    )
+    label = Column(String, nullable=False)
+    choose_count = Column(Integer, nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("choose_count >= 1", name="ck_question_groups_choose_count"),
+        # FK target for questions.(group_id, assessment_id)
+        UniqueConstraint("id", "assessment_id", name="uq_question_groups_id_assessment_id"),
+        Index("ix_question_groups_assessment_id", "assessment_id"),
     )
 
 

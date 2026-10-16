@@ -25,7 +25,7 @@ from modules.cp.assessment_scheme import (
     map_assessment_type,
 )
 from schemas.assessment import AssessmentType
-from tests.conftest import make_assessment, make_class
+from tests.conftest import finish_cp_upload, make_assessment, make_class
 
 # Cards the synthetic CP fixture's scheme should produce: name -> (type, raw marks)
 EXPECTED_CARDS = {
@@ -33,6 +33,7 @@ EXPECTED_CARDS = {
     "Class Test 2": ("Mid-Term", 10),
     "Mini Project": ("Project", 15),
     "Lab Exam + Viva": ("Lab Exam", 5),
+    "ICA (Internal Continuous Assessment)": ("ICA", 50),
     "TEE": ("Final Exam", 100),
 }
 
@@ -44,8 +45,8 @@ def _upload_cp(client: TestClient, class_id) -> dict:
     with patch("modules.cp.cp_service.extract_cp", return_value=extracted):
         files = {"file": ("cp.pdf", io.BytesIO(b"%PDF-1.4 fake"), "application/pdf")}
         response = client.post(f"/api/v1/classes/{class_id}/course-policy", files=files)
-    assert response.status_code == 201, response.text
-    return response.json()
+        # The upload only queues a job (T1.3); the worker extracts and saves
+        return finish_cp_upload(client, response)
 
 
 def _class_assessments(db: Session, class_id) -> list[Assessment]:
@@ -180,14 +181,17 @@ def test_type_mapping_uses_allowed_types_and_flags_unknown():
     assert assessment_type in ALLOWED_TYPES and flagged
 
 
-def test_scheme_totals_are_not_turned_into_cards():
+def test_scheme_totals_and_ica_get_cards():
     components, skipped = build_assessment_components([
         {"assessment_type": "Class test 1 and 2", "weightage": "20 Marks", "rules": ""},
         {"assessment_type": "ICA (Internal Continuous Assessment)", "weightage": "50 Marks", "rules": ""},
         {"assessment_type": "Total", "weightage": "150", "rules": ""},
     ])
-    assert [(c["name"], c["total_marks"]) for c in components] == [
-        ("Class Test 1", 10), ("Class Test 2", 10),
+    assert [(c["name"], c["type"], int(c["total_marks"])) for c in components] == [
+        ("Class Test 1", "Mid-Term", 10),
+        ("Class Test 2", "Mid-Term", 10),
+        ("ICA (Internal Continuous Assessment)", "ICA", 50),
+        ("Total", "ICA", 150),
     ]
-    assert skipped == ["ICA (Internal Continuous Assessment)", "Total"]
+    assert skipped == []
     assert build_assessment_components({}) == ([], [])

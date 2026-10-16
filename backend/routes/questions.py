@@ -2,12 +2,32 @@ import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
+from auth import current_user
 from database import get_db
-from schemas.question import QuestionRead, QuestionReplaceImpact, QuestionUploadResult
-from services import question_service
-from services.errors import AIExtractionError, ServiceError, UnsupportedFileTypeError
+from models import User
+from routes.course_policies import DATABASE_UNAVAILABLE_MESSAGE
+from schemas.assessment import AssessmentRead
+from schemas.job import JobAccepted
+from schemas.common import UnlockImpact, ValidationReport
+from schemas.question import (
+    QuestionCOTags,
+    QuestionCreate,
+    QuestionGroupCreate,
+    QuestionGroupRead,
+    QuestionGroupSuggestion,
+    QuestionGroupUpdate,
+    QuestionRead,
+    QuestionReorder,
+    QuestionReplaceImpact,
+    QuestionUpdate,
+)
+from services import assessment_service, job_service, question_service, upload_security
+from services import question_edit_service as qp_edit
+from services.errors import DatabaseUnavailableError, ServiceError, UnsupportedFileTypeError
 from services.file_utils import read_upload_limited
 
 logger = logging.getLogger("attainx.api")
@@ -17,6 +37,7 @@ router = APIRouter(tags=["Questions"])
 def _to_question_read(question) -> QuestionRead:
     data = QuestionRead.model_validate(question).model_dump()
     data["co_codes"] = [m.course_outcome.code for m in question.co_mappings if m.course_outcome]
+    data["co_ids"] = [m.co_id for m in question.co_mappings if m.course_outcome]
     return QuestionRead(**data)
 
 
@@ -26,23 +47,46 @@ def _to_question_read(question) -> QuestionRead:
     description="Returns counts of all dependent entities (questions, mappings, marks uploads, student marks, calculations, reports) that would be permanently deleted.",
 )
 def get_question_replace_impact(
-    assessment_id: UUID, db: Session = Depends(get_db)
+    assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)
 ) -> QuestionReplaceImpact:
-    counts = question_service.get_replace_impact(db, assessment_id)
+    counts = question_service.get_replace_impact(db, user, assessment_id)
     return QuestionReplaceImpact(**counts)
 
 
+def _queue_question_paper(
+    db: Session, user: User, assessment_id: UUID, course_policy_id: UUID, replace: bool,
+    content: bytes, filename: str,
+) -> UUID:
+    job = job_service.enqueue_qp_job(
+        db, user, assessment_id=assessment_id, course_policy_id=course_policy_id,
+        replace=replace, content=content, filename=filename,
+    )
+    try:
+        db.commit()
+    except Exception:
+        job_service.remove_temp_file(job.temp_file_path)
+        raise
+    return job.id
+
+
 @router.post(
-    "/assessments/{assessment_id}/questions", response_model=QuestionUploadResult,
-    status_code=status.HTTP_201_CREATED,
-    summary="Upload and persist a Question Paper",
+    "/assessments/{assessment_id}/questions", response_model=JobAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Upload a Question Paper",
     description=(
-        "Runs the existing QP extraction/AI-parsing/validation pipeline on the "
-        "uploaded PDF, validates CO tags against `course_policy_id`'s persisted "
-        "COs, and persists each Question plus its Question-CO mappings (a "
-        "question may map to more than one CO). If questions already exist, "
-        "returns 409 unless `replace=true` is passed. When replacing, on extraction "
-        "success it wipes old questions, marks, calculations, and reports in ONE transaction."
+        "Checks the request, stores the PDF in the temp folder and queues a background "
+        "extraction job; answers 202 with its `job_id` (poll `GET /jobs/{job_id}`). "
+        "If questions already exist, returns 409 unless `replace=true` is passed; 409 "
+        "too if this assessment already has a queued or running Question Paper job, or while "
+        "its question paper is verified (locked until an admin unlocks it; checked again when "
+        "the job saves); "
+        "503 if the AI service is not running. The job runs the QP extraction pipeline, "
+        "409 \"Verify the course policy first.\" until the class's course policy is verified "
+        "(checked again when the job saves). "
+        "maps CO tags to the class's Course Policy COs and saves each Question plus its "
+        "Question-CO mappings (a question may map to more than one CO). When replacing, "
+        "on extraction success it wipes old questions, marks, calculations, and reports "
+        "in ONE transaction. A failed job changes nothing."
     ),
 )
 async def upload_questions(
@@ -50,28 +94,30 @@ async def upload_questions(
     course_policy_id: UUID = Query(..., description="The Course Policy whose COs this QP's tags are validated against."),
     replace: bool = Query(False, description="Set to true to replace existing question paper and all dependent data."),
     file: UploadFile = File(...),
-    db: Session = Depends(get_db),
-) -> QuestionUploadResult:
-    if not file.filename.lower().endswith(".pdf"):
-        raise UnsupportedFileTypeError("Only PDF files are accepted for a Question Paper.")
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> JobAccepted:
+    upload_security.check_upload_rate_limit(user.id)
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise UnsupportedFileTypeError("Only PDF files are accepted.")
 
     content = await read_upload_limited(file)
+    upload_security.validate_pdf_upload(content)
+    clean_filename = upload_security.sanitize_filename(file.filename)
+
     try:
-        questions, validation = question_service.process_and_persist_questions(
-            db, assessment_id=assessment_id, course_policy_id=course_policy_id,
-            content=content, filename=file.filename, replace=replace,
+        # Database and Ollama checks block: keep them off the event loop
+        job_id = await run_in_threadpool(
+            _queue_question_paper, db, user, assessment_id, course_policy_id, replace,
+            content, clean_filename,
         )
     except (ServiceError, HTTPException):
         raise
-    except Exception as exc:
-        logger.exception("Question Paper extraction failed for assessment %s", assessment_id)
-        raise AIExtractionError("Question Paper extraction failed. Please check the document and try again.") from exc
-
-    db.commit()
-    questions = question_service.list_questions_for_assessment(db, assessment_id)
-    return QuestionUploadResult(
-        questions=[_to_question_read(q) for q in questions], validation=validation,
-    )
+    except (OperationalError, DBAPIError) as exc:
+        # The database's fault, not the document's: say so (T1.2)
+        logger.exception("Database error during Question Paper upload for assessment %s", assessment_id)
+        db.rollback()
+        raise DatabaseUnavailableError(DATABASE_UNAVAILABLE_MESSAGE) from exc
+    return JobAccepted(job_id=job_id)
 
 
 @router.get(
@@ -79,8 +125,8 @@ async def upload_questions(
     summary="List an assessment's questions",
     description="Every persisted Question for this Assessment, in source order, with its CO mappings.",
 )
-def list_questions(assessment_id: UUID, db: Session = Depends(get_db)) -> list[QuestionRead]:
-    questions = question_service.list_questions_for_assessment(db, assessment_id)
+def list_questions(assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)) -> list[QuestionRead]:
+    questions = question_service.list_questions_for_assessment(db, user, assessment_id)
     return [_to_question_read(q) for q in questions]
 
 
@@ -89,7 +135,254 @@ def list_questions(assessment_id: UUID, db: Session = Depends(get_db)) -> list[Q
     summary="Delete an assessment's questions",
     description="Deletes all questions for this Assessment. Fails with 409 if marks or calculations reference them.",
 )
-def delete_questions(assessment_id: UUID, db: Session = Depends(get_db)) -> None:
-    question_service.delete_questions_for_assessment(db, assessment_id)
+def delete_questions(assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)) -> None:
+    question_service.delete_questions_for_assessment(db, user, assessment_id)
     db.commit()
 
+
+@router.post(
+    "/assessments/{assessment_id}/questions/approve", response_model=AssessmentRead,
+    summary="Mark an assessment's question paper as verified",
+    description=(
+        "Runs `GET /assessments/{id}/questions/validate` first: any blocking error -> 409 with "
+        "the list in `error.details.errors` (warnings do not block); 409 too if there is no "
+        "question paper. Then sets qp_review_status to APPROVED and records who verified it and "
+        "when. A verified paper is locked: every question / group edit, replace, delete and a "
+        "second verify answer 409 until an admin unlocks it. Owner or admin only; anyone else gets 404."
+    ),
+)
+def approve_questions(assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)) -> AssessmentRead:
+    question_service.approve_questions(db, user, assessment_id)
+    db.commit()
+    return assessment_service.get_assessment(db, user, assessment_id)
+
+
+@router.post(
+    "/assessments/{assessment_id}/questions/reopen", response_model=AssessmentRead, deprecated=True,
+    summary="Reopen a verified question paper (removed)",
+    description=(
+        "Faculty can no longer reopen a verified question paper (T2.3): 409 for a verified one "
+        "(an admin uses `POST /assessments/{id}/questions/unlock`); a draft one is returned unchanged."
+    ),
+)
+def reopen_questions(assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)) -> AssessmentRead:
+    question_service.reopen_questions(db, user, assessment_id)
+    return assessment_service.get_assessment(db, user, assessment_id)
+
+
+@router.post(
+    "/assessments/{assessment_id}/questions/start-manual", response_model=AssessmentRead,
+    summary="Start entering the question paper by hand",
+    description=(
+        "Gives the assessment an empty DRAFT question set to fill in with "
+        "`POST …/questions/manual` and the other edit endpoints. 409 \"Verify the course policy "
+        "first.\" until the class's course policy is verified; 409 if the paper is verified, has "
+        "questions, or is being extracted. Starting twice changes nothing. Owner or admin; anyone "
+        "else 404. Audited as qp.manual_create (T2.5)."
+    ),
+)
+def start_manual_question_paper(
+    assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> AssessmentRead:
+    question_service.start_manual_question_paper(db, user, assessment_id)
+    db.commit()
+    return assessment_service.get_assessment(db, user, assessment_id)
+
+
+@router.get(
+    "/assessments/{assessment_id}/questions/unlock-impact", response_model=UnlockImpact,
+    summary="What unlocking the question paper would delete (admin)",
+    description="Admin only; anyone else 404. The calculations and reports of this assessment.",
+)
+def questions_unlock_impact(
+    assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)
+) -> UnlockImpact:
+    return UnlockImpact(**question_service.unlock_impact(db, user, assessment_id))
+
+
+@router.post(
+    "/assessments/{assessment_id}/questions/unlock", response_model=AssessmentRead,
+    summary="Unlock a verified question paper (admin)",
+    description=(
+        "Admin only; anyone else (the owner included) gets 404. Sets qp_review_status back to "
+        "DRAFT and clears who verified it and when, so the questions and optional groups can be "
+        "edited, the paper replaced and verified again; the assessment's calculations and "
+        "reports are deleted in the same transaction (T2.4). Audited as qp.unlock. A draft "
+        "paper is returned unchanged."
+    ),
+)
+def unlock_questions(assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)) -> AssessmentRead:
+    question_service.unlock_questions(db, user, assessment_id)
+    db.commit()
+    return assessment_service.get_assessment(db, user, assessment_id)
+
+
+# ── Review edits (T2.1) ─────────────────────────────────────────────────────
+# Owner or admin only; anyone else 404. A verified (APPROVED) question paper
+# is locked: every write answers 409 (T2.3). Every write is audited (qp.edit).
+# Last save wins.
+
+@router.post(
+    "/assessments/{assessment_id}/questions/manual", response_model=QuestionRead,
+    status_code=status.HTTP_201_CREATED, summary="Add a question by hand",
+    description=(
+        "Adds one question (the upload is `POST /assessments/{id}/questions`). 409 if the "
+        "question number is already used, or while marks or a calculation exist for the assessment."
+    ),
+)
+def create_question(
+    assessment_id: UUID, body: QuestionCreate,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> QuestionRead:
+    question = qp_edit.create_question(db, user, assessment_id, body.model_dump())
+    db.commit()
+    return _to_question_read(question)
+
+
+@router.put(
+    "/assessments/{assessment_id}/questions/reorder", response_model=list[QuestionRead],
+    summary="Reorder the questions",
+    description="`question_ids` lists every question of the paper exactly once, in the new order (else 422).",
+)
+def reorder_questions(
+    assessment_id: UUID, body: QuestionReorder,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> list[QuestionRead]:
+    qp_edit.reorder_questions(db, user, assessment_id, body.question_ids)
+    db.commit()
+    return [_to_question_read(q) for q in qp_edit.list_questions(db, user, assessment_id)]
+
+
+@router.get(
+    "/assessments/{assessment_id}/questions/validate", response_model=ValidationReport,
+    summary="Check a question paper before verifying it",
+    description=(
+        "Blocking `errors` and non-blocking `warnings`, each {code, message, ref}; the Phase 2 "
+        "validation rules in docs/PLAN.md. The paper's total is the compulsory marks plus the "
+        "best `choose_count` questions of each optional group."
+    ),
+)
+def validate_questions(
+    assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> ValidationReport:
+    return qp_edit.validate(db, user, assessment_id)
+
+
+@router.patch(
+    "/assessments/{assessment_id}/questions/{question_id}", response_model=QuestionRead,
+    summary="Edit a question",
+    description=(
+        "Changes only the fields sent. 409 if the new number is already used, or for a marks "
+        "change while marks or a calculation exist; 422 for a parent outside the paper or a loop."
+    ),
+)
+def update_question(
+    assessment_id: UUID, question_id: UUID, body: QuestionUpdate,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> QuestionRead:
+    question = qp_edit.update_question(
+        db, user, assessment_id, question_id, body.model_dump(exclude_unset=True)
+    )
+    db.commit()
+    return _to_question_read(question)
+
+
+@router.delete(
+    "/assessments/{assessment_id}/questions/{question_id}", status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a question",
+    description="Deletes one question and its CO tags; its sub-parts become top-level. 409 while marks or a calculation exist.",
+)
+def delete_question(
+    assessment_id: UUID, question_id: UUID,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> None:
+    qp_edit.delete_question(db, user, assessment_id, question_id)
+    db.commit()
+
+
+@router.put(
+    "/assessments/{assessment_id}/questions/{question_id}/co-tags", response_model=QuestionRead,
+    summary="Set a question's COs",
+    description=(
+        "Replaces the question's CO tags; each must be a CO of the class's course policy (else 422). "
+        "[] clears. A question with sub-parts is scored through them and takes no CO (422)."
+    ),
+)
+def set_question_co_tags(
+    assessment_id: UUID, question_id: UUID, body: QuestionCOTags,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> QuestionRead:
+    question = qp_edit.set_co_tags(db, user, assessment_id, question_id, body.co_ids)
+    db.commit()
+    return _to_question_read(question)
+
+
+@router.get(
+    "/assessments/{assessment_id}/question-groups", response_model=list[QuestionGroupRead],
+    summary="List the optional question groups",
+)
+def list_question_groups(
+    assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> list[QuestionGroupRead]:
+    return qp_edit.list_groups(db, user, assessment_id)
+
+
+@router.get(
+    "/assessments/{assessment_id}/question-groups/suggestions", response_model=list[QuestionGroupSuggestion],
+    summary="Optional groups suggested by the extraction",
+    description=(
+        "Top-level questions (never sub-parts) that share an extracted choice label (their own "
+        "`choice_group`, or the one all their sub-parts share), at least two per suggestion, each "
+        "set once, none already in a group. Nothing is created: the teacher confirms one by "
+        "posting it as a group with its `choose_count`."
+    ),
+)
+def suggest_question_groups(
+    assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> list[QuestionGroupSuggestion]:
+    return qp_edit.suggest_groups(db, user, assessment_id)
+
+
+@router.post(
+    "/assessments/{assessment_id}/question-groups", response_model=QuestionGroupRead,
+    status_code=status.HTTP_201_CREATED, summary="Add an optional question group",
+    description=(
+        "\"Attempt `choose_count` of these questions\". Needs at least 2 top-level questions of this "
+        "paper (a sub-part -> 422) and 1 <= choose_count <= questions - 1 (else 422); 409 if a question "
+        "is already in another group."
+    ),
+)
+def create_question_group(
+    assessment_id: UUID, body: QuestionGroupCreate,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> QuestionGroupRead:
+    group = qp_edit.create_group(db, user, assessment_id, body.model_dump())
+    db.commit()
+    return group
+
+
+@router.patch(
+    "/assessments/{assessment_id}/question-groups/{group_id}", response_model=QuestionGroupRead,
+    summary="Edit an optional question group",
+    description="Changes the label, choose_count and/or the member list (`question_ids` replaces it); same rules as adding.",
+)
+def update_question_group(
+    assessment_id: UUID, group_id: UUID, body: QuestionGroupUpdate,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> QuestionGroupRead:
+    group = qp_edit.update_group(db, user, assessment_id, group_id, body.model_dump(exclude_unset=True))
+    db.commit()
+    return group
+
+
+@router.delete(
+    "/assessments/{assessment_id}/question-groups/{group_id}", status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete an optional question group",
+    description="Its questions stay and become compulsory.",
+)
+def delete_question_group(
+    assessment_id: UUID, group_id: UUID,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> None:
+    qp_edit.delete_group(db, user, assessment_id, group_id)
+    db.commit()

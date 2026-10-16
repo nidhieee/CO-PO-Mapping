@@ -15,6 +15,11 @@ interface RouteSlugs {
   assessmentSlug?: string;
 }
 
+interface RouteOptions {
+  /** A page below the record (e.g. "/course-policy"), kept when a rename is followed */
+  subPath?: string;
+}
+
 /** Asks the backend whether the slugs in the URL exist (the by-slug lookups). */
 async function existsOnServer({ courseSlug, classSlug, assessmentSlug }: RouteSlugs): Promise<boolean> {
   try {
@@ -39,9 +44,12 @@ async function existsOnServer({ courseSlug, classSlug, assessmentSlug }: RouteSl
  * - Not found: the backend's by-slug lookups decide. If the record exists
  *   there the data is reloaded; otherwise `notFound` is set.
  * - Renamed while the page is open (its slug changed): the URL is replaced
- *   with the new slug.
+ *   with the new slug (plus `subPath`, if the page is below the record).
  */
-export function useRouteRecords({ courseSlug, classSlug, assessmentSlug }: RouteSlugs) {
+export function useRouteRecords(
+  { courseSlug, classSlug, assessmentSlug }: RouteSlugs,
+  { subPath = "" }: RouteOptions = {}
+) {
   const router = useRouter();
   const { courses, classes, assessments, loading, reload } = useData();
 
@@ -96,7 +104,7 @@ export function useRouteRecords({ courseSlug, classSlug, assessmentSlug }: Route
             sameCourse.course_slug,
             classSlug ? sameClass?.class_slug : undefined,
             assessmentSlug ? sameAssessment?.slug : undefined
-          )
+          ) + subPath
         );
         return;
       }
@@ -124,7 +132,7 @@ export function useRouteRecords({ courseSlug, classSlug, assessmentSlug }: Route
     };
   }, [
     loading, missing, notFoundPath, path, courseSlug, classSlug, assessmentSlug,
-    courses, classes, assessments, router, reload,
+    courses, classes, assessments, router, reload, subPath,
   ]);
 
   const notFound = !loading && missing && notFoundPath === path;

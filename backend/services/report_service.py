@@ -16,8 +16,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import CoursePolicy, Document, Report
+from models import Assessment, CoursePolicy, Document, Report, User
 from modules.report.report_generator import ReportContext, ReportOutcome, generate_report
+from services import access, audit
 from services.attainment_calc_service import get_attainment_calculation
 from services.course_policy_service import get_course_policy, get_latest_course_policy_for_class
 from services.errors import NotFoundError, OwnershipMismatchError, ReportGenerationError
@@ -108,8 +109,11 @@ def build_report_context_from_db(
     )
 
 
-def get_existing_report_for_calculation(db: Session, calculation_id: UUID) -> Optional[Report]:
+def get_existing_report_for_calculation(
+    db: Session, user: User, calculation_id: UUID
+) -> Optional[Report]:
     """Finds an existing generated report for this calculation if available on disk."""
+    get_attainment_calculation(db, user, calculation_id)
     stmt = (
         select(Report)
         .where(Report.calculation_id == calculation_id)
@@ -125,6 +129,7 @@ def get_existing_report_for_calculation(db: Session, calculation_id: UUID) -> Op
 
 def generate_and_persist_report(
     db: Session,
+    user: User,
     *,
     calculation_id: UUID,
     course_policy_id: UUID | None = None,
@@ -134,11 +139,11 @@ def generate_and_persist_report(
     """Generates the report for one AttainmentCalculation and persists its
     metadata. Reuses an existing report if regenerate is False and a valid
     report file exists on disk."""
-    calculation = get_attainment_calculation(db, calculation_id)
+    calculation = get_attainment_calculation(db, user, calculation_id)
 
     # 1. Check reuse
     if not regenerate:
-        existing = get_existing_report_for_calculation(db, calculation_id)
+        existing = get_existing_report_for_calculation(db, user, calculation_id)
         if existing:
             path = _report_path(existing.id)
             try:
@@ -150,7 +155,7 @@ def generate_and_persist_report(
     # 2. Validate course_policy_id ownership against the calculation's class
     assessment_class_id = calculation.assessment.class_id
     if course_policy_id is not None:
-        policy = get_course_policy(db, course_policy_id)
+        policy = get_course_policy(db, user, course_policy_id)
         if policy.class_id != assessment_class_id:
             raise OwnershipMismatchError(
                 f"Course Policy {course_policy_id} belongs to class {policy.class_id}, "
@@ -160,7 +165,7 @@ def generate_and_persist_report(
             context = build_report_context_from_db(db, course_policy=policy)
     elif context is None:
         # Check if class has a latest course policy
-        latest_policy = get_latest_course_policy_for_class(db, assessment_class_id)
+        latest_policy = get_latest_course_policy_for_class(db, user, assessment_class_id)
         if latest_policy:
             context = build_report_context_from_db(db, course_policy=latest_policy)
 
@@ -219,23 +224,44 @@ def generate_and_persist_report(
     return report, report_bytes
 
 
-def get_report(db: Session, report_id: UUID) -> Report:
+def get_report(db: Session, user: User, report_id: UUID) -> Report:
     report = db.get(Report, report_id)
-    if report is None:
+    if report is None or not access.can_access_assessment(db, user, report.assessment_id):
         raise NotFoundError(f"Report {report_id} not found.")
     return report
 
 
-def get_report_file_path(db: Session, report_id: UUID) -> str:
-    report = get_report(db, report_id)
+def get_report_file_path(db: Session, user: User, report_id: UUID) -> str:
+    report = get_report(db, user, report_id)
     path = _report_path(report.id)
     if not os.path.exists(path):
         raise NotFoundError(f"Report {report_id}'s file is not available on disk.")
     return path
 
 
-def delete_report(db: Session, report_id: UUID) -> None:
-    report = get_report(db, report_id)
+def download_report(db: Session, user: User, report_id: UUID) -> str:
+    """The report's file path, with the download written to the audit log.
+    Flushes only — the route commits."""
+    path = get_report_file_path(db, user, report_id)
+    report = get_report(db, user, report_id)
+    assessment = db.get(Assessment, report.assessment_id)
+    audit.record(
+        db, user, "report.download", assessment,
+        after={"report_id": report.id, "calculation_id": report.calculation_id},
+        summary=f"Downloaded the attainment report of {assessment.name}",
+    )
+    return path
+
+
+def delete_report(db: Session, user: User, report_id: UUID, *, _audit: bool = True) -> None:
+    report = get_report(db, user, report_id)
+    if _audit:
+        assessment = db.get(Assessment, report.assessment_id)
+        audit.record(
+            db, user, "report.delete", assessment,
+            before={"report_id": report.id, "calculation_id": report.calculation_id},
+            summary=f"Deleted the attainment report of {assessment.name}",
+        )
     path = _report_path(report.id)
     if os.path.exists(path):
         try:
