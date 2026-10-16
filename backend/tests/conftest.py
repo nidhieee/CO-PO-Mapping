@@ -51,6 +51,67 @@ def llm_available(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def reset_upload_rate_limits():
+    """Resets in-memory upload rate limit tracking between tests."""
+    from services.upload_security import reset_rate_limits
+    reset_rate_limits()
+    yield
+    reset_rate_limits()
+
+
+
+TEST_TEMPLATE_SIGNING_KEY = "attainx-tests-template-signing-key"
+
+
+@pytest.fixture(autouse=True)
+def template_signing_key(monkeypatch) -> str:
+    """Marks templates are signed with a fixed test key (T3.2)."""
+    monkeypatch.setenv("TEMPLATE_SIGNING_KEY", TEST_TEMPLATE_SIGNING_KEY)
+    return TEST_TEMPLATE_SIGNING_KEY
+
+
+def fill_template(content: bytes, rows: list[list], *, first_row: int = 10) -> bytes:
+    """Writes `rows` (SAP ID, Roll no, Name, marks…) into a downloaded marks
+    template from row 10 down, as a teacher would, and returns the file."""
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    wb = load_workbook(BytesIO(content))
+    ws = wb["Marks"]
+    for r, values in enumerate(rows, start=first_row):
+        for c, value in enumerate(values, start=1):
+            ws.cell(r, c, value)
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def template_max_marks(content: bytes) -> list[float]:
+    """The Max marks row of a template, one value per question column."""
+    from io import BytesIO
+    from openpyxl import load_workbook
+
+    ws = load_workbook(BytesIO(content))["Marks"]
+    values = [ws.cell(8, c).value for c in range(4, ws.max_column + 1)]
+    return values[:-1]  # the last one is Final's
+
+
+def template_file(
+    client: TestClient, assessment_id, rows: Optional[list[list]] = None, name: str = "marks.xlsx"
+) -> dict:
+    """Downloads the assessment's marks template, fills in `rows` and returns
+    the `files=` argument for POST …/marks-uploads. Without `rows`, two
+    students (SAP IDs 60001, 60002) with half marks on every question."""
+    response = client.get(f"/api/v1/assessments/{assessment_id}/marks-template.xlsx")
+    assert response.status_code == 200, response.text
+    if rows is None:
+        half = [m / 2 for m in template_max_marks(response.content)]
+        rows = [["60001", "1", "Alice", *half], ["60002", "2", "Bob", *half]]
+    content = fill_template(response.content, rows)
+    return {"file": (name, content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # 2. Fake LLM Provider
 # ══════════════════════════════════════════════════════════════════════════════

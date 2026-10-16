@@ -8,6 +8,7 @@ import { CoursePolicyPanel } from "@/components/class-dashboard/CoursePolicyPane
 import { ChartsSection } from "@/components/class-dashboard/ChartsSection";
 import { AssessmentGrid, Assessment } from "@/components/class-dashboard/AssessmentGrid";
 import { Loader } from "@/components/class-dashboard/Loader";
+import { LoadErrorBanner } from "@/components/shared/LoadErrorBanner";
 
 import { useData } from "@/components/providers/DataProvider";
 import { classLabel, courseLabel } from "@/lib/displayName";
@@ -25,6 +26,7 @@ export default function ClassDashboardPage({
   const router = useRouter();
   const {
     error,
+    reload,
     addAssessment,
     updateAssessment,
     deleteAssessment,
@@ -90,11 +92,7 @@ export default function ClassDashboardPage({
   return (
     <div className="w-full font-body animate-in fade-in duration-500 overflow-visible">
       <div className="w-full space-y-8">
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {error && <LoadErrorBanner message={error} onRetry={reload} />}
         <PageHeader
           title={classDisplayName}
           subtitle={classNames.secondary || undefined}

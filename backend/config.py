@@ -92,3 +92,61 @@ def get_env(name: str) -> str:
 def get_supabase_url() -> str:
     """The Supabase project URL (SUPABASE_URL) without a trailing slash, or ""."""
     return get_env("SUPABASE_URL").rstrip("/")
+
+
+def _get_int(name: str, default: int) -> int:
+    val = get_env(name)
+    if not val:
+        return default
+    try:
+        parsed = int(val)
+        return parsed if parsed > 0 else default
+    except ValueError:
+        return default
+
+
+def get_max_upload_mb() -> int:
+    """Maximum upload file size in megabytes (MAX_UPLOAD_MB). Default 20."""
+    return _get_int("MAX_UPLOAD_MB", 20)
+
+
+def get_max_xlsx_uncompressed_mb() -> int:
+    """Maximum uncompressed size for .xlsx files in megabytes (MAX_XLSX_UNCOMPRESSED_MB). Default 50."""
+    return _get_int("MAX_XLSX_UNCOMPRESSED_MB", 50)
+
+
+def get_max_pdf_pages() -> int:
+    """Maximum allowed pages for uploaded PDF files (MAX_PDF_PAGES). Default 30."""
+    return _get_int("MAX_PDF_PAGES", 30)
+
+
+def get_job_timeout_minutes() -> int:
+    """Timeout for extraction background jobs in minutes (JOB_TIMEOUT_MINUTES). Default 30."""
+    return _get_int("JOB_TIMEOUT_MINUTES", 30)
+
+
+def get_marks_parse_timeout_seconds() -> int:
+    """Timeout for synchronous marks parsing in seconds (MARKS_PARSE_TIMEOUT_SECONDS). Default 60."""
+    return _get_int("MARKS_PARSE_TIMEOUT_SECONDS", 60)
+
+
+def get_uploads_per_minute() -> int:
+    """Maximum file uploads allowed per minute per user (UPLOADS_PER_MINUTE). Default 10."""
+    return _get_int("UPLOADS_PER_MINUTE", 10)
+
+
+def get_max_active_jobs_per_user() -> int:
+    """Maximum concurrent active (queued or running) extraction jobs per user (MAX_ACTIVE_JOBS_PER_USER). Default 3."""
+    return _get_int("MAX_ACTIVE_JOBS_PER_USER", 3)
+
+
+
+def get_template_signing_key() -> str:
+    """The HMAC key that signs marks templates (TEMPLATE_SIGNING_KEY), or "".
+    `npm run setup` generates one into the root .env when it is missing."""
+    return get_env("TEMPLATE_SIGNING_KEY")
+
+
+def get_db_connect_timeout_seconds() -> int:
+    """Seconds to wait for a database connection (DB_CONNECT_TIMEOUT_SECONDS). Default 5."""
+    return _get_int("DB_CONNECT_TIMEOUT_SECONDS", 5)

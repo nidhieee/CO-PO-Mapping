@@ -2,9 +2,11 @@
 //   <PYTHON> -m pip install -r backend/requirements.txt
 //   npm install            (in frontend/)
 //   .env                   (created from .env.example if it does not exist)
+//   TEMPLATE_SIGNING_KEY   (generated into .env if it is missing or empty)
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { ENV_EXAMPLE_FILE, ENV_FILE, FRONTEND_DIR, IS_WINDOWS, ROOT, colour, loadDevEnv } from "./env.mjs";
 
 const { PYTHON } = loadDevEnv();

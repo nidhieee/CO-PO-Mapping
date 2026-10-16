@@ -19,6 +19,7 @@ import { useData, type CourseFormData } from "@/components/providers/DataProvide
 import { useAuth } from "@/components/providers/AuthProvider";
 import { courseLabel } from "@/lib/displayName";
 import { DashboardLoader } from "@/components/dashboard/DashboardLoader";
+import { LoadErrorBanner } from "@/components/shared/LoadErrorBanner";
 import { cn } from "@/lib/utils";
 import "./dashboard.css";
 
@@ -36,7 +37,7 @@ const poppins = Poppins({
 export default function DashboardPage() {
   const greeting = useGreeting();
   const { user } = useAuth();
-  const { courses, stats, loading, error, addCourse, updateCourse, deleteCourse } = useData();
+  const { courses, stats, loading, error, reload, addCourse, updateCourse, deleteCourse } = useData();
   const { query, setQuery, filteredCourses } = useSearch(courses);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -80,11 +81,7 @@ export default function DashboardPage() {
       poppins.variable
     )}>
       <div className="w-full space-y-6 sm:space-y-8">
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </div>
-        )}
+        {error && <LoadErrorBanner message={error} onRetry={reload} />}
         {/* Header */}
         <section className="mb-5">
           <PageHeader 

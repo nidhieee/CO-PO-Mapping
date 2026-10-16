@@ -51,7 +51,7 @@ Calculation  : inputs = {CP version, QuestionSet version, MarksUpload, config sn
 Report       : generated from one Calculation; stored; immutable; "regenerate" = new version
 ```
 
-**Order of phases:** Phase 0: stabilize today's flow. Phase 1: user accounts, file storage, background jobs, versioning, audit log. Phase 2: CP/QP review. Phase 6: admin panel redesign (DEC-66). Phase 5: hardening, with deployment last. Then the **Marks & Attainment track** (§6, deferred — DEC-30): Phase 3: marks template. Phase 4: calculation engine v2 and reports.
+**Order of phases:** Phase 0: stabilize today's flow. Phase 1: user accounts, file storage, background jobs, versioning, audit log. Phase 2: CP/QP review. Phase 5 (part 1): T5.1 upload hardening. Then the **Marks & Attainment track** (§6): Phase 3: marks template, Phase 4: calculation engine v2 and reports. Followed by Phase 5 (part 2): T5.2–T5.4 (privacy, performance, deployment). Future scope: admin panel redesign (DEC-76, DEC-77).
 
 ---
 
@@ -82,10 +82,14 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
    - **T2.3b** QP review fixes from DM MT-1 (CO tags by number, parents scored via sub-parts, top-level groups) — DONE (2026-10-15)
    - **T2.4** Workflow gates, marks verification, unlock clears results — DONE (2026-10-15)
    - **T2.5** Manual entry of CP / QP, failed jobs visible until dismissed — DONE (2026-10-15); "Copy CP to other divisions" still open (D-9)
-8. **Phase 6** Admin panel redesign (UX-09) — DEC-66
-9. **Phase 5** Hardening (T5.1–T5.4)
+8. **Phase 5** Hardening — **T5.1** Upload hardening — DONE (2026-10-15)
+9. **Marks & Attainment track** (§6: Phase 3, Phase 4, NEW-08, T0.5 B-06 follow-up) — in progress (DEC-77)
+   - **T3.1** Student roster — DROPPED (2026-10-16, DEC-81): the template upload is the roster
+   - **T3.2** Marks template download + **T3.3** strict template upload (dry run) — DONE (2026-10-16)
+   - **T3.4** Correct marks in the app before verifying — DONE (2026-10-16). **Phase 3 done**; next: Phase 4
+10. **Phase 5 (cont.)** Hardening (T5.2–T5.4: privacy, performance, deployment)
 
-*Deferred:* the Marks & Attainment track (§6: Phase 3, Phase 4, NEW-08, T0.5 B-06 follow-up) starts only after Phases 0, 1, 2, 6 and 5 are done (DEC-30, DEC-66).
+*Future scope (not planned):* Phase 6 Admin panel redesign (UX-09) moved to future scope (DEC-76).
 
 **In parallel:** collect the §4 decisions (decided by the team (Nidhi, Manav)); D-1 and D-2 are answered (DEC-36, DEC-37) and T1.1 (login) is done. Manav owns QF-4, QF-5 (see docs/manav-backlog.md); T0.2's remaining items were covered by T1.3.
 
@@ -108,7 +112,7 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | B-09 | High | R | Marks outside 0 to max are accepted and marked valid (99 on a 10-mark question, −3), and they count toward the threshold. | [marks_validator.py](../backend/modules/marks/marks_validator.py) | T0.5 | DONE (2026-10-11) |
 | B-10 | Medium | R | Under pandas 3.0, a blank name cell becomes the literal text "nan", so the student is saved with the name "nan". | [marks_parser.py:141-149](../backend/modules/marks/marks_parser.py#L141-L149) | T0.5 | DONE (2026-10-11) |
 | B-11 | Medium | C | Threshold is defined twice: `THRESHOLD_PCT = 40` stored on calculation, but hardcoded `0.40` is what's actually used. | [attainment_calc_service.py:61](../backend/services/attainment_calc_service.py#L61), [attainment_service.py:289](../backend/modules/attainment/attainment_service.py#L289) | T4.1 | TODO |
-| B-12 | High | C | Optional ("attempt any N of M") questions are extracted as `choice_group` but never used in the calculation. Unattempted optional question entered as 0 counts as a fail. Excluding absent students ("AB") happens implicitly. | [marks_parser.py:63](../backend/modules/marks/marks_parser.py#L63) | T4.1 | TODO |
+| B-12 | High | C | Optional ("attempt any N of M") questions are extracted as `choice_group` but never used in the calculation. Unattempted optional question entered as 0 counts as a fail. Excluding absent students ("AB") happens implicitly. | [marks_parser.py:63](../backend/modules/marks/marks_parser.py#L63) | T3.2, T4.1 | PARTLY FIXED (2026-10-16): the template stores blank (not attempted), 0 and AB (`student_marks.absent`) distinctly and the app's Final uses the best k of each optional group; the attainment engine's use of them is T4.1 |
 | B-13 | Low | C | Each question's % is rounded to 1 decimal before CO average, so CO values can't be exactly reproduced by a spreadsheet formula. | attainment_service.py | T4.2 | TODO |
 | B-14 | Medium | C | In the report's Question Attainment sheet, a question tagged with several COs appears once per CO. | [report_service.py:52-63](../backend/services/report_service.py#L52-L63) | T0.6 | DONE (2026-10-11) |
 | B-15 | Medium | C | Reports are written to a relative `output/reports` path (depends on working directory) on local disk. Every Download click generates and stores a new report. | [report_service.py:29](../backend/services/report_service.py#L29), [DownloadSection.tsx:24](../frontend/components/assessment-workspace/DownloadSection.tsx#L24) | T0.6 | DONE (2026-10-11) |
@@ -133,8 +137,8 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | S-01 | Critical | C | No login and no permission checks. Every course, class, student and mark can be read and changed by anyone who can reach the API. | T1.1 | DONE (2026-10-12) |
 | S-02 | High | C | The optional API key is set as `NEXT_PUBLIC_API_KEY`, which Next.js bakes into browser JavaScript (public). Also compared with a non-constant-time check. Evidence: [main.py:49-57](../backend/main.py#L49-L57), [apiClient.ts:8](../frontend/services/apiClient.ts#L8) | T0.9, T1.1 | DONE (2026-10-12) — the API key is removed; requests carry the user's Supabase access token |
 | S-03 | High | C | Legacy `/extract`, `/attainment`, `/attainment/report` routes skip the API key. `/attainment` writes one shared report file; `/attainment/report` serves it to anyone (data leak). These routes also trigger unlimited LLM work. Evidence: [main.py:170-275](../backend/main.py#L170-L275) | T0.9 | DONE (2026-10-11) |
-| S-04 | High | C | No rate limits or concurrency caps on LLM work. Together with B-16, a handful of uploads can take the service down. | T5.1 | TODO |
-| S-05 | Medium | C/L | File checks look only at the extension. 20 MB limit applies to compressed upload; a small `.xlsx` can expand far larger (zip bomb). Untrusted PDFs and spreadsheets parsed inside the API process with no timeouts. | T5.1 | TODO |
+| S-04 | High | C | No rate limits or concurrency caps on LLM work. Together with B-16, a handful of uploads can take the service down. | T5.1 | DONE (2026-10-15) |
+| S-05 | Medium | C/L | File checks look only at the extension. 20 MB limit applies to compressed upload; a small `.xlsx` can expand far larger (zip bomb). Untrusted PDFs and spreadsheets parsed inside the API process with no timeouts. | T5.1 | DONE (2026-10-15) |
 | S-06 | Medium | C | Internal error text is sent to users (B-17). | T0.3 | DONE |
 | S-07 | Medium | C | Raw LLM responses and Ollama error bodies are `print`ed, so document content ends up in logs. No structured logging and no request IDs. Evidence: [llm_client.py:87-104](../backend/modules/cp/llm_client.py#L87-L104) | QF-6 (no document text printed or logged: both `llm_client.py` log only sizes and status at DEBUG), T5.4 (structured logs, request IDs) | PARTLY FIXED (2026-10-15) |
 | S-08 | Low | L | Text inside an uploaded document could try to steer the extraction (prompt injection). Damage is limited because output is just data, and human review mitigates it further. | T2.1 | TODO |
@@ -160,7 +164,7 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | UX-05 | Low | Close (×) rotation still lags; fix later | T2.2 (CSS-only hover, `transform` the only transitioned property, 300 ms ease-out, icon only); 200 ms ease-out since T2.2b | DONE (2026-10-14) |
 | UX-08 | Low | Colours: the stats / info card gradient should run dark (top-left) → base (bottom-right) with the dark end derived from the base, not a second hex; the brand red should be #B22222. | T2.2 (DEC-50, DEC-51) | DONE (2026-10-14) |
 | UX-07 | Low | Profile page, Help/FAQ page, lucide-only icons, verification badges, colour tokens: the account lived in a modal with a mock "Save Changes" and dead Help buttons; the brand red was hard-coded in ~30 components. | UX-07 | DONE (2026-10-12) |
-| NEW-08 | High | Marks import counts 79 students; the DM MT-1 marks sheet (DM-final-MT1-in-format.xlsx) has 83. Investigate in the Marks & Attainment track. Also: extracted question count/IDs did not match the QP (DM MT-1). | Marks & Attainment track (§6) | TODO |
+| NEW-08 | High | Marks import counts 79 students; the DM MT-1 marks sheet (DM-final-MT1-in-format.xlsx) has 83. Investigate in the Marks & Attainment track. Also: extracted question count/IDs did not match the QP (DM MT-1). Note (T3.2): with the strict template no row is skipped silently — every row with a SAP ID or marks is saved or reported with its cell, and the columns are the verified paper's leaf questions; the heuristic parser that lost rows is off the route. Still to re-check with the real DM MT-1 marks in the template. | Marks & Attainment track (§6), T3.2 | PARTLY FIXED (2026-10-16) |
 | QF-6 | High | QP extraction crashed on Windows with `UnicodeEncodeError: 'charmap' codec can't encode character '\u2212'` at `print(content)` in `modules/qp/llm_client.py` (the console is cp1252, and the raw LLM answer held a "−"). Both `llm_client.py` (cp, qp) now log only sizes / status (`logger.debug`, S-07) and print nothing; `scripts/dev.mjs` starts the backend and worker with `PYTHONUTF8=1` and `PYTHONIOENCODING=utf-8`. | QF-6 | DONE (2026-10-15) |
 | NEW-09 | Medium | DB errors during CP upload were reported as extraction failures: a dropped database connection during a CP or QP upload returned 502 "Course Policy extraction failed. Please check the document…", sending the teacher to re-check a good PDF. Now 503 "Database unavailable, please try again". | T1.2 | DONE (2026-10-12) |
 | FEAT-01 | Medium | Assessment components in the CP (e.g. Class Test 1/2, Project, Lab, Lab Exam + Viva, TEE) should automatically become assessment cards with their marks. The scheme is already extracted into `course_policies.assessment_scheme` but unused. | T0.12 | DONE (2026-10-11) |
@@ -179,7 +183,7 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | Rollups across assessments | Not built. CP's assessment-scheme weightings extracted but unused. | course_policies.assessment_scheme | T4.5 |
 | Marks-only assessments (Project, etc.) | Always fail with "no questions" | workspace page | D-6 / T4.1 |
 | Viewing, history and re-upload of a CP | Backend supports it; no UI, no way to upload CP for an existing class (B-20) | services/classes.ts | T0.8 |
-| Student roster | Created only as side effect of marks upload. No UI, no create/edit/delete API. | student_service.py | T3.1 |
+| Student roster | Created / updated by saving the marks template, keyed by SAP ID within the class (T3.2, DEC-79); no separate roster (T3.1 dropped, DEC-81). | student_service.py, marks_template_service.py | T3.2 (DONE) |
 | History of marks uploads, calculations and reports | Backend supports it; no UI | routes | T4.4 |
 | Original uploaded files | `storage_path` is never set; can't review source or re-run extraction | services | — (T1.4 dropped, DEC-41: originals are not kept) |
 | `template_version`, `file_hash`, `parent_question_id` | Database columns that are never written | services | — (not part of the reduced T1.2) |
@@ -722,7 +726,7 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
   - [x] CP review page (ours): "Looks correct, next" saves the step's pending edits, re-checks, and moves on only if the step has no errors; it is disabled only when the step has errors and nothing pending. Also fixed: `unconfirm` never removed a step from the confirmed list, so an edit did not un-confirm its step.
   - [x] Workspace: checklist above the upload cards "Course policy · Question paper · Marks", each Verified (name, date) / Not verified with its review (CP page link, QP modal, marks modal). QP card locked "Verify the course policy first" + link; Marks card locked "Verify the question paper first" + "Review question paper" (marks-only: "Verify the course policy first"). Marks card after extraction: "Review marks" opens `components/review/MarksReviewModal.tsx` (Summary & checks → Marks grid, read-only, Verify on the last step with the lock text + i-verify; admins Unlock with the counts); verified → the badge replaces the button and Replace is hidden. Generate disabled with a tooltip and a line naming what is not verified. The page reads the statuses itself (`review`) and passes them to the cards (`UploadWorkflowProps`). "ICA" added to the page's marks-only list.
   - [x] Manav's backlog: new "P0 — highest priority (blocks real use)" section with P0-1…P0-6 (QP-HIER, CO-1 tags, Q1(b)(ii) missing, nested numbering, choice rule + k, BL tags) on `test_qp/MTT1_25_A.pdf`.
-  - ~~Downloading the marks template needs an APPROVED question set~~ — no marks template yet (T3.2 depends on T2.4 and will use the same gate).
+  - ~~Downloading the marks template needs an APPROVED question set~~ — no marks template yet (T3.2 depends on T2.4 and will use the same gate). Done in T3.2: the download uses the marks-upload gate.
   - ~~A revised CP marks question sets "needs re-approval"; calculations "based on a superseded version"~~ — replaced by DEC-71 (unlock deletes the results).
   - **Files:** backend `services/workflow.py` (new), `services/marks_review_service.py` (new), `services/question_service.py`, `services/marks_upload_service.py`, `services/attainment_calc_service.py`, `services/course_policy_service.py`, `services/course_policy_edit_service.py`, `services/review_validation.py`, `routes/marks.py`, `routes/questions.py`, `routes/course_policies.py`, `routes/attainment.py`, `schemas/assessment.py`, `schemas/marks.py`, `schemas/common.py`, `models/assessment.py`, `alembic/versions/d2a7c5e8f914_marks_review_status.py` (new); tests `test_t24_gates.py` (new), `conftest.py` (`set_review`), `test_t02a_llm.py`, `test_t04_replace.py`, `test_t05_marks.py`, `test_t12_review.py`, `test_t13_jobs.py`, `test_t15_audit.py`, `test_t21_review_edit.py`, `test_t23b_qp_structure.py`. Frontend `components/review/MarksReviewModal.tsx` (new), `components/assessment-workspace/VerificationChecklist.tsx` (new), `components/review/ReviewConfirmModals.tsx` (`useUnlockImpact`, counts), `QuestionPaperReviewModal.tsx`, `components/assessment-workspace/UploadSection.tsx`, the three templates, `app/(teacher)/[courseSlug]/[classSlug]/[assessmentSlug]/page.tsx`, `course-policy/page.tsx`, `components/shared/VerificationBadge.tsx` (`verificationDetails`), `components/admin/ActivityTab.tsx`, `services/marksUploads.ts`, `questions.ts`, `coursePolicies.ts`, `assessments.ts`.
   - [x] Tests (283 in all, 12 new): every gate 409 then success (QP, the job's re-check, marks, marks-only, Generate's `missing`), marks approve / lock (replace, delete, re-verify) / admin unlock (owner and others 404), marks grid, QP replace blocked by verified marks, unlock of marks / QP / CP deletes calculations and reports with audited counts, "CO-1" / "PO 2" accepted and "CO1" vs "CO-1" a duplicate. Existing tests open the gates with `conftest.set_review` where their flow does not walk through verifying.
@@ -757,16 +761,6 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
   - [ ] Record a confidence score per field
   - [ ] Measure accuracy against approved (verified) documents
 
-### Phase 6 — Admin panel (redesign)
-
-*Decision: DEC-66 — its own phase, after Phase 2 and before Phase 5. Builds on T1.6 (admin panel).*
-
-- **UX-09 Separate admin layout** · Medium · M · Depends: T1.6 · Status: TODO
-  - [ ] An admin layout of its own (not the teacher layout) with a sidebar
-  - [ ] Overview page with counts: faculty, courses, classes, pending verifications (CPs and QPs not verified)
-  - [ ] Users, Courses and Activity as pages inside that layout (today's tabs of `/admin`)
-  - Done when: an admin works in a dedicated area with a sidebar and sees at a glance what is waiting.
-
 ### Phase 5 — Hardening
 
 **Design (Audit §13–14):**
@@ -775,13 +769,13 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
 
 *Deployment:* Web app on Vercel or Node container; API container running uvicorn/gunicorn with no GPU; Worker container on GPU host next to Ollama handling one job at a time; Postgres on Supabase with point-in-time recovery; Files on Supabase Storage; Staging and production environments. CI builds images; migrations run as their own step before new version starts; Alembic migrations written to be backward-compatible (expand, then contract). Health: `/health/live`, `/health/ready` (checking DB, storage and LLM separately), queue depth and age of oldest job. Monitoring: JSON logs with request and job IDs and no document or personal text; Sentry for both frontend and backend. Metrics: extraction time and failure rate, how often reviewers correct each field, template rejection reasons, calculation failures, p95 latency.
 
-- **T5.1 Upload hardening** · Medium · M · Status: TODO
+- **T5.1 Upload hardening** · Medium · M · Status: DONE (2026-10-15)
 
   *Fixes S-04, S-05.*
-  - [ ] Check file signatures, not just extensions
-  - [ ] Cap the uncompressed size of `.xlsx` files (inspect their zip entries) and the page count of PDFs
-  - [ ] Parse inside the worker with time and memory limits; sanitize filenames
-  - [ ] Rate-limit uploads and jobs per user (e.g. `slowapi`)
+  - [x] Check file signatures, not just extensions
+  - [x] Cap the uncompressed size of `.xlsx` files (inspect their zip entries) and the page count of PDFs
+  - [x] Parse inside the worker with time and memory limits; sanitize filenames
+  - [x] Rate-limit uploads and jobs per user (e.g. `slowapi`)
 
 - **T5.2 Privacy and retention** · Medium · S · Status: TODO
 
@@ -805,13 +799,13 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
 
 ---
 
-## 6. Marks & Attainment track (deferred)
+## 6. Marks & Attainment track
 
-**Started after Phases 0, 1, 2, 6 and 5 are done.** (DEC-30, DEC-66) Phase 3 and Phase 4 below are moved here unchanged from §5.
+**Starts immediately after T5.1 upload hardening is complete** (DEC-77, supersedes DEC-30). Followed by the rest of Phase 5 (T5.2–T5.4). Phase 3 and Phase 4 below are moved here unchanged from §5.
 
 Also part of this track:
 
-- **NEW-08** (TODO): Marks import counts 79 students; the DM MT-1 marks sheet (DM-final-MT1-in-format.xlsx) has 83. Investigate in the Marks & Attainment track. Also: extracted question count/IDs did not match the QP (DM MT-1).
+- **NEW-08** (PARTLY FIXED 2026-10-16): Marks import counts 79 students; the DM MT-1 marks sheet (DM-final-MT1-in-format.xlsx) has 83. Investigate in the Marks & Attainment track. Also: extracted question count/IDs did not match the QP (DM MT-1). Since T3.2 the strict template means no rows are silently skipped (every row with a SAP ID or marks is saved or reported with its cell); re-check with the real DM MT-1 marks entered in the template.
 - **T0.5 B-06 follow-up** (TODO): re-check the whole-question total column handling (parent Question rows created by the B-06 fix) against real marks sheets, so sub-part and whole-question marks are never duplicated or double-counted.
 
 ### Phase 3 — Standard marks template
@@ -824,29 +818,37 @@ Also part of this track:
 
 *Blank vs 0 vs AB:* blank = not attempted (excluded for optional questions); 0 = attempted, scored zero; AB = absent (policy for absent students set in D-3).
 
-- **T3.1 Student roster** · High · M · Depends: T1.1, D-11 · Status: TODO
-  - [ ] Roster page with add, edit and deactivate
-  - [ ] Roster import template (ID, name, optional email, status); student-ID format set per institution (D-11)
-  - Done when: the marks template can be pre-filled with the class roster.
+*As built (T3.2, DEC-79–DEC-82):* no Instructions sheet (one instruction line in row 6) and no roster pre-fill: the Marks sheet has the header block (rows 1–5), the table header in row 7 with Max marks / CO rows under it, 200 blank student rows with an editable Name, and a locked Final formula (compulsory + best k per group); no Status column (AB is typed in a marks cell); freshness is checked against the question paper's verified-at time instead of a question-set version (no versioning, DEC-37); student IDs are SAP IDs keyed within the class, not checked against a roster; no "allowed step" check. Details in assessments.md §2.4.
 
-- **T3.2 Template generator** · High · M · Depends: T2.4, T3.1 · Status: TODO
-  - [ ] `GET /question-sets/{id}/marks-template.xlsx` with locked headers, CO row, max-marks row, per-cell validation, roster pre-filled, hidden signed metadata sheet
-  - Done when: the template's columns exactly match the approved question set.
+- **T3.1 Student roster** · High · M · Depends: T1.1, D-11 · Status: DROPPED (2026-10-16, DEC-81) — the marks template upload is the roster: students are created / updated by SAP ID when a template is saved (DEC-79 answers D-11).
+  - ~~Roster page with add, edit and deactivate~~
+  - ~~Roster import template (ID, name, optional email, status)~~
 
-- **T3.3 Template validator + dry-run import** · Critical · L · Depends: T3.2 · Status: TODO
-  - [ ] Apply §9 rules and collect every error instead of stopping at the first
-  - [ ] `POST …/marks-uploads?dry_run=true` returns preview plus errors with cell references
-  - [ ] Committing writes everything in one transaction, stores the file, records template version, question set and file hash
-  - [ ] Offer download of workbook with problem cells highlighted
-  - [ ] Reject non-template files with "download the template" guidance
-  - [ ] Take the heuristic parser off the main path; keep only as admin "convert legacy sheet" helper
-  - Done when: a bad file is rejected with per-cell messages, and a good one imports exactly.
+- **T3.2 Template generator** · High · M · Depends: T2.4 · Status: DONE (2026-10-16)
+  - [x] `GET /assessments/{id}/marks-template.xlsx` (owner / admin; verified QP, marks-only: verified CP and max marks): header block (Exam, Course, Class, Total marks), table header SAP ID | Roll no | Name | one column per leaf question in paper order | Final, locked Max marks and CO rows, optional groups in the header note; marks-only: one "Marks" column
+  - [x] 200 blank rows; validation (marks 0..max or AB, SAP ID digits); Final a locked best-k formula
+  - [x] Very hidden `_meta`: assessment id, question ids in column order, the QP's verified-at time, template version, HMAC signature (`TEMPLATE_SIGNING_KEY`, generated by `npm run setup`)
+  - [x] File name `AttainX_<course code>_<class abbreviation>_<assessment>.xlsx`
+  - [x] `students.sap_id` (digits, unique per class), `roll_no`; `student_marks.absent` — migration `b7e4c1d9a352` (backfills `sap_id` where the identifier is all digits, lists the rest)
+  - [x] Marks card: "Download template" (lucide `FileDown`) above the upload box
+  - Done when: the template's columns exactly match the approved question set. ✔
 
-- **T3.4 Marks review and correction** · Medium · M · Depends: T3.3, T1.5, D-10 · Status: TODO
-  - [ ] Marks grid (students × questions) with an absent flag
-  - [ ] Allow cell edits with a reason (audited), per D-10 decision
-  - [ ] Calculations based on edited marks flagged as out of date
-  - Done when: a teacher can view and correct any mark with a traceable reason.
+- **T3.3 Template validator + dry-run import** · Critical · L · Depends: T3.2 · Status: DONE (2026-10-16)
+  - [x] Collect every error with its cell instead of stopping at the first (SAP ID missing / not digits / repeated, mark not a number / AB / blank, outside 0..max, header changed); warnings: blank name, more than k attempted in a group (best k used)
+  - [x] `POST …/marks-uploads?dry_run=true` returns the preview (students found, new vs existing, per-question attempted / absent, errors, warnings); "Check file" opens it in a modal, "Save marks" only without errors
+  - [x] Committing writes students (by SAP ID) and marks in one transaction, records template version and file hash; marks start DRAFT; audited with counts only. ~~Stores the file~~ — originals are not kept (DEC-41).
+  - [ ] Offer download of workbook with problem cells highlighted — not done (the preview lists every cell)
+  - [x] Reject non-template files with "download the template" guidance; also a bad signature, another assessment's template, and a template older than the paper's last verification
+  - [x] Heuristic parser off the main path: kept as an internal function in `marks_upload_service`, on no route (no admin helper yet)
+  - Done when: a bad file is rejected with per-cell messages, and a good one imports exactly. ✔
+
+- **T3.4 Marks review and correction** · Medium · M · Depends: T3.3, T1.5, D-10 · Status: DONE (2026-10-16)
+  - [x] Marks grid (students × questions) with AB shown, editable in Review marks while not verified: click a cell (number, AB or clear), Tab / Enter to the next cell, wrong values in red, Final recomputed live (best k per group); "Looks correct" saves the pending edits, then the checks run again; same unsaved-changes warning as the other reviews; search by SAP ID / name
+  - [x] `PATCH /assessments/{id}/marks/cells` (all or nothing, checked 0..max like the template, 422 per cell "SAP … · Q2(a): 3 is more than 1.5"), `PATCH /assessments/{id}/students/{student_id}` (roll no, name), `POST /assessments/{id}/marks/students` (add a missing student; SAP ID unique in the class), `DELETE /assessments/{id}/marks/students/{student_id}` (that student's marks for this assessment only); owner / admin, others 404; 409 when verified
+  - [x] Audited `marks.edit` / `marks.student_add` / `marks.student_remove` with counts and ids only
+  - ~~Cell edits with a reason~~ — no reason (DEC-83, answers D-10); every change is in the audit log
+  - ~~Calculations based on edited marks flagged as out of date~~ — not needed: marks can only be edited while not verified, and Generate needs verified marks (DEC-69); an unlock already deletes the results (DEC-71)
+  - Done when: a teacher can view and correct any mark before verifying, each change traceable in the History. ✔
 
 ### Phase 4 — Attainment engine v2 and reports
 
@@ -953,3 +955,20 @@ Add one row per finished task or significant fix, newest at the bottom.
 | 2026-10-15 | T2.4 | Workflow gates, marks verification, unlock clears results (DEC-69–DEC-72): QP extraction / replace needs a verified CP ("Verify the course policy first.", re-checked when the job saves), marks upload / replace a verified QP ("Verify the question paper first."; marks-only: the CP), Generate verified CP + QP + marks (409 with `details.missing`). Marks review status on assessments (migration `d2a7c5e8f914`, **not applied**), `GET …/marks`, `…/marks/validate`, `POST …/marks/approve`, admin `…/marks/unlock` + `…/unlock-impact`; verified marks locked (replace, delete, QP replace). Admin unlock of CP / QP / marks deletes the dependent calculations and reports (counts shown first via new `…/unlock-impact` endpoints, recorded in the audit entry). CP checks accept "CO-1" / "PO 2" and compare codes by type + number; CP review "Looks correct, next" saves, re-checks and is disabled only with errors and nothing pending (and `unconfirm` fixed). Workspace: verification checklist, QP / marks cards locked by the gates with links, marks review modal, Generate tooltip. Manav's backlog gained a P0 section (DM MT-1 extraction problems). Verified: on a throwaway local Postgres (migration chain, `alembic check`, downgrade / upgrade of `d2a7c5e8f914`) `python -m pytest backend/tests -q` → 283 passed (12 new); `compileall`, `tsc --noEmit`, ESLint (0 errors), `next build`. Not verified: in a browser; against Supabase. | | Agent |
 | 2026-10-15 | T2.5 | Manual entry and failed jobs after reload (DEC-73, DEC-74): `jobs.dismissed_at`, `assessments.qp_manual_started_at` (migration `e4c9a2b7d518`, **not applied**); `POST /jobs/{id}/dismiss`; the `/jobs/active` endpoints also return the latest failed, not dismissed job (saving a newer CP / QP dismisses older failures); wizard step 2, CP panel and QP card show a failure with Upload again / Enter manually / Dismiss after a reload; `POST /classes/{id}/course-policy/manual` (empty DRAFT CP from the course and class, activates a draft class, `cp.manual_create`) and `POST /assessments/{id}/questions/start-manual` (verified-CP gate, `qp.manual_create`) open the CP review page / QP review modal; empty tables have "Add …" buttons and the CP checks name missing POs and scheme; replace works for manual drafts. "Copy CP to other divisions" still open (D-9). Verified: on a throwaway local Postgres (migration chain, `alembic check`, downgrade / upgrade of `e4c9a2b7d518`) `python -m pytest backend/tests -q` → 292 passed (9 new); `compileall`, `tsc --noEmit`, ESLint (0 errors), `next build`. Not verified: in a browser; against Supabase. | | Agent |
 | 2026-10-15 | T2.6 (scope) | Docs only: T2.6 narrowed to PDF only (DEC-75, decided by Nidhi on the mentor's advice) — OCR and DOCX conversion struck; kept: unreadable / empty PDFs refused with "This PDF has no readable text. Enter it manually.", encrypted PDFs reported, Set A/B papers (D-8), duplicate CO/PO codes (B-25), confidence scores, accuracy check; owner Manav. D-15 answered; B-24 note and §3d DOCX row updated; items added to docs/manav-backlog.md. | | Agent |
+| 2026-10-15 | T5.1 | Upload hardening (fixes S-04, S-05; DEC-76–DEC-78): CP/QP require '%PDF-' magic bytes (415 "Only PDF files are accepted."); Marks requires valid zip with 'xl/workbook.xml' (415 "Only .xlsx files are accepted."); file size capped at 20 MB (MAX_UPLOAD_MB=20); .xlsx uncompressed size <= 50 MB (MAX_XLSX_UNCOMPRESSED_MB=50), zip entries <= 1000, compression ratio <= 100:1 (413); PDF page count <= 30 (MAX_PDF_PAGES=30, 413) counted cheaply via pdfplumber/regex; worker fails running jobs exceeding 30 minutes (JOB_TIMEOUT_MINUTES=30) alongside heartbeat with "Extraction took too long. Try again or enter it manually."; synchronous marks parse timed out at 60 s (MARKS_PARSE_TIMEOUT_SECONDS=60) with 422; uploaded filenames sanitized (path parts and control characters stripped, capped at 200 chars) for display only, temporary files named by job UUID; per-user rate limiting (max 10 uploads/min via UPLOADS_PER_MINUTE=10, max 3 active extraction jobs per user via MAX_ACTIVE_JOBS_PER_USER=3) returning 429; frontend file pickers verify .pdf / .xlsx and surface 413/415/422/429 errors; phase ordering updated (T5.1 -> Phase 3/4 Marks & Attainment -> T5.2-T5.4; Phase 6 admin redesign moved to future scope). 14 new tests in test_t51_upload_hardening.py. | | Agent |
+| 2026-10-16 | T3.2, T3.3 (T3.1 dropped) | Marks template and strict template upload (DEC-79–DEC-82; D-11 answered; B-12 partly fixed; NEW-08 note): `GET /assessments/{id}/marks-template.xlsx` builds the AttainX template with openpyxl (`modules/marks/marks_template.py`, `services/marks_template_service.py`) — locked header block (exam, course name + code, class name / division / semester / year, total marks), SAP ID | Roll no | Name | one column per leaf question in paper order | Final, locked Max marks and CO rows, optional groups noted ("Q2–Q4: any 2"), 200 blank rows with validation (0..max or AB; SAP ID digits), a locked best-k Final formula, and a very hidden `_meta` sheet signed with HMAC-SHA256 (`TEMPLATE_SIGNING_KEY`, generated by `npm run setup`); marks-only assessments get one Marks column. `POST /assessments/{id}/marks-uploads?dry_run=true|false` accepts only that template (422 for a non-template file, bad signature, another assessment, a template older than the QP's last verification), reports every row problem with its cell, stores blank / 0 / AB distinctly (`student_marks.absent`), keys students by SAP ID within the class (`students.sap_id`, `roll_no`; migration `b7e4c1d9a352`, **not applied**), ignores the file's Final and recomputes it (review grid shows Final and AB); the heuristic parser is off the route. UI: "Download template", "Check file" → preview modal → "Save marks". Fixes in the same task: CO chips in the QP review save at once (optimistic, spinner, ✓, rollback with the error); database connect timeout 5 s, `pool_pre_ping`, pool timeout 10 s, an unreachable database answers 503 "Database unavailable, please try again" and the UI shows it with Retry. Tests: `test_t32_marks_template.py` (20 new); marks tests in t04, t15, t21, t24, t51 moved to the template; full suite 326 passed on a throwaway local Postgres (not the project database). | | Agent |
+| 2026-10-16 | T3.4 | Correct marks in the app before verifying (DEC-83, answers D-10; Phase 3 done): `PATCH /assessments/{id}/marks/cells` ({student_id, question_id, value} with a number 0..max, "AB" or null; all or nothing; 422 listing every bad cell), `PATCH /assessments/{id}/students/{student_id}` (roll no, name), `POST /assessments/{id}/marks/students` (add a missing student; SAP ID unique in the class, an existing class student is reused), `DELETE /assessments/{id}/marks/students/{student_id}` (that student's marks here only) — `services/marks_edit_service.py`; owner / admin (others 404), 409 when verified, 409 before any upload; audited `marks.edit` / `marks.student_add` / `marks.student_remove` with counts and ids only. `GET …/marks` adds `final_rule` (Final in grid columns). Review marks: editable grid (`components/review/MarksGridEditor.tsx`): click to edit, Tab / Enter next cell, red inline errors, live Final, edit name / roll no, Add student, remove with confirm, pending edits saved by "Looks correct" then the checks re-run, unsaved-changes warning. No migration. Tests: `test_t34_marks_edit.py` (14 new). | | Agent |
+
+---
+
+## 8. Future scope (not planned)
+
+*Decision: DEC-76 (decided by Nidhi) — admin panel redesign is future scope; the current admin panel (T1.6) remains in place.*
+
+### Phase 6 — Admin panel (redesign)
+
+- **UX-09 Separate admin layout** · Medium · M · Depends: T1.6 · Status: FUTURE SCOPE
+  - [ ] An admin layout of its own (not the teacher layout) with a sidebar
+  - [ ] Overview page with counts: faculty, courses, classes, pending verifications (CPs and QPs not verified)
+  - [ ] Users, Courses and Activity as pages inside that layout (today's tabs of `/admin`)
+  - Done when: an admin works in a dedicated area with a sidebar and sees at a glance what is waiting.

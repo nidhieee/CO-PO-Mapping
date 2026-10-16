@@ -32,7 +32,7 @@ from schemas.course_policy import (
 )
 from schemas.job import JobAccepted
 from services import course_policy_edit_service as cp_edit
-from services import course_policy_service, job_service
+from services import course_policy_service, job_service, upload_security
 from services.errors import DatabaseUnavailableError, ServiceError, UnsupportedFileTypeError
 from services.file_utils import read_upload_limited
 
@@ -82,13 +82,17 @@ def _queue_course_policy(db: Session, user: User, class_id: UUID, content: bytes
 async def upload_course_policy(
     class_id: UUID, file: UploadFile = File(...), db: Session = Depends(get_db), user: User = Depends(current_user)
 ) -> JobAccepted:
-    if not file.filename.lower().endswith(".pdf"):
-        raise UnsupportedFileTypeError("Only PDF files are accepted for a Course Policy.")
+    upload_security.check_upload_rate_limit(user.id)
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise UnsupportedFileTypeError("Only PDF files are accepted.")
 
     content = await read_upload_limited(file)
+    upload_security.validate_pdf_upload(content)
+    clean_filename = upload_security.sanitize_filename(file.filename)
+
     try:
         # Database and Ollama checks block: keep them off the event loop
-        job_id = await run_in_threadpool(_queue_course_policy, db, user, class_id, content, file.filename)
+        job_id = await run_in_threadpool(_queue_course_policy, db, user, class_id, content, clean_filename)
     except (ServiceError, HTTPException):
         raise
     except (OperationalError, DBAPIError) as exc:

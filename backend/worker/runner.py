@@ -47,6 +47,8 @@ from schemas.assessment import AssessmentRead
 from services import course_policy_service, job_service, question_service
 from services.errors import NotFoundError, ServiceError
 
+import config
+
 logger = logging.getLogger("attainx.worker")
 
 POLL_SECONDS = 2
@@ -60,6 +62,7 @@ ORPHAN_SWEEP_SECONDS = 3600
 
 DATABASE_UNAVAILABLE_MESSAGE = "Database unavailable, please try again"
 STALE_MESSAGE = "Extraction stopped unexpectedly. Please try again."
+TIMEOUT_MESSAGE = "Extraction took too long. Try again or enter it manually."
 FILE_MISSING_MESSAGE = "The uploaded file is no longer available. Please upload it again."
 NO_COURSE_POLICY_MESSAGE = "No active Course Policy found. Upload a Course Policy first."
 EXTRACTION_FAILED_MESSAGE = {
@@ -110,11 +113,32 @@ class _JobGone(Exception):
 # ── Stale jobs ──────────────────────────────────────────────────────────────
 
 def requeue_stale_jobs(session_factory: SessionFactory = session_scope) -> int:
-    """Running jobs without a heartbeat for 10 minutes: back to `queued` if
-    they have been tried once, `failed` if this was already the retry.
+    """Running jobs:
+    1. Jobs running longer than JOB_TIMEOUT_MINUTES (default 30 min): failed immediately.
+    2. Jobs without a heartbeat for 10 minutes: back to `queued` if they have been tried once,
+       `failed` if this was already the retry.
     Returns how many jobs were touched."""
     cutoff = _now() - STALE_AFTER
+    timeout_cutoff = _now() - timedelta(minutes=config.get_job_timeout_minutes())
     with session_factory() as db:
+        timed_out = list(db.scalars(
+            select(Job)
+            .where(
+                Job.status == STATUS_RUNNING,
+                Job.heartbeat_at >= cutoff,
+                Job.started_at.is_not(None),
+                Job.started_at < timeout_cutoff,
+            )
+            .with_for_update(skip_locked=True)
+        ))
+        for job in timed_out:
+            logger.error("Job %s ran longer than %s minutes; failed", job.id, config.get_job_timeout_minutes())
+            job.status = STATUS_FAILED
+            job.error = TIMEOUT_MESSAGE
+            job.finished_at = _now()
+            job_service.remove_temp_file(job.temp_file_path)
+            job.temp_file_path = None
+
         stale = list(db.scalars(
             select(Job)
             .where(Job.status == STATUS_RUNNING, Job.heartbeat_at < cutoff)
@@ -136,7 +160,7 @@ def requeue_stale_jobs(session_factory: SessionFactory = session_scope) -> int:
                 job_service.remove_temp_file(job.temp_file_path)
                 job.temp_file_path = None
         db.commit()
-        return len(stale)
+        return len(timed_out) + len(stale)
 
 
 # ── Claiming ────────────────────────────────────────────────────────────────
@@ -214,10 +238,24 @@ def _start_heartbeat(
     stop = threading.Event()
 
     def beat() -> None:
+        timeout_delta = timedelta(minutes=config.get_job_timeout_minutes())
         while not stop.wait(interval):
             try:
                 with session_factory() as db:
-                    db.execute(update(Job).where(*_still_mine(job)).values(heartbeat_at=_now()))
+                    current_job = db.scalar(select(Job).where(Job.id == job.id).with_for_update())
+                    if current_job is None or current_job.status != STATUS_RUNNING:
+                        break
+                    now = _now()
+                    if current_job.started_at and (now - current_job.started_at > timeout_delta):
+                        logger.error("Job %s timed out after %s minutes; failing", job.id, config.get_job_timeout_minutes())
+                        current_job.status = STATUS_FAILED
+                        current_job.error = TIMEOUT_MESSAGE
+                        current_job.finished_at = now
+                        job_service.remove_temp_file(current_job.temp_file_path)
+                        current_job.temp_file_path = None
+                        db.commit()
+                        break
+                    current_job.heartbeat_at = now
                     db.commit()
             except Exception:
                 logger.warning("Heartbeat of job %s failed", job.id, exc_info=True)

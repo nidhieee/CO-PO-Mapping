@@ -25,7 +25,7 @@ from schemas.question import (
     QuestionReplaceImpact,
     QuestionUpdate,
 )
-from services import assessment_service, job_service, question_service
+from services import assessment_service, job_service, question_service, upload_security
 from services import question_edit_service as qp_edit
 from services.errors import DatabaseUnavailableError, ServiceError, UnsupportedFileTypeError
 from services.file_utils import read_upload_limited
@@ -96,15 +96,19 @@ async def upload_questions(
     file: UploadFile = File(...),
     db: Session = Depends(get_db), user: User = Depends(current_user),
 ) -> JobAccepted:
-    if not file.filename.lower().endswith(".pdf"):
-        raise UnsupportedFileTypeError("Only PDF files are accepted for a Question Paper.")
+    upload_security.check_upload_rate_limit(user.id)
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise UnsupportedFileTypeError("Only PDF files are accepted.")
 
     content = await read_upload_limited(file)
+    upload_security.validate_pdf_upload(content)
+    clean_filename = upload_security.sanitize_filename(file.filename)
+
     try:
         # Database and Ollama checks block: keep them off the event loop
         job_id = await run_in_threadpool(
             _queue_question_paper, db, user, assessment_id, course_policy_id, replace,
-            content, file.filename,
+            content, clean_filename,
         )
     except (ServiceError, HTTPException):
         raise

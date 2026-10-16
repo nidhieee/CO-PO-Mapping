@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPost, apiUpload } from "./apiClient";
+import { apiDelete, apiGet, apiGetFile, apiPatch, apiPost, apiUpload, saveBlob } from "./apiClient";
 import type { AssessmentRead } from "./assessments";
 import type { UnlockImpact, ValidationReport } from "./coursePolicies";
 
@@ -19,6 +19,42 @@ export interface MarksUploadResult {
   validation: Record<string, unknown>;
 }
 
+/** One problem in a filled-in template, e.g. {cell: "E12", message: "E12: 3 is more than the max 1.5"}. */
+export interface MarksIssue {
+  cell: string;
+  message: string;
+}
+
+/** What a dry run of the marks template found (nothing is saved). */
+export interface MarksPreview {
+  students_found: number;
+  new_students: number;
+  existing_students: number;
+  ignored_rows: number;
+  questions: { label: string; max_marks: number; co: string; attempted: number; absent: number }[];
+  errors: MarksIssue[];
+  warnings: MarksIssue[];
+  /** No errors and at least one student */
+  can_save: boolean;
+  /** Saving replaces the assessment's current marks */
+  replaces_existing: boolean;
+}
+
+/** Downloads the AttainX marks template for this assessment (T3.2). */
+export async function downloadMarksTemplate(assessmentId: string): Promise<void> {
+  const { blob, filename } = await apiGetFile(`/api/v1/assessments/${assessmentId}/marks-template.xlsx`);
+  saveBlob(blob, filename || "AttainX_marks_template.xlsx");
+}
+
+/** Checks a filled-in template (dry run): counts, errors with cell references, warnings. Saves nothing. */
+export async function checkMarks(assessmentId: string, file: File): Promise<MarksPreview> {
+  const result = await apiUpload<{ validation: MarksPreview }>(
+    `/api/v1/assessments/${assessmentId}/marks-uploads?dry_run=true`,
+    file
+  );
+  return result.validation;
+}
+
 export interface MarksReplaceImpact {
   marks_uploads: number;
   student_marks: number;
@@ -31,8 +67,8 @@ export function uploadMarks(
   file: File,
   replace: boolean = false
 ): Promise<MarksUploadResult> {
-  const query = replace ? "?replace=true" : "";
-  return apiUpload(`/api/v1/assessments/${assessmentId}/marks-uploads${query}`, file);
+  const query = replace ? "&replace=true" : "";
+  return apiUpload(`/api/v1/assessments/${assessmentId}/marks-uploads?dry_run=false${query}`, file);
 }
 
 export function getMarksReplaceImpact(assessmentId: string): Promise<MarksReplaceImpact> {
@@ -53,9 +89,67 @@ export function deleteMarksUpload(marksUploadId: string): Promise<void> {
 export interface MarksGrid {
   marks_upload_id: string | null;
   questions: { id: string; question_no: string; max_marks: number }[];
-  /** `marks` has one value per question, in `questions` order; null = blank */
-  students: { id: string; identifier: string; name: string; marks: (number | null)[] }[];
+  /** `marks` has one value per question, in `questions` order; null = blank
+   * (not attempted), "AB" = absent. `final` = compulsory + best k per optional group. */
+  students: {
+    id: string;
+    identifier: string;
+    name: string;
+    roll_no?: string | null;
+    marks: (number | "AB" | null)[];
+    final?: number | null;
+  }[];
+  /** How Final is worked out, in `questions` indexes (null for a pre-template upload) */
+  final_rule?: MarksFinalRule | null;
   summary: { students: number; questions: number; skipped_rows: number; warnings: number };
+}
+
+export interface MarksFinalRule {
+  compulsory: number[];
+  groups: { label: string; choose_count: number; members: number[][] }[];
+}
+
+export type MarksGridStudent = MarksGrid["students"][number];
+export type MarkValue = number | "AB" | null;
+
+/** One corrected cell (T3.4): a number 0..max, "AB" (absent) or null (blank = not attempted). */
+export interface MarksCellEdit {
+  student_id: string;
+  question_id: string;
+  value: MarkValue;
+}
+
+/** A problem with one cell of `editMarksCells` (422 `error.details.errors`). */
+export interface MarksCellError {
+  student_id: string;
+  question_id: string;
+  message: string;
+}
+
+/** Corrects cells; all or nothing. Answers the updated grid. */
+export function editMarksCells(assessmentId: string, cells: MarksCellEdit[]): Promise<MarksGrid> {
+  return apiPatch<MarksGrid>(`${marks(assessmentId)}/cells`, cells);
+}
+
+export function updateMarksStudent(
+  assessmentId: string,
+  studentId: string,
+  fields: { roll_no?: string | null; name?: string }
+): Promise<MarksGrid> {
+  return apiPatch<MarksGrid>(`/api/v1/assessments/${assessmentId}/students/${studentId}`, fields);
+}
+
+/** Adds a student missing from the sheet (SAP ID unique in the class); every column starts blank. */
+export function addMarksStudent(
+  assessmentId: string,
+  data: { sap_id: string; roll_no?: string | null; name: string }
+): Promise<MarksGrid> {
+  return apiPost<MarksGrid>(`${marks(assessmentId)}/students`, data);
+}
+
+/** Removes that student's marks for this assessment only (the student stays in the class). */
+export function removeMarksStudent(assessmentId: string, studentId: string): Promise<MarksGrid> {
+  return apiDelete<MarksGrid>(`${marks(assessmentId)}/students/${studentId}`);
 }
 
 const marks = (assessmentId: string) => `/api/v1/assessments/${assessmentId}/marks`;

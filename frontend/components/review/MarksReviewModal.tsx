@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   ArrowLeft,
@@ -21,6 +21,7 @@ import { Modal } from "@/components/shared/Modal";
 import { VerificationBadge } from "@/components/shared/VerificationBadge";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { cn } from "@/lib/utils";
+import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { ApiError } from "@/services/apiClient";
 import * as assessmentsApi from "@/services/assessments";
 import type { AssessmentRead } from "@/services/assessments";
@@ -30,7 +31,7 @@ import type { MarksGrid } from "@/services/marksUploads";
 import { ReviewSteps, type ReviewStep } from "./ReviewSteps";
 import { UnlockConfirmModal, VerifyConfirmModal, useUnlockImpact } from "./ReviewConfirmModals";
 import { ValidationPanel } from "./ValidationPanel";
-import { formatMarks } from "./questionPaper";
+import { MarksGridEditor, type MarksGridEditorHandle } from "./MarksGridEditor";
 
 type StepId = "summary" | "marks";
 
@@ -58,9 +59,12 @@ interface MarksReviewModalProps {
 
 /**
  * The marks review (T2.4, DEC-70): a summary with the checks from
- * `GET …/marks/validate`, then the marks as a read-only students × questions
- * grid, and "Mark as verified" on the last step. Verified marks are locked and
- * shown read-only; an admin can unlock them (their results are deleted).
+ * `GET …/marks/validate`, then the marks as students × questions, and "Mark
+ * as verified" on the last step. Until verified the grid is editable (T3.4,
+ * DEC-83): pending cell / name edits are saved by "Looks correct" and the
+ * checks run again; adding or removing a student saves at once. Verified
+ * marks are locked and shown read-only; an admin can unlock them (their
+ * results are deleted).
  * Mount it only while open.
  */
 export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChanged }: MarksReviewModalProps) {
@@ -75,6 +79,12 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
   const [step, setStep] = useState<StepId>("summary");
   const [confirmed, setConfirmed] = useState<StepId[]>([]);
   const [filter, setFilter] = useState("");
+  const editorRef = useRef<MarksGridEditorHandle>(null);
+  const [gridDirty, setGridDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+  const changed = useRef(false);
+  const guard = useUnsavedChangesGuard(gridDirty);
 
   const [verifying, setVerifying] = useState(false);
   const [verifyErrors, setVerifyErrors] = useState<ValidationIssue[]>([]);
@@ -118,9 +128,48 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
     document.getElementById("marks-review-top")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
-  const confirmStep = () => {
+  /** Something was saved in the grid: show it, and run the checks again (the step needs confirming again). */
+  const handleSaved = useCallback(
+    (fresh: MarksGrid) => {
+      changed.current = true;
+      setGrid(fresh);
+      setConfirmed((list) => list.filter((s) => s !== "marks"));
+      void marksApi.validateMarks(assessmentId).then(setReport, () => undefined);
+    },
+    [assessmentId]
+  );
+
+  /** "Looks correct (, next)": on the marks step, saves the pending edits first. */
+  const confirmStep = async () => {
+    if (step === "marks" && gridDirty) {
+      setSaving(true);
+      try {
+        const ok = (await editorRef.current?.savePending()) ?? true;
+        setVerifyErrors([]);
+        setVerifyMessage(null);
+        await load();
+        if (!ok) return;
+      } finally {
+        setSaving(false);
+      }
+    }
     setConfirmed((list) => (list.includes(step) ? list : [...list, step]));
     if (!isLastStep) goTo(STEP_IDS[stepIndex + 1]);
+  };
+
+  const close = () => {
+    if (gridDirty) {
+      setConfirmCloseOpen(true);
+      return;
+    }
+    if (changed.current && assessment) onChanged(assessment);
+    onClose();
+  };
+
+  const discardAndClose = () => {
+    setConfirmCloseOpen(false);
+    if (changed.current && assessment) onChanged(assessment);
+    onClose();
   };
 
   const verify = async () => {
@@ -160,20 +209,13 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
     }
   };
 
-  const verifyBlockedReason = !allConfirmed
-    ? "Confirm every step first"
-    : errorCount > 0
-      ? "Fix the errors listed in the summary first"
-      : undefined;
-
-  const shownStudents = useMemo(() => {
-    const needle = filter.trim().toLowerCase();
-    const students = grid?.students ?? [];
-    if (!needle) return students;
-    return students.filter(
-      (s) => s.identifier.toLowerCase().includes(needle) || s.name.toLowerCase().includes(needle)
-    );
-  }, [grid, filter]);
+  const verifyBlockedReason = gridDirty
+    ? "Save the open edits first (Looks correct)"
+    : !allConfirmed
+      ? "Confirm every step first"
+      : errorCount > 0
+        ? "Fix the errors listed in the summary first"
+        : undefined;
 
   const stat = (icon: ReactNode, label: string, value: number, warn = false) => (
     <div className="flex items-center gap-3 rounded-xl border border-border/40 bg-white px-4 py-3">
@@ -194,7 +236,7 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
 
   const footer =
     loadState !== "ready" ? (
-      <Button variant="outline" onClick={onClose}>
+      <Button variant="outline" onClick={close}>
         Close
       </Button>
     ) : (
@@ -222,7 +264,9 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
                   isLastStep
                     ? allConfirmed
                       ? "Every step is confirmed."
-                      : "Check the marks, then confirm."
+                      : gridDirty
+                        ? "Unsaved edits: Looks correct saves them."
+                        : "Check the marks (click a cell to correct it), then confirm."
                     : "Check the summary, then confirm it."
                 }`}
           </span>
@@ -256,13 +300,14 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
               </>
             ) : (
               <>
-                {!(isLastStep && confirmed.includes(step)) && (
+                {!(isLastStep && confirmed.includes(step) && !gridDirty) && (
                   <Button
                     variant={isLastStep ? "outline" : "primary"}
-                    onClick={confirmStep}
+                    onClick={() => void confirmStep()}
+                    disabled={saving}
                     className={isLastStep ? "bg-white" : undefined}
                   >
-                    <Check className="h-4 w-4" />
+                    {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                     {isLastStep ? "Looks correct" : "Looks correct, next"}
                     {!isLastStep && <ArrowRight className="h-4 w-4" />}
                   </Button>
@@ -291,7 +336,7 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
     <>
       <Modal
         isOpen
-        onClose={onClose}
+        onClose={close}
         title={assessment?.name || assessmentName}
         subtitle="Marks review"
         titleExtra={
@@ -309,7 +354,7 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
           ) : undefined
         }
         size="full"
-        disableClose={verifying}
+        disableClose={verifying || saving}
         footer={footer}
         bodyClassName="bg-page/60"
       >
@@ -345,8 +390,10 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
                 {stat(<AlertCircle className="h-5 w-5" />, "Import warnings", grid.summary.warnings, grid.summary.warnings > 0)}
               </div>
               <p className="text-sm text-muted-foreground">
-                Compare these counts with the marks sheet, then check the marks themselves in the next step. The
-                marks cannot be edited here: to correct one, fix the sheet and use Replace.
+                Compare these counts with the marks sheet, then check the marks themselves in the next step.
+                {isVerified
+                  ? " Verified marks cannot be changed."
+                  : " A wrong mark, a missing student or a misspelt name can be corrected there; every change is recorded in the History."}
               </p>
             </section>
 
@@ -355,56 +402,31 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
                 <div>
                   <h3 className="text-base font-semibold text-foreground">Marks</h3>
                   <p className="text-sm text-muted-foreground">
-                    {grid.summary.students} students × {grid.summary.questions} questions, as saved. A dash is a blank
-                    cell (absent or not attempted), never 0.
+                    {grid.summary.students} students × {grid.summary.questions} questions. A dash is a blank cell
+                    (not attempted), never 0; AB is absent. Final is worked out by AttainX (best answers of optional
+                    questions).
+                    {!isVerified &&
+                      " Click a cell to correct it (a number, AB, or clear it); Tab or Enter moves on. Edits are saved with Looks correct."}
                   </p>
                 </div>
                 <input
                   type="search"
                   value={filter}
                   onChange={(e) => setFilter(e.target.value)}
-                  placeholder="Find a student"
-                  aria-label="Find a student"
+                  placeholder="Find by SAP ID or name"
+                  aria-label="Find a student by SAP ID or name"
                   className="w-56 rounded-lg border border-border/60 bg-white px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50"
                 />
               </div>
-              <div className="overflow-auto rounded-xl border border-border/40 bg-white max-h-[55vh]">
-                <table className="w-full text-sm">
-                  <thead className="sticky top-0 z-10 bg-secondary-bg text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    <tr>
-                      <th className="sticky left-0 z-20 bg-secondary-bg px-3 py-2.5 min-w-48">Student</th>
-                      {grid.questions.map((q) => (
-                        <th key={q.id} className="px-3 py-2.5 text-right whitespace-nowrap">
-                          <span className="font-mono normal-case">{q.question_no}</span>
-                          <span className="block font-normal normal-case text-slate-400">/ {formatMarks(q.max_marks)}</span>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/20">
-                    {shownStudents.length === 0 && (
-                      <tr>
-                        <td colSpan={grid.questions.length + 1} className="px-3 py-6 text-center text-slate-500">
-                          {grid.students.length === 0 ? "No marks uploaded yet." : "No student matches."}
-                        </td>
-                      </tr>
-                    )}
-                    {shownStudents.map((s) => (
-                      <tr key={s.id}>
-                        <td className="sticky left-0 bg-white px-3 py-2 align-top">
-                          <span className="font-mono text-xs text-slate-500">{s.identifier}</span>
-                          <span className="block text-slate-800">{s.name}</span>
-                        </td>
-                        {s.marks.map((m, i) => (
-                          <td key={grid.questions[i].id} className="px-3 py-2 text-right tabular-nums text-slate-800">
-                            {m === null ? <span className="text-slate-300">—</span> : formatMarks(m)}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <MarksGridEditor
+                ref={editorRef}
+                assessmentId={assessmentId}
+                grid={grid}
+                readOnly={isVerified}
+                filter={filter}
+                onDirtyChange={setGridDirty}
+                onSaved={handleSaved}
+              />
             </section>
           </>
         ) : null}
@@ -425,6 +447,35 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
         onClose={() => setConfirmUnlockOpen(false)}
         onConfirm={() => void unlock()}
       />
+      <Modal
+        isOpen={confirmCloseOpen || guard.pendingHref !== null}
+        onClose={() => {
+          setConfirmCloseOpen(false);
+          guard.stay();
+        }}
+        title="Close without saving?"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setConfirmCloseOpen(false);
+                guard.stay();
+              }}
+            >
+              Keep reviewing
+            </Button>
+            <Button variant="danger" onClick={guard.pendingHref !== null ? guard.leave : discardAndClose}>
+              Discard changes
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-gray-600">
+          Some marks or student details have changes that are not saved yet. &quot;Looks correct&quot; saves them.
+        </p>
+      </Modal>
     </>
   );
 }

@@ -16,7 +16,7 @@ backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
-from conftest import finish_job, make_assessment, make_class, make_course, make_questions, set_review
+from conftest import finish_job, make_assessment, make_class, make_course, make_questions, set_review, template_file
 from models import (
     Assessment,
     AttainmentCalculation,
@@ -248,12 +248,10 @@ def test_marks_replace_wipes_marks_calc_reports_keeps_questions_students(client:
     assert impact_data["calculations"] == 1
     assert impact_data["reports"] == 1
 
-    excel_data = make_excel_bytes([
-        ["Roll No", "Student Name", "Q1", "Q2"],
-        ["STU-001", "Alice", 9.5, 8.5],
-        ["STU-002", "Bob", 7.0, 6.0],
-    ])
-    files = {"file": ("new_marks.xlsx", io.BytesIO(excel_data), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+    files = template_file(client, assessment.id, [
+        ["60001", "1", "Alice", 9.5, 8.5],
+        ["60002", "2", "Bob", 7.0, 6.0],
+    ], name="new_marks.xlsx")
 
     response = client.post(f"/api/v1/assessments/{assessment.id}/marks-uploads?replace=true", files=files)
     assert response.status_code == 201, response.text
@@ -271,7 +269,8 @@ def test_marks_replace_wipes_marks_calc_reports_keeps_questions_students(client:
 
     # Questions and students are PRESERVED
     assert db_session.query(Question).filter(Question.assessment_id == assessment.id).count() == 2
-    assert db_session.query(Student).filter(Student.class_id == cls.id).count() == 2  # Alice + Bob
+    # The earlier student (no SAP ID) stays; the template's two are added by SAP ID
+    assert db_session.query(Student).filter(Student.class_id == cls.id).count() == 3
 
 
 # ══════════════════════════════════════════════════════════════════════════════

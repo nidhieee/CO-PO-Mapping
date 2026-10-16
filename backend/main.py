@@ -12,7 +12,7 @@ from io import BytesIO
 from pathlib import Path
 import os
 
-from sqlalchemy import text
+from sqlalchemy import exc as sa_exc, text
 
 from auth import current_user
 from database import engine
@@ -25,7 +25,9 @@ from services.errors import (
     AIExtractionError,
     AuthProviderError,
     CalculationFailureError,
+    ConfigurationError,
     ConflictError,
+    DATABASE_UNAVAILABLE_MESSAGE,
     DatabaseUnavailableError,
     InvalidInputError,
     LLMUnavailableError,
@@ -34,6 +36,7 @@ from services.errors import (
     ParsingFailureError,
     PasswordChangeRequiredError,
     PayloadTooLargeError,
+    RateLimitExceededError,
     ReportGenerationError,
     ServiceError,
     UnsupportedFileTypeError,
@@ -75,10 +78,12 @@ _SERVICE_ERROR_STATUS = {
     AuthProviderError: 502,
     LLMUnavailableError: 503,
     DatabaseUnavailableError: 503,
+    ConfigurationError: 503,
     CalculationFailureError: 422,
     ReportGenerationError: 500,
     PayloadTooLargeError: 413,
     PasswordChangeRequiredError: 403,
+    RateLimitExceededError: 429,
 }
 
 
@@ -91,6 +96,21 @@ async def service_error_handler(request: Request, exc: ServiceError) -> JSONResp
     if exc.details is not None:
         error["details"] = jsonable_encoder(exc.details)
     return JSONResponse(status_code=status_code, content={"error": error})
+
+
+# The database cannot be reached (connect timeout, dropped connection, no
+# pooled connection within pool_timeout): 503 with a message the frontend
+# shows next to Retry, instead of a hang or a 500. IntegrityError and other
+# statement errors are not caught here.
+@app.exception_handler(sa_exc.OperationalError)
+@app.exception_handler(sa_exc.InterfaceError)
+@app.exception_handler(sa_exc.TimeoutError)
+async def database_unavailable_handler(request: Request, exc: Exception) -> JSONResponse:
+    logger.error("Database unavailable on %s: %s", request.url.path, type(exc).__name__)
+    return JSONResponse(
+        status_code=503,
+        content={"error": {"type": "DatabaseUnavailableError", "message": DATABASE_UNAVAILABLE_MESSAGE}},
+    )
 
 
 @app.exception_handler(HTTPException)
@@ -156,7 +176,8 @@ app.add_middleware(
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Request-ID"],
+    # Content-Disposition: the marks template's file name (T3.2)
+    expose_headers=["X-Request-ID", "Content-Disposition"],
 )
 
 

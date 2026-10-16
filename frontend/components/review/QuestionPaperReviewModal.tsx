@@ -502,6 +502,9 @@ export function QuestionPaperReviewModal({
                 focusId={step === "questions" ? focusId : null}
                 onDirtyChange={setQuestionsDirty}
                 onSaveRow={saveQuestion}
+                onSaveCoTags={(id, coIds) =>
+                  savedNow("questions", () => questionsApi.setQuestionCoTags(assessmentId, id, coIds))
+                }
                 onDelete={(id) => savedNow("questions", () => questionsApi.deleteQuestion(assessmentId, id))}
                 onReorder={(ids) => savedNow("questions", () => questionsApi.reorderQuestions(assessmentId, ids))}
               />

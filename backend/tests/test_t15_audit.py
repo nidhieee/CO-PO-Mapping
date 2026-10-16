@@ -13,7 +13,6 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import openpyxl
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -27,11 +26,10 @@ if backend_dir not in sys.path:
 
 from models import Assessment, AuditLog, Class, Course, User
 from services import audit, report_service
-from tests.conftest import finish_cp_upload, finish_job, make_class, make_course, make_user, set_review
+from tests.conftest import finish_cp_upload, finish_job, make_class, make_course, make_user, set_review, template_file
 
 EXTRACTED_CP = {"raw_text": "Synthetic course policy text", "pages": [], "tables": []}
 EXTRACTED_QP = {"raw_text": "Synthetic QP"}
-XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 # ─── helpers ────────────────────────────────────────────────────────────────
@@ -74,19 +72,9 @@ def _upload_qp(client: TestClient, assessment_id, policy_id, *, replace: bool = 
     return job
 
 
-def _marks_xlsx(rows: list[list]) -> dict:
-    workbook = openpyxl.Workbook()
-    for row in rows:
-        workbook.active.append(row)
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    return {"file": ("marks.xlsx", io.BytesIO(buffer.getvalue()), XLSX)}
-
-
 MARKS_ROWS = [
-    ["Roll No", "Student Name", "Q1", "Q2"],
-    ["STU-001", "Alice Secret", 4.5, 3.0],
-    ["STU-002", "Bob Secret", 2.0, 5.0],
+    ["600001", "R-1", "Alice Secret", 4.5, 3.0],
+    ["600002", "R-2", "Bob Secret", 2.0, 5.0],
 ]
 
 
@@ -358,12 +346,12 @@ def test_marks_attainment_and_report_each_write_one_entry_without_mark_data(
     set_review(db_session, class_id=workspace.cls.id, cp=True)
     assert client.post(f"/api/v1/assessments/{assessment.id}/questions/approve").status_code == 200
 
-    uploaded = client.post(marks_url, files=_marks_xlsx(MARKS_ROWS))
+    uploaded = client.post(marks_url, files=template_file(client, assessment.id, MARKS_ROWS))
     assert uploaded.status_code == 201, uploaded.text
     upload_id = uploaded.json()["marks_upload"]["id"]
     entry = _only(db_session, "marks.upload", entity_id=assessment.id)
     assert entry.actor_id == default_user.id
-    assert entry.summary == "Uploaded marks — 2 students, 4 marks"
+    assert entry.summary == "Uploaded marks — 2 students (2 new), 4 marks"
     assert entry.after["marks_upload_id"] == upload_id
     assert (entry.after["students"], entry.after["marks"]) == (2, 4)
     assert entry.before is None
@@ -397,11 +385,14 @@ def test_marks_attainment_and_report_each_write_one_entry_without_mark_data(
 
     # Verified marks are locked (T2.4); straight back to draft so the replace's own entry is checked
     set_review(db_session, assessment_id=assessment.id, marks=False)
-    replaced = client.post(marks_url + "?replace=true", files=_marks_xlsx(MARKS_ROWS + [["STU-003", "Carol Secret", 1, 1]]))
+    replaced = client.post(
+        marks_url + "?replace=true",
+        files=template_file(client, assessment.id, MARKS_ROWS + [["600003", "R-3", "Carol Secret", 1, 1]]),
+    )
     assert replaced.status_code == 201, replaced.text
     entry = _only(db_session, "marks.replace", entity_id=assessment.id)
     assert entry.summary == (
-        "Replaced marks (3 students, 6 marks) — "
+        "Replaced marks (3 students (1 new), 6 marks) — "
         "deleted 1 marks upload, 4 student marks, 1 calculation, 1 report"
     )
     assert entry.before["deleted"]["student_marks"] == 4
@@ -411,7 +402,7 @@ def test_marks_attainment_and_report_each_write_one_entry_without_mark_data(
     everything = json.dumps([
         [e.summary, e.before, e.after] for e in _entries(db_session, class_id=workspace.cls.id)
     ])
-    for private in ("Alice", "Bob", "Carol", "Secret", "STU-00", "4.5"):
+    for private in ("Alice", "Bob", "Carol", "Secret", "60000", "R-1", "4.5"):
         assert private not in everything
 
 

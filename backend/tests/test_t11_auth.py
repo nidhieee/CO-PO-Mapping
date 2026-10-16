@@ -313,7 +313,11 @@ def _send(client: TestClient, method: str, path: str, tree):
     if "/questions" in path:
         return client.post(path, files={"file": ("qp.pdf", b"%PDF-1.4 test", "application/pdf")})
     if "marks-uploads" in path:
-        return client.post(path, files={"file": ("marks.xlsx", b"PK\x03\x04", "application/octet-stream")})
+        import io, zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("xl/workbook.xml", "<workbook/>")
+        return client.post(path, files={"file": ("marks.xlsx", buf.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
     if path.endswith("/attainment-calculations"):
         return client.post(path, json={"marks_upload_id": str(tree.upload.id)})
     if path.endswith("/classes"):

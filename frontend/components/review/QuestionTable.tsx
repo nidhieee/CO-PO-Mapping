@@ -1,10 +1,11 @@
 "use client";
 
-import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useState } from "react";
+import { forwardRef, Fragment, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronDown,
   CornerDownRight,
   Loader2,
@@ -49,6 +50,8 @@ interface QuestionTableProps {
   onDirtyChange: (dirty: boolean) => void;
   /** Saves one row: `id` null adds a question; `coIds` null leaves the COs alone */
   onSaveRow: (id: string | null, fields: QuestionFields, coIds: string[] | null) => Promise<void>;
+  /** Saves a saved question's CO tags at once (a chip click) and reloads the paper */
+  onSaveCoTags: (id: string, coIds: string[]) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   /** Every question id, in the new order */
   onReorder: (ids: string[]) => Promise<void>;
@@ -107,10 +110,19 @@ function draftProblem(draft: Draft): string | null {
  * delete (after a confirm) and move up / down save at once.
  */
 export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>(function QuestionTable(
-  { questions, cos, readOnly, focusId, onDirtyChange, onSaveRow, onDelete, onReorder },
+  { questions, cos, readOnly, focusId, onDirtyChange, onSaveRow, onSaveCoTags, onDelete, onReorder },
   ref
 ) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  // CO chips save at once: the tags shown while a save runs, and its state per row
+  const [coShown, setCoShown] = useState<Record<string, string[]>>({});
+  const [coState, setCoState] = useState<Record<string, "saving" | "saved">>({});
+  const coRequest = useRef<Record<string, number>>({});
+  const coTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  useEffect(() => {
+    const timers = coTimers.current;
+    return () => Object.values(timers).forEach(clearTimeout);
+  }, []);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -148,8 +160,40 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
     });
 
   const toggleCo = (key: string, coId: string) => {
-    const current = drafts[key]?.co_ids ?? byId.get(key)?.co_ids ?? [];
-    update(key, { co_ids: current.includes(coId) ? current.filter((c) => c !== coId) : [...current, coId] });
+    const saved = byId.get(key);
+    const current = coShown[key] ?? drafts[key]?.co_ids ?? saved?.co_ids ?? [];
+    const next = current.includes(coId) ? current.filter((c) => c !== coId) : [...current, coId];
+    // A row not saved yet keeps its COs with the rest of the row
+    if (!saved) {
+      update(key, { co_ids: next });
+      return;
+    }
+    void saveCoTags(key, current, next);
+  };
+
+  /** Optimistic: the chips change now, a spinner shows while saving, a ✓ when
+   * saved; a failed save puts the previous tags back and shows the error. */
+  const saveCoTags = async (key: string, previous: string[], next: string[]) => {
+    const request = (coRequest.current[key] ?? 0) + 1;
+    coRequest.current[key] = request;
+    clearTimeout(coTimers.current[key]);
+    setCoShown((s) => ({ ...s, [key]: next }));
+    setCoState((s) => ({ ...s, [key]: "saving" }));
+    setErrors((e) => without(e, key));
+    if (drafts[key]) update(key, { co_ids: next });
+    try {
+      await onSaveCoTags(key, next);
+      if (coRequest.current[key] !== request) return; // a later click owns the row now
+      setCoShown((s) => without(s, key));
+      setCoState((s) => ({ ...s, [key]: "saved" }));
+      coTimers.current[key] = setTimeout(() => setCoState((s) => without(s, key)), 1500);
+    } catch (err) {
+      if (coRequest.current[key] !== request) return;
+      setCoShown((s) => without(s, key));
+      setCoState((s) => without(s, key));
+      if (drafts[key]) update(key, { co_ids: previous });
+      setErrors((e) => ({ ...e, [key]: err instanceof ApiError ? err.message : "Could not save the COs." }));
+    }
   };
 
   const discard = (key: string) => {
@@ -305,6 +349,16 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
             </span>
           );
         })}
+        {coState[key] === "saving" && (
+          <span className="inline-flex items-center" role="status" aria-label="Saving the COs">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />
+          </span>
+        )}
+        {coState[key] === "saved" && (
+          <span className="inline-flex items-center" role="status" aria-label="COs saved">
+            <Check className="h-3.5 w-3.5 text-emerald-600" />
+          </span>
+        )}
       </div>
     );
   };
@@ -445,7 +499,7 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
             {ordered.map(({ question: q, depth, childIds }) => {
               const draft = readOnly ? undefined : drafts[q.id];
               const editing = Boolean(draft?.editing);
-              const coIds = draft?.co_ids ?? q.co_ids;
+              const coIds = coShown[q.id] ?? draft?.co_ids ?? q.co_ids;
               // A question with sub-parts is scored through them; any other needs a CO
               const untagged = childIds.length === 0 && coIds.length === 0;
               const changed = draft ? isChanged(q.id, draft) : false;

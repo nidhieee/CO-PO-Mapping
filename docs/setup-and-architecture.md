@@ -85,7 +85,7 @@ backend/
 | Jobs | `GET /api/v1/jobs/{id}`; `POST /api/v1/jobs/{id}/dismiss`; `GET /api/v1/classes/{id}/jobs/active`; `GET /api/v1/assessments/{id}/jobs/active` |
 | Audit | `GET /api/v1/classes/{id}/audit`; `GET /api/v1/assessments/{id}/audit`; `GET /api/v1/audit` (admin) |
 | Admin (ADMIN only) | `GET`, `POST /api/v1/admin/users`; `PATCH`, `DELETE /api/v1/admin/users/{id}`; `POST /api/v1/admin/users/{id}/deactivate`, `/reactivate`, `/reset-password`; `GET /api/v1/admin/courses`; `POST /api/v1/admin/courses/{id}/transfer` |
-| Marks | `POST /api/v1/marks-uploads` (upload); `DELETE /api/v1/marks-uploads/{id}` |
+| Marks | `GET /api/v1/assessments/{id}/marks-template.xlsx` (the AttainX marks template, T3.2); `POST /api/v1/assessments/{id}/marks-uploads?dry_run=true\|false[&replace=true]` (only that template; dry run = preview, 200; save = 201); `DELETE /api/v1/marks-uploads/{id}`; `GET …/marks`, `…/marks/validate`, `POST …/marks/approve`, `…/marks/unlock` |
 | Attainment | `POST /api/v1/attainment-calculations`; `GET /api/v1/attainment-calculations/{id}` |
 | Reports | `POST /api/v1/reports`; `GET /api/v1/reports/{id}` |
 
@@ -154,6 +154,8 @@ A real environment variable (set in the OS, CI or a deployment platform) always 
 | Group | Variable | What it is |
 |---|---|---|
 | Database | `DATABASE_URL` | Supabase PostgreSQL connection string (psycopg driver). Required; the backend does not start without it. Secret. |
+| Database | `DB_CONNECT_TIMEOUT_SECONDS` | Seconds to wait for a database connection. Default `5`. With `pool_pre_ping` and a 10 s pool timeout (`database.ENGINE_OPTIONS`), an unreachable database answers 503 "Database unavailable, please try again" instead of hanging. |
+| Marks template | `TEMPLATE_SIGNING_KEY` | HMAC key that signs the marks templates (T3.2), so an upload can be checked to be the template AttainX made for that assessment. Secret, backend only. `npm run setup` generates one into `.env` when it is empty; changing it makes every template downloaded earlier unusable. Missing → template download / upload answer 503 naming the setting. |
 | Supabase, backend-only | `SUPABASE_URL` | The Supabase project URL. Required: access tokens are checked against this project's signing keys and issuer. Without it every `/api/v1` request is 401. |
 | Supabase, backend-only | `SUPABASE_JWT_SECRET` | Optional. Only for projects that still sign tokens with the legacy shared secret (HS256). Secret. |
 | Supabase, backend-only | `SUPABASE_SERVICE_ROLE_KEY` | Used by the backend's admin panel (`auth/admin_client.py`: create, ban, delete users, set passwords) and by `scripts/seed_users.py`. Secret: it bypasses every access rule. It never gets a `NEXT_PUBLIC_` name, is never sent to the browser and is never logged. Without it the app runs, but the admin panel's user actions answer 502. |
@@ -235,7 +237,8 @@ python -m pytest backend/tests -q
 ```
 - **Database isolation:** All tests use `DATABASE_URL` via the `db_session` fixture in `backend/tests/conftest.py`. Each test runs inside a connection with a nested savepoint (`join_transaction_mode="create_savepoint"`). When the test completes, the outer transaction is rolled back, guaranteeing zero residual rows in the database.
 - **LLM isolation:** Tests do not require or call Ollama. There is no startup Ollama check any more (T0.2a); `conftest.py` makes the per-extraction availability check answer "ok", and `FakeLLMProvider` intercepts CP and QP calls to return recorded synthetic JSON responses from `backend/tests/fixtures/`.
-- **Data factories:** Helper factories (`make_user`, `make_course`, `make_class`, `make_assessment`, `make_questions`) in `conftest.py` eliminate repetitive model boilerplate across tests.
+- **Data factories:** Helper factories (`make_user`, `make_course`, `make_class`, `make_assessment`, `make_questions`) in `conftest.py` eliminate repetitive model boilerplate across tests. Marks go in through the template (T3.2): `template_file(client, assessment_id, rows)` downloads the template, fills in the rows (or two students with half marks when `rows` is omitted) and returns the `files=` argument; `fill_template` does the filling; templates are signed with a fixed test key (autouse `template_signing_key`).
+- **Timeouts:** `pytest-timeout` (in `requirements-dev.txt`) — run with e.g. `--timeout=300`. No test sleeps for real.
 - **Sign-in isolation:** Tests never call Supabase. `conftest.py` signs tokens with a throwaway test key (`make_token`) and points token verification at it. The `client` fixture is signed in as a default FACULTY teacher who owns everything `make_course` creates; `client_for(user)` gives a client signed in as anyone else (`client_for(None)` sends no token).
 
 ### 2.7 Resetting data
@@ -349,6 +352,30 @@ Also written: `qp.delete`, `marks.delete`, `attainment.delete`, `report.delete` 
 
 **Frontend.** `components/shared/HistoryPanel.tsx` is a collapsible "History" card, collapsed by default, on the class page and at the bottom of the assessment workspace. Opening it reads the last 20 entries (again on every opening) and shows them as a timeline: an icon per kind of action, the summary, who, and a relative time ("2 h ago") with the exact time on hover; "Load more" reads the next page.
 
+### 2.11 Upload hardening and security limits (T5.1, DEC-78)
+
+Upload boundaries are hardened across API endpoints, background jobs, worker loops, and synchronous parsing (`backend/services/upload_security.py`):
+
+1. **Magic byte signatures (415):** Checked before storing or queueing.
+   - Course Policy and Question Paper PDFs must start with `%PDF-` bytes (`PayloadTypeError`: "Only PDF files are accepted.").
+   - Student marks workbooks must be valid ZIP archives containing `xl/workbook.xml` (`PayloadTypeError`: "Only .xlsx files are accepted.").
+2. **Size and zip-bomb caps (413):**
+   - Overall upload payload cap: 20 MB (`MAX_UPLOAD_MB=20`, `PayloadTooLargeError`).
+   - `.xlsx` files: Zip entries are inspected without extracting. Rejects archives with total uncompressed size > 50 MB (`MAX_XLSX_UNCOMPRESSED_MB=50`), any single entry compression ratio > 100:1, or > 1000 zip entries (`PayloadTooLargeError`).
+   - PDF files: Counted cheaply via `pdfplumber` / page count tokens; rejects PDFs exceeding 30 pages (`MAX_PDF_PAGES=30`, `PayloadTooLargeError`).
+3. **Execution timeouts:**
+   - Worker extraction jobs running longer than 30 minutes (`JOB_TIMEOUT_MINUTES=30`) are failed during heartbeat inspection (`runner.requeue_stale_jobs`) with `"Extraction took too long. Try again or enter it manually."`.
+   - Reading the marks template in the request handler is guarded with a 60-second timeout (`MARKS_PARSE_TIMEOUT_SECONDS=60`); exceeding this raises `ParsingFailureError` (422 "Reading the marks file took longer than 60 seconds. Check the file and try again."). Since T3.2 the heuristic parser is not on any route.
+4. **Filename sanitization:** Uploaded filenames are stripped of path traversal characters (`..`, `/`, `\`), null bytes (`\x00`), and control characters (ASCII < 32 or 127), and trimmed to at most 200 characters. Sanitized names are stored for display and audit logging only. All temporary files in `JOB_TMP_DIR` are strictly named using the job UUID (`<job_id>.pdf`), never the user-supplied filename.
+5. **Per-user rate limits (429):**
+   - Max 10 uploads per rolling 60-second window per user ID (`UPLOADS_PER_MINUTE=10`, `RateLimitExceededError`: "Too many uploads, please wait a minute.").
+   - Max 3 active (queued or running) extraction jobs per user ID across classes and assessments (`MAX_ACTIVE_JOBS_PER_USER=3`, `RateLimitExceededError`: "You already have 3 extractions running.").
+6. **Environment configuration:** All limits are loaded from the root `.env` via typed getters in `backend/config.py` with safe defaults and documented in `.env.example`.
+
+### 2.12 Database unavailable (T3.2 fix)
+
+`database.py` creates the engine with `connect_args={"connect_timeout": 5}` (`DB_CONNECT_TIMEOUT_SECONDS`), `pool_pre_ping=True` and `pool_timeout=10`. `main.py` maps SQLAlchemy `OperationalError`, `InterfaceError` and pool `TimeoutError` — raised anywhere, including the sign-in dependency — to **503** `{"error": {"type": "DatabaseUnavailableError", "message": "Database unavailable, please try again"}}` (statement errors such as `IntegrityError` are not caught there). The frontend shows that message with **Retry** instead of loading skeletons: the sign-in gate (`AuthProvider`, Retry / Sign out), and the dashboard and class page (`LoadErrorBanner`, Retry reloads the data); `apiClient.isDatabaseUnavailable(err)` recognises it.
+
 ## 3. Known issues
 
 - **B-16** — Upload routes block the event loop for minutes during LLM extraction. → fixed for CP and QP by [PLAN.md T1.3](PLAN.md) (DONE 2026-10-12): they are background jobs. The marks upload still parses its Excel file inside the request.
@@ -358,6 +385,8 @@ Also written: `qp.delete`, `marks.delete`, `attainment.delete`, `report.delete` 
 - **S-02** — API key is publicly visible in browser JavaScript. → fixed by [PLAN.md T1.1](PLAN.md): the API key is removed (DONE 2026-10-12)
 - An ADMIN who opens `/<slug>` when two owners use the same course slug gets their own course, else the oldest one. → [PLAN.md T1.1](PLAN.md) (known limit)
 - **S-03** — Legacy endpoints bypass the API key entirely. → [PLAN.md T0.9](PLAN.md)
+- **S-04** — No rate limits or concurrency caps on LLM work. → fixed by [PLAN.md T5.1](PLAN.md) (DONE 2026-10-15): 10 uploads/min and max 3 active extraction jobs per user (429).
+- **S-05** — File checks look only at extension; zip bombs and unbounded PDFs. → fixed by [PLAN.md T5.1](PLAN.md) (DONE 2026-10-15): magic bytes (%PDF-, xl/workbook.xml), 50 MB uncompressed .xlsx cap, 100:1 ratio, 1000 entries, 30-page PDF cap, 30-min job timeout, 60-s marks parse timeout, sanitized display filenames.
 - **S-11** — Security headers (CSP, HSTS) and production CORS origins not set. → [PLAN.md T5.4](PLAN.md)
 - **OPS-01** — Dev and testing against Supabase: resolved by test transactional rollback (leaving zero rows) and manual reset script (DEC-26). → [PLAN.md H-4](PLAN.md)
 
@@ -399,3 +428,5 @@ Also written: `qp.delete`, `marks.delete`, `attainment.delete`, `report.delete` 
 | 2026-10-14 | T2.2c (DEC-57–DEC-62): layout flex ensures site footer sits at the bottom of the page (`layout min-h-screen`, `main flex-1`); step bar is sticky at the bottom of the main content (`sticky bottom-0 z-20 mt-8`); per-step/row Save buttons removed ("Looks correct, next" saves all pending edits of that step); CP academic year overrides class's (audited as `class.update`), single academic year field; course sync name and code only; assessment type ICA added and total rows generate marks-only cards; scheme edits sync cards with no data; "i-verify" confirmation; redirect to class dashboard after verify; mapping strength 1–3. Migration `c8f1b2d3e4a5` written (cascade on foreign key constraint). | PLAN.md T2.2c |
 | 2026-10-15 | T2.3: `POST /assessments/{id}/questions/unlock` (admin only) and the QP lock (409 on edit / re-verify / reopen / delete / replace of a verified paper); `qp.unlock` audit action; `Modal` gains size `full` (≈90vw × 90vh), `titleExtra`, `headerBelow`, and Escape closes only the top dialog; `HistoryPanel` `refreshKey`; page background token `--color-page` (`bg-page`) replaces the hard-coded `#F3F4F6` behind the CP review step bar; shared `ReviewSteps` / `ReviewConfirmModals` used by both reviews. | PLAN.md T2.3 |
 | 2026-10-15 | T2.5: `POST /jobs/{id}/dismiss`; the `/jobs/active` endpoints also return the latest failed, not dismissed job; `POST /classes/{id}/course-policy/manual`, `POST /assessments/{id}/questions/start-manual`; audit actions `cp.manual_create` / `qp.manual_create`. | PLAN.md T2.5 |
+| 2026-10-15 | T5.1 (DEC-78): upload hardening (fixes S-04, S-05). File signature enforcement (%PDF-, xl/workbook.xml -> 415); size caps (20 MB upload, 50 MB uncompressed xlsx, 100:1 compression ratio, 1000 zip entries, 30 PDF pages -> 413); time limits (30-min job timeout fails with user message, 60-s marks parse timeout -> 422); filename sanitization (temp files use job UUID); per-user rate limits (10 uploads/min, 3 active jobs -> 429). | PLAN.md T5.1 |
+| 2026-10-16 | T3.2: `GET /assessments/{id}/marks-template.xlsx`, `POST …/marks-uploads?dry_run=` (strict template only); `TEMPLATE_SIGNING_KEY` (generated by `npm run setup`), `Content-Disposition` exposed through CORS for the template's file name; database connect timeout 5 s / pool timeout 10 s and 503 "Database unavailable, please try again" with Retry in the UI (§2.12); `pytest-timeout` added to the dev requirements. | PLAN.md T3.2 |

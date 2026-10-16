@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from models import Job, User
 from models.job import ACTIVE_STATUSES, KIND_CP_EXTRACT, KIND_QP_EXTRACT, STATUS_FAILED, STATUS_QUEUED
-from services import access, course_policy_service, llm_health, question_service
+from services import access, course_policy_service, llm_health, question_service, upload_security
 from services.assessment_service import get_assessment
 from services.class_service import get_class
 from services.errors import ConflictError, NotFoundError
@@ -87,6 +87,9 @@ def _enqueue(
     db: Session, user: User, *, kind: str, class_id: UUID, assessment_id: Optional[UUID],
     replace: bool, content: bytes, filename: str, conflict_message: str,
 ) -> Job:
+    upload_security.check_active_jobs_limit(db, user)
+    clean_name = upload_security.sanitize_filename(filename)
+
     job_id = uuid.uuid4()
     path = job_tmp_dir() / f"{job_id}.pdf"
     path.write_bytes(content)
@@ -94,7 +97,7 @@ def _enqueue(
     job = Job(
         id=job_id, kind=kind, status=STATUS_QUEUED, owner_id=user.id,
         class_id=class_id, assessment_id=assessment_id, replace=replace,
-        temp_file_path=str(path), original_filename=filename,
+        temp_file_path=str(path), original_filename=clean_name,
         steps_total=len(steps_for(kind)), step_index=0, attempts=0,
     )
     try:

@@ -167,8 +167,12 @@ export default function AssessmentWorkspacePage({
             studentCountFromMarks = latestUpload.student_count;
 
             const val = (latestUpload.validation_result || {}) as Record<string, unknown>;
-            const skipped = Array.isArray(val.skipped_rows) ? val.skipped_rows.length : 0;
-            const collectedWarnings: string[] = [];
+            // A template upload (T3.2) keeps {Marks: {warnings, skipped_row_count}}
+            const sheet = (val.Marks || null) as { warnings?: string[]; skipped_row_count?: number } | null;
+            const skipped = sheet
+              ? Number(sheet.skipped_row_count || 0)
+              : Array.isArray(val.skipped_rows) ? val.skipped_rows.length : 0;
+            const collectedWarnings: string[] = sheet?.warnings ? [...sheet.warnings] : [];
             if (
               Array.isArray(val.unmatched_question_columns) &&
               val.unmatched_question_columns.length > 0
@@ -299,8 +303,13 @@ export default function AssessmentWorkspacePage({
   const handleMarksUploaded = (result: MarksUploadResult) => {
     setLatestMarksUpload(result.marks_upload);
     const val = result.validation || {};
-    const skipped = Array.isArray(val.skipped_rows) ? val.skipped_rows.length : 0;
-    const collectedWarnings: string[] = [];
+    // The template preview (T3.2): {warnings: [{cell, message}], ignored_rows}
+    const skipped = typeof val.ignored_rows === "number"
+      ? val.ignored_rows
+      : Array.isArray(val.skipped_rows) ? val.skipped_rows.length : 0;
+    const collectedWarnings: string[] = Array.isArray(val.warnings)
+      ? (val.warnings as { message: string }[]).map((w) => w.message)
+      : [];
     if (
       Array.isArray(val.unmatched_question_columns) &&
       val.unmatched_question_columns.length > 0

@@ -140,7 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               void loadUser();
             }}
           >
-            Try again
+            Retry
           </Button>
           <Button variant="primary" onClick={() => void signOut()}>
             Sign out

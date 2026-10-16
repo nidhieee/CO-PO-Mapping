@@ -1,6 +1,12 @@
 """Marks Upload persistence — integrates the existing marks pipeline
 (modules/marks/marks_service.process_marks) with the database.
 
+LEGACY (T3.2, DEC-82): no route uses `process_and_persist_marks_upload`
+any more. Marks come in only through the AttainX template
+(services/marks_template_service.py); the heuristic parser is kept as an
+internal function (e.g. a future "convert a legacy sheet" helper). The
+shared helpers below (replace impact, wipe, list, delete) are still used.
+
 Pipeline (unchanged): workbook bytes -> extract_marks_sheet -> parse_marks
 -> validate_marks -> per-question averages. This module only adds
 persistence, using the additive `students` field described in
@@ -30,6 +36,7 @@ this module copies that value into StudentMark.marks unchanged — a
 missing mark stays NULL, a zero stays 0.
 """
 
+import concurrent.futures
 from uuid import UUID
 
 from openpyxl.utils import get_column_letter
@@ -37,6 +44,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+import config
 from models import Document, MarksUpload, Question, Student, StudentMark, User
 from modules.attainment.attainment_service import _get_parent_question_id
 from modules.marks.marks_normalizer import normalize_question_id
@@ -78,6 +86,7 @@ def process_and_persist_marks_upload(
     filename: str,
     replace: bool = False,
 ) -> tuple[MarksUpload, dict]:
+    """Internal / legacy: the heuristic parser path. Not used by any route."""
     assessment = get_assessment(db, user, assessment_id)
     # Verified marks are locked; marks need a verified question paper (or,
     # for a marks-only assessment, a verified course policy) — T2.4
@@ -92,7 +101,15 @@ def process_and_persist_marks_upload(
             "This assessment already has a marks upload. Replace it instead."
         )
 
-    marks_result = process_marks(content, filename)
+    timeout_seconds = config.get_marks_parse_timeout_seconds()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(process_marks, content, filename)
+        try:
+            marks_result = future.result(timeout=timeout_seconds)
+        except concurrent.futures.TimeoutError:
+            raise ParsingFailureError(
+                f"Marks parsing timed out after {timeout_seconds} seconds. Check the workbook and try again."
+            )
     if marks_result.get("status") != "success":
         raise ParsingFailureError(marks_result.get("message") or "Failed to parse marks workbook.")
 

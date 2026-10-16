@@ -1,9 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Optional, Union
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from schemas.common import JsonDecimal
 
@@ -33,7 +33,8 @@ class StudentMarkRead(BaseModel):
 
 
 class MarksUploadResult(BaseModel):
-    marks_upload: MarksUploadRead
+    # None for a dry run (nothing saved); `validation` is the preview then
+    marks_upload: Optional[MarksUploadRead] = None
     validation: dict[str, Any]
 
 
@@ -54,8 +55,13 @@ class MarksGridStudent(BaseModel):
     id: UUID
     identifier: str
     name: str
-    # One value per question, in `questions` order; None = blank in the sheet
-    marks: list[Optional[float]]
+    roll_no: Optional[str] = None
+    # One value per question, in `questions` order; None = blank in the
+    # sheet (not attempted), "AB" = absent
+    marks: list[Optional[Union[float, str]]]
+    # The app's Final (compulsory + best k of each optional group); None
+    # when it cannot be worked out (e.g. a pre-template upload)
+    final: Optional[float] = None
 
 
 class MarksGridSummary(BaseModel):
@@ -65,10 +71,45 @@ class MarksGridSummary(BaseModel):
     warnings: int = 0
 
 
+class MarksFinalGroup(BaseModel):
+    label: str
+    choose_count: int
+    # Per member question, its grid column indexes
+    members: list[list[int]]
+
+
+class MarksFinalRule(BaseModel):
+    """How Final is worked out, in grid column indexes (T3.4: recomputed live
+    while marks are edited): compulsory columns + best `choose_count` members per group."""
+
+    compulsory: list[int]
+    groups: list[MarksFinalGroup] = []
+
+
 class MarksGrid(BaseModel):
-    """The latest marks upload as students × questions, read-only (T2.4)."""
+    """The latest marks upload as students × questions (T2.4; editable before verification, T3.4)."""
 
     marks_upload_id: Optional[UUID] = None
     questions: list[MarksGridQuestion] = []
     students: list[MarksGridStudent] = []
+    final_rule: Optional[MarksFinalRule] = None
     summary: MarksGridSummary = MarksGridSummary()
+
+
+class MarksCellEdit(BaseModel):
+    """One corrected cell: a number (0..max), "AB" (absent) or null (blank = not attempted)."""
+
+    student_id: UUID
+    question_id: UUID
+    value: Optional[Union[float, str]] = None
+
+
+class MarksStudentUpdate(BaseModel):
+    roll_no: Optional[str] = Field(None, max_length=50)
+    name: Optional[str] = Field(None, max_length=200)
+
+
+class MarksStudentCreate(BaseModel):
+    sap_id: str = Field(..., min_length=1, max_length=30)
+    roll_no: Optional[str] = Field(None, max_length=50)
+    name: str = Field("", max_length=200)

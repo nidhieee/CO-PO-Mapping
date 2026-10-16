@@ -171,6 +171,36 @@ export async function apiGetBlob(path: string): Promise<Blob> {
   return response.blob();
 }
 
+/** A binary download with the file name the backend chose
+ * (`Content-Disposition: attachment; filename="…"`), or null without one. */
+export async function apiGetFile(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  const response = await authorizedFetch(path);
+  if (!response.ok) {
+    throw await failed(response);
+  }
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  return { blob: await response.blob(), filename: match ? match[1] : null };
+}
+
+/** Saves a Blob as a file in the browser's downloads. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** HTTP 503 "Database unavailable, please try again": the database could not
+ * be reached. Shown with a Retry button instead of loading skeletons. */
+export function isDatabaseUnavailable(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 503 && err.type === "DatabaseUnavailableError";
+}
+
 /** HTTP 503 from an extraction endpoint: Ollama is not running, or the model
  * is missing. The message says what to do; the same request can be retried. */
 export function isAiUnavailable(err: unknown): boolean {

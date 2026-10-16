@@ -7,10 +7,12 @@ import FileUpload from "@/components/shared/FileUpload";
 import { Button } from "@/components/shared/Button";
 import { Modal } from "@/components/shared/Modal";
 import { Input } from "@/components/shared/Input";
-import { ExtractionFailure, ExtractionProgress, JobProgress } from "@/components/shared/ExtractionStatus";
+import { ExtractionFailure, JobProgress } from "@/components/shared/ExtractionStatus";
 import {
   FileUp,
+  FileDown,
   FileText,
+  SearchCheck,
   CheckCircle2,
   AlertCircle,
   Loader2,
@@ -32,19 +34,18 @@ import { VerificationBadge, verificationDetails } from "@/components/shared/Veri
 import { QuestionPaperReviewModal } from "@/components/review/QuestionPaperReviewModal";
 import { MarksReviewModal } from "@/components/review/MarksReviewModal";
 import { VerificationChecklist } from "@/components/assessment-workspace/VerificationChecklist";
+import { MarksPreviewModal } from "@/components/assessment-workspace/MarksPreviewModal";
 import * as marksUploadsApi from "@/services/marksUploads";
 import type { QuestionRead, QuestionReplaceImpact } from "@/services/questions";
-import type { MarksUploadRead, MarksUploadResult, MarksReplaceImpact } from "@/services/marksUploads";
+import type {
+  MarksIssue,
+  MarksPreview,
+  MarksUploadRead,
+  MarksUploadResult,
+  MarksReplaceImpact,
+} from "@/services/marksUploads";
 import { QP_JOB_STEPS, dismissJob, getActiveJobForAssessment, qpJobResult } from "@/services/jobs";
 import { getJobSnapshot, primeJob, useJob } from "@/hooks/useJob";
-
-const MARKS_VALIDATION_STEPS = [
-  "Reading Excel workbook...",
-  "Validating student roll numbers...",
-  "Matching question columns...",
-  "Validating marks bounds...",
-  "Saving student marks...",
-];
 
 interface UploadSectionProps {
   assessmentId: string;
@@ -103,7 +104,6 @@ export function UploadSection({
   const [initialMarksFile, setInitialMarksFile] = useState<File | null>(null);
   // The upload request itself (quick: it only queues the extraction)
   const [startingQp, setStartingQp] = useState(false);
-  const [uploadingMarks, setUploadingMarks] = useState(false);
   const [initialQpError, setInitialQpError] = useState<string | null>(null);
   // The QP failure was "Ollama is not running / model missing" (HTTP 503), not the document
   const [qpAiUnavailable, setQpAiUnavailable] = useState(false);
@@ -217,10 +217,19 @@ export function UploadSection({
   const [loadingMarksImpact, setLoadingMarksImpact] = useState(false);
   const [marksImpact, setMarksImpact] = useState<MarksReplaceImpact | null>(null);
   const [newMarksFile, setNewMarksFile] = useState<File | null>(null);
-  const [replacingMarks, setReplacingMarks] = useState(false);
-  const [replaceMarksError, setReplaceMarksError] = useState<string | null>(null);
-  const [marksStepIdx, setMarksStepIdx] = useState(0);
-  const [marksElapsedSeconds, setMarksElapsedSeconds] = useState(0);
+
+  // ─── Marks template (T3.2) and the dry-run check before saving (T3.3) ───
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [check, setCheck] = useState<{
+    file: File;
+    replace: boolean;
+    preview: MarksPreview | null;
+    checking: boolean;
+    saving: boolean;
+    error: string | null;
+    saveErrors: MarksIssue[] | null;
+  } | null>(null);
 
   // ─── Verification: the QP review (T2.3) and marks review (T2.4) modals ───
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -232,20 +241,6 @@ export function UploadSection({
   const hasQuestionSet = savedQuestions.length > 0 || qpManual;
   const marksVerified = review?.marks_review_status === "APPROVED";
   const handleQpReviewChanged = (assessment: AssessmentRead | null) => onReviewChanged(assessment);
-
-  // Timer for the marks validation progress state
-  useEffect(() => {
-    let interval: NodeJS.Timeout | null = null;
-    if (replacingMarks) {
-      interval = setInterval(() => {
-        setMarksElapsedSeconds((s) => s + 1);
-        setMarksStepIdx((prev) => (prev < MARKS_VALIDATION_STEPS.length - 1 ? prev + 1 : prev));
-      }, 2000);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [replacingMarks]);
 
   // ─── Handle Initial QP Upload ───
   const handleUploadInitialQp = async () => {
@@ -269,19 +264,54 @@ export function UploadSection({
     }
   };
 
-  // ─── Handle Initial Marks Upload ───
-  const handleUploadInitialMarks = async () => {
-    if (!initialMarksFile) return;
-    setUploadingMarks(true);
-    setInitialMarksError(null);
+  // ─── Marks template download ───
+  const handleDownloadTemplate = async () => {
+    setDownloadingTemplate(true);
+    setTemplateError(null);
     try {
-      const res = await marksUploadsApi.uploadMarks(assessmentId, initialMarksFile, false);
-      setInitialMarksFile(null);
-      setUploadingMarks(false);
-      onMarksUploaded(res);
+      await marksUploadsApi.downloadMarksTemplate(assessmentId);
     } catch (err) {
-      setUploadingMarks(false);
-      setInitialMarksError(err instanceof ApiError ? err.message : "Failed to extract Student Marks.");
+      setTemplateError(err instanceof ApiError ? err.message : "Could not download the template.");
+    } finally {
+      setDownloadingTemplate(false);
+    }
+  };
+
+  // ─── Check a filled-in template (dry run), then save from the preview ───
+  const runMarksCheck = async (file: File, replace: boolean) => {
+    setInitialMarksError(null);
+    setCheck({ file, replace, preview: null, checking: true, saving: false, error: null, saveErrors: null });
+    try {
+      const preview = await marksUploadsApi.checkMarks(assessmentId, file);
+      setCheck((c) => (c && c.file === file ? { ...c, preview, checking: false } : c));
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : "Could not check the file.";
+      setCheck((c) => (c && c.file === file ? { ...c, error: message, checking: false } : c));
+    }
+  };
+
+  const handleSaveCheckedMarks = async () => {
+    if (!check) return;
+    const { file, replace } = check;
+    setCheck({ ...check, saving: true, saveErrors: null });
+    try {
+      const res = await marksUploadsApi.uploadMarks(assessmentId, file, replace);
+      setCheck(null);
+      if (replace) {
+        setNewMarksFile(null);
+        onMarksReplaced(res);
+      } else {
+        setInitialMarksFile(null);
+        onMarksUploaded(res);
+      }
+    } catch (err) {
+      const details = err instanceof ApiError ? (err.details as { errors?: MarksIssue[] } | undefined) : undefined;
+      if (details?.errors?.length) {
+        setCheck((c) => (c ? { ...c, saving: false, saveErrors: details.errors ?? null } : c));
+      } else {
+        const message = err instanceof ApiError ? err.message : "Could not save the marks.";
+        setCheck((c) => (c ? { ...c, saving: false, error: `${message} Nothing was saved.` } : c));
+      }
     }
   };
 
@@ -381,7 +411,6 @@ export function UploadSection({
   const handleInitiateReplaceMarks = async () => {
     setReplaceMarksWarningOpen(true);
     setLoadingMarksImpact(true);
-    setReplaceMarksError(null);
     try {
       const impact = await marksUploadsApi.getMarksReplaceImpact(assessmentId);
       setMarksImpact(impact);
@@ -402,29 +431,40 @@ export function UploadSection({
   const handleConfirmMarksWarning = () => {
     setReplaceMarksWarningOpen(false);
     setNewMarksFile(null);
-    setReplaceMarksError(null);
     setReplaceMarksUploadOpen(true);
   };
 
-  // Run Marks Replace
-  const handleValidateAndReplaceMarks = async () => {
+  // Check the new file; the preview's "Replace marks" saves it (old marks are deleted only then)
+  const handleCheckReplacementMarks = () => {
     if (!newMarksFile) return;
-    setReplacingMarks(true);
-    setReplaceMarksError(null);
-    setMarksStepIdx(0);
-    setMarksElapsedSeconds(0);
-    try {
-      const res = await marksUploadsApi.uploadMarks(assessmentId, newMarksFile, true);
-      setReplacingMarks(false);
-      setReplaceMarksUploadOpen(false);
-      setNewMarksFile(null);
-      onMarksReplaced(res);
-    } catch (err) {
-      setReplacingMarks(false);
-      const msg = err instanceof ApiError ? err.message : "Validation failed.";
-      setReplaceMarksError(`${msg} Nothing was deleted.`);
-    }
+    setReplaceMarksUploadOpen(false);
+    void runMarksCheck(newMarksFile, true);
   };
+
+  // "Download template" above the upload box: marks come in only through it (T3.2, DEC-82)
+  const templateDownload = (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/60 bg-slate-50/80 p-3">
+      <p className="text-xs text-muted-foreground">
+        Download the template, fill in SAP ID, roll no, name and marks, then upload it here.
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        className="gap-1.5 bg-white"
+        onClick={handleDownloadTemplate}
+        disabled={downloadingTemplate}
+      >
+        {downloadingTemplate ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
+        Download template
+      </Button>
+      {templateError && (
+        <p className="basis-full flex items-center gap-1.5 text-xs text-red-700">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+          {templateError}
+        </p>
+      )}
+    </div>
+  );
 
   // Strict order (T2.4, DEC-69): course policy -> question paper (extracted, verified) -> marks.
   // A marks-only assessment needs only the course policy verified.
@@ -796,7 +836,7 @@ export function UploadSection({
             ) : initialMarksFile ? (
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 shrink-0">
                 <Clock className="h-3.5 w-3.5 text-amber-700" />
-                Not extracted yet
+                Not checked yet
               </span>
             ) : null}
           </div>
@@ -832,8 +872,8 @@ export function UploadSection({
 
               <div className="flex justify-end pt-1 opacity-60">
                 <Button variant="primary" size="sm" disabled className="gap-2">
-                  <FileUp className="h-4 w-4" />
-                  Extract marks
+                  <SearchCheck className="h-4 w-4" />
+                  Check file
                 </Button>
               </div>
             </div>
@@ -855,7 +895,7 @@ export function UploadSection({
                 {marksSummary && (marksSummary.skippedRows > 0 || marksSummary.warnings.length > 0) ? (
                   <div className="pt-1 space-y-1 text-xs text-amber-800">
                     {marksSummary.skippedRows > 0 && (
-                      <p>• {marksSummary.skippedRows} row(s) skipped without student ID.</p>
+                      <p>• {marksSummary.skippedRows} row(s) ignored (no SAP ID and no marks).</p>
                     )}
                     {marksSummary.warnings.length > 0 && (
                       <p>• {marksSummary.warnings.length} validation warning(s) detected.</p>
@@ -908,15 +948,16 @@ export function UploadSection({
             </div>
           ) : (
             <div className="space-y-4">
+              {templateDownload}
               <FileUpload
                 label=""
                 accept=".xlsx"
                 file={initialMarksFile}
                 onChange={setInitialMarksFile}
                 theme="slate"
-                title="Click to select or drag & drop Student Marks here."
-                description="Accepted format: Excel (.xlsx) only"
-                statusLabel="Not extracted yet"
+                title="Click to select or drag & drop the filled-in marks template here."
+                description="Only the AttainX template for this assessment (.xlsx)"
+                statusLabel="Not checked yet"
                 replaceLabel="Change file"
               />
 
@@ -931,19 +972,19 @@ export function UploadSection({
                 <Button
                   variant="primary"
                   size="sm"
-                  disabled={!initialMarksFile || uploadingMarks}
-                  onClick={handleUploadInitialMarks}
+                  disabled={!initialMarksFile || Boolean(check?.checking)}
+                  onClick={() => initialMarksFile && void runMarksCheck(initialMarksFile, false)}
                   className="gap-2"
                 >
-                  {uploadingMarks ? (
+                  {check?.checking && !check.replace ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
-                      Extracting marks...
+                      Checking...
                     </>
                   ) : (
                     <>
-                      <FileUp className="h-4 w-4" />
-                      Extract marks
+                      <SearchCheck className="h-4 w-4" />
+                      Check file
                     </>
                   )}
                 </Button>
@@ -1152,71 +1193,48 @@ export function UploadSection({
         <p className="text-xs text-gray-500">Student records enrolled in the class are not deleted.</p>
       </Modal>
 
-      {/* ─── Replace Marks: upload & validate ─── */}
+      {/* ─── Replace Marks: choose the new filled-in template ─── */}
       <Modal
         isOpen={replaceMarksUploadOpen}
         onClose={() => setReplaceMarksUploadOpen(false)}
         title="Replace Student Marks"
-        subtitle="The new sheet is validated first; old marks are deleted only if that succeeds"
+        subtitle="The new file is checked first; old marks are deleted only when you save it"
         size="md"
-        disableClose={replacingMarks}
         footer={
-          replacingMarks ? undefined : replaceMarksError ? (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setReplaceMarksError(null);
-                  setNewMarksFile(null);
-                }}
-              >
-                Choose Another File
-              </Button>
-              <Button variant="primary" onClick={handleValidateAndReplaceMarks} disabled={!newMarksFile}>
-                <RotateCcw className="h-4 w-4" />
-                Retry
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="outline" onClick={() => setReplaceMarksUploadOpen(false)}>
-                Cancel
-              </Button>
-              <Button variant="danger" disabled={!newMarksFile} onClick={handleValidateAndReplaceMarks}>
-                <UploadCloud className="h-4 w-4" />
-                Validate &amp; Replace
-              </Button>
-            </>
-          )
+          <>
+            <Button variant="outline" onClick={() => setReplaceMarksUploadOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" disabled={!newMarksFile} onClick={handleCheckReplacementMarks}>
+              <SearchCheck className="h-4 w-4" />
+              Check file
+            </Button>
+          </>
         }
       >
-        {replacingMarks ? (
-          <ExtractionProgress
-            icon={<Users className="h-7 w-7 text-primary absolute" />}
-            title="Validating New Marks Sheet"
-            notice="Validating student IDs and question columns. Old marks will only be replaced on success."
-            steps={MARKS_VALIDATION_STEPS}
-            currentStep={marksStepIdx}
-            elapsedSeconds={marksElapsedSeconds}
-          />
-        ) : replaceMarksError ? (
-          <ExtractionFailure
-            title="Validation Failed"
-            message={replaceMarksError}
-            note="Your existing marks and calculations were not modified or deleted."
-          />
-        ) : (
-          <FileUpload
-            label="New Student Marks sheet"
-            accept=".xlsx"
-            file={newMarksFile}
-            onChange={setNewMarksFile}
-            theme="slate"
-            title="Click to select or drag & drop the new Marks sheet here."
-            description="Accepted format: Excel (.xlsx) only"
-          />
-        )}
+        {templateDownload}
+        <FileUpload
+          label="New marks file"
+          accept=".xlsx"
+          file={newMarksFile}
+          onChange={setNewMarksFile}
+          theme="slate"
+          title="Click to select or drag & drop the filled-in marks template here."
+          description="Only the AttainX template for this assessment (.xlsx)"
+        />
       </Modal>
+
+      <MarksPreviewModal
+        isOpen={check !== null}
+        fileName={check?.file.name ?? ""}
+        preview={check?.preview ?? null}
+        checking={Boolean(check?.checking)}
+        saving={Boolean(check?.saving)}
+        error={check?.error ?? null}
+        saveErrors={check?.saveErrors}
+        onSave={handleSaveCheckedMarks}
+        onClose={() => setCheck(null)}
+      />
     </div>
   );
 }

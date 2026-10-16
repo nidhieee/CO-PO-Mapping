@@ -71,6 +71,16 @@ Every saved CO, PO, PSO, CO-PO mapping cell and question keeps a `provenance` re
 
 The extraction modules (`modules/cp`, `modules/qp`) return the parsed values but not which step produced each one, so `backend/services/provenance.py` works the method out at save time by running the same deterministic helpers on the same file: `extract_cp` (text and tables), `extract_po_pso_candidates` (the PO regex and its confidence) and `find_co_po_tables` / `extract_matrix_pairs` (the table reader). This reads the PDF a second time (no LLM call) and never fails an upload: if it cannot work the method out, rows are recorded as `llm`. Passing page and source text per field out of the extraction itself is on Manav's backlog.
 
+### 2.7 Upload hardening and input verification (T5.1, DEC-78)
+
+Before documents are queued for LLM extraction or ingested into the marks pipeline, `backend/services/upload_security.py` enforces rigorous input validation:
+
+- **File signatures (415):** CP and QP documents must start with `%PDF-` magic bytes ("Only PDF files are accepted."). Marks files must be valid zip archives containing `xl/workbook.xml` ("Only .xlsx files are accepted."). Files disguised with swapped extensions are rejected before any disk write or LLM invocation.
+- **Size and zip-bomb caps (413):** Compressed upload size is capped at 20 MB (`MAX_UPLOAD_MB=20`). `.xlsx` files are inspected in memory to ensure uncompressed contents do not exceed 50 MB (`MAX_XLSX_UNCOMPRESSED_MB=50`), no individual entry exceeds a 100:1 compression ratio, and total zip entries do not exceed 1000. PDFs are verified to not exceed 30 pages (`MAX_PDF_PAGES=30`), counted cheaply without full text extraction or rendering.
+- **Time limits:** Background extraction jobs running longer than 30 minutes (`JOB_TIMEOUT_MINUTES=30`) are failed during heartbeat checks with "Extraction took too long. Try again or enter it manually.". Request-time marks spreadsheet parsing is bounded by a 60-second execution timeout (`MARKS_PARSE_TIMEOUT_SECONDS=60`), returning 422 on timeout.
+- **Filename sanitization:** User-provided filenames have path components, null bytes, and ASCII control characters stripped and are truncated to 200 characters for display only. Disk operations in `tmp_jobs/` strictly use UUID-derived filenames (`<job_id>.pdf`).
+- **User-level rate limiting (429):** Uploads are limited to 10 per minute per user ID (`UPLOADS_PER_MINUTE=10`), and each user is limited to at most 3 active (queued or running) extraction jobs (`MAX_ACTIVE_JOBS_PER_USER=3`).
+
 ## 3. Known issues
 
 - **B-16** — Upload routes block the event loop. → fixed for CP and QP by [PLAN.md T1.3](PLAN.md) (DONE 2026-10-12)
@@ -78,6 +88,8 @@ The extraction modules (`modules/cp`, `modules/qp`) return the parsed values but
 - **B-24** — Scanned/encrypted PDFs silently produce empty text; the LLM is still called. T2.6 will refuse them with "This PDF has no readable text. Enter it manually." (no OCR, DEC-75). → [PLAN.md T2.6](PLAN.md)
 - **B-25** — Duplicate CO or PO codes from the LLM cause an unhandled 502. → [PLAN.md T2.6](PLAN.md)
 - **B-28** — `llm_client.py` is duplicated between `cp/` and `qp/`. → [PLAN.md T0.11](PLAN.md)
+- **S-04** — No rate limits or concurrency caps on LLM work. → fixed by [PLAN.md T5.1](PLAN.md) (DONE 2026-10-15)
+- **S-05** — File checks look only at extension; zip bombs and unbounded PDFs. → fixed by [PLAN.md T5.1](PLAN.md) (DONE 2026-10-15)
 - **S-07** — Raw LLM responses and errors are printed to stdout. → [PLAN.md T5.4](PLAN.md)
 - **NEW-06** — CP extraction takes ~7.5 min on a 4 GB GPU (5 LLM calls). → [PLAN.md QF-4](PLAN.md)
 - **NEW-07** — PO regex misses "2.2.1 PO-1:" numbering, falling through to a 3-minute LLM call. → [PLAN.md QF-4](PLAN.md)
@@ -99,3 +111,4 @@ The extraction modules (`modules/cp`, `modules/qp`) return the parsed values but
 | 2026-10-12 | T1.2: provenance (`table` / `regex` / `llm`) recorded on every extracted row at save time (`services/provenance.py`); database errors during CP/QP upload return 503 "Database unavailable, please try again" instead of the extraction-failed message (NEW-09). Extraction modules unchanged. | PLAN.md T1.2 |
 | 2026-10-12 | T1.3 (DEC-40): CP and QP extraction moved out of the upload request into a background job run by the worker (`backend/worker/`), one at a time, with no DB session held during LLM calls. `process_cp`, `parse_cp_ai`, `process_qp` and `parse_qp_ai` gained an optional `progress` callback that names each step; extraction logic unchanged. Failures become a failed job with a user-safe error. | PLAN.md T1.3 |
 | 2026-10-14 | T2.1: review edits record provenance `manual` (with `edited_by` / `edited_at`) and keep the extracted `original_value`; the extraction modules are unchanged. | PLAN.md T2.1 |
+| 2026-10-15 | T5.1 (DEC-78): upload hardening (fixes S-04, S-05). Signatures (%PDF-, xl/workbook.xml -> 415), size caps (20 MB upload, 50 MB uncompressed xlsx, 100:1 ratio, 1000 entries, 30 PDF pages -> 413), timeouts (30-min job timeout fails with user message, 60-s marks parse timeout -> 422), sanitized filenames (UUID on disk), per-user rate limits (10 uploads/min, 3 active jobs -> 429). | PLAN.md T5.1 |

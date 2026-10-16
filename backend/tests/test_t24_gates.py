@@ -22,7 +22,9 @@ if backend_dir not in sys.path:
 
 from models import Assessment, AttainmentCalculation, AuditLog, CourseOutcome, ProgramOutcome, Report  # noqa: E402
 from services import report_service  # noqa: E402
-from tests.conftest import finish_cp_upload, finish_job, make_assessment, make_class, make_user, set_review  # noqa: E402
+from tests.conftest import (  # noqa: E402
+    finish_cp_upload, finish_job, make_assessment, make_class, make_user, set_review, template_file,
+)
 
 API = "/api/v1"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -36,6 +38,7 @@ def _pdf(name: str) -> dict:
 
 
 def _marks(rows=None) -> dict:
+    """Any workbook: enough for requests the gates refuse before the file is read."""
     workbook = openpyxl.Workbook()
     for row in rows or [["Roll No", "Student Name", "Q1", "Q2"], ["STU-001", "Alice", 4, 3], ["STU-002", "Bob", 2, 5]]:
         workbook.active.append(row)
@@ -82,7 +85,7 @@ def _through_qp(client: TestClient, ws) -> None:
 
 def _through_generate(client: TestClient, ws) -> dict:
     _through_qp(client, ws)
-    upload = client.post(f"{API}/assessments/{ws.aid}/marks-uploads", files=_marks())
+    upload = client.post(f"{API}/assessments/{ws.aid}/marks-uploads", files=template_file(client, ws.aid))
     assert upload.status_code == 201, upload.text
     assert client.post(f"{API}/assessments/{ws.aid}/marks/approve").status_code == 200
     upload_id = upload.json()["marks_upload"]["id"]
@@ -127,7 +130,7 @@ def test_marks_need_a_verified_question_paper(client: TestClient, db_session: Se
     assert refused.json()["error"]["message"] == QP_FIRST
 
     assert client.post(f"{API}/assessments/{ws.aid}/questions/approve").status_code == 200
-    uploaded = client.post(f"{API}/assessments/{ws.aid}/marks-uploads", files=_marks())
+    uploaded = client.post(f"{API}/assessments/{ws.aid}/marks-uploads", files=template_file(client, ws.aid))
     assert uploaded.status_code == 201, uploaded.text
     assert client.get(f"{API}/assessments/{ws.aid}").json()["marks_review_status"] == "DRAFT"
 
@@ -140,8 +143,8 @@ def test_marks_only_assessments_need_only_the_course_policy(client: TestClient, 
     assert refused.json()["error"]["message"] == CP_FIRST
 
     set_review(db_session, class_id=ws.cls.id, cp=True)
-    allowed = client.post(f"{API}/assessments/{project.id}/marks-uploads", files=_marks())
-    assert allowed.status_code != 409 or allowed.json()["error"]["message"] not in (CP_FIRST, QP_FIRST)
+    allowed = client.post(f"{API}/assessments/{project.id}/marks-uploads", files=template_file(client, project.id))
+    assert allowed.status_code == 201, allowed.text
 
     # Generate: CP + marks, no question paper needed
     refused = client.post(
@@ -160,7 +163,7 @@ def test_generate_lists_what_is_missing(client: TestClient, db_session: Session,
     assert error["message"] == "Verify the course policy, question paper and marks first, then generate attainment."
 
     _through_qp(client, ws)
-    upload = client.post(f"{API}/assessments/{ws.aid}/marks-uploads", files=_marks())
+    upload = client.post(f"{API}/assessments/{ws.aid}/marks-uploads", files=template_file(client, ws.aid))
     body = {"marks_upload_id": upload.json()["marks_upload"]["id"]}
     refused = client.post(url, json=body)
     assert refused.status_code == 409
@@ -182,7 +185,7 @@ def test_marks_approve_lock_and_admin_unlock(client: TestClient, client_for, db_
     assert refused.status_code == 409
     assert [e["code"] for e in refused.json()["error"]["details"]["errors"]] == ["NO_MARKS"]
 
-    upload_id = client.post(f"{base}/marks-uploads", files=_marks()).json()["marks_upload"]["id"]
+    upload_id = client.post(f"{base}/marks-uploads", files=template_file(client, ws.aid)).json()["marks_upload"]["id"]
     assert client.get(f"{base}/marks/validate").json()["errors"] == []
     approved = client.post(f"{base}/marks/approve")
     assert approved.status_code == 200, approved.text
@@ -221,15 +224,18 @@ def test_marks_approve_lock_and_admin_unlock(client: TestClient, client_for, db_
     assert admin.post(f"{base}/marks/unlock").json()["marks_review_status"] == "DRAFT"
     assert len(_entries(db_session, "marks.unlock", ws.aid)) == 1
     # Unlocked: the teacher can replace them; new marks start as DRAFT
-    assert client.post(f"{base}/marks-uploads?replace=true", files=_marks()).status_code == 201
+    assert client.post(f"{base}/marks-uploads?replace=true", files=template_file(client, ws.aid)).status_code == 201
 
 
 def test_marks_grid_and_summary(client: TestClient, ws):
     _through_qp(client, ws)
-    client.post(f"{API}/assessments/{ws.aid}/marks-uploads", files=_marks())
+    rows = [["60001", "1", "Alice", 4, 3], ["60002", "2", "Bob", 2, "AB"]]
+    client.post(f"{API}/assessments/{ws.aid}/marks-uploads", files=template_file(client, ws.aid, rows))
     grid = client.get(f"{API}/assessments/{ws.aid}/marks").json()
     assert [q["question_no"] for q in grid["questions"]] == ["Q1", "Q2"]
-    assert [(s["identifier"], s["marks"]) for s in grid["students"]] == [("STU-001", [4, 3]), ("STU-002", [2, 5])]
+    assert [(s["identifier"], s["marks"], s["final"]) for s in grid["students"]] == [
+        ("60001", [4, 3], 7.0), ("60002", [2, "AB"], 2.0),
+    ]
     assert (grid["summary"]["students"], grid["summary"]["questions"]) == (2, 2)
 
 

@@ -700,7 +700,7 @@ export function AddClassModal({
               onChange={(file: File | null) => setPolicyFile(file)}
               file={policyFile}
               label="Upload Course Policy PDF"
-              description="Upload the official Course Policy syllabus PDF (up to 25MB)"
+              description="Upload the official Course Policy syllabus PDF (up to 20MB)"
             />
           </>
         ))}

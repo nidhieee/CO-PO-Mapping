@@ -73,9 +73,17 @@ class PasswordChangeRequiredError(ServiceError):
     they have set their own."""
 
 
+DATABASE_UNAVAILABLE_MESSAGE = "Database unavailable, please try again"
+
+
 class DatabaseUnavailableError(ServiceError):
     """The database could not be reached or dropped the connection. Not
     the document's fault; the user can simply try again."""
+
+
+class ConfigurationError(ServiceError):
+    """A setting the feature needs is missing from the root .env (e.g.
+    TEMPLATE_SIGNING_KEY). An operator has to fix it; nothing was changed."""
 
 
 class CalculationFailureError(ServiceError):
@@ -90,3 +98,8 @@ class ReportGenerationError(ServiceError):
 
 class PayloadTooLargeError(ServiceError):
     """An uploaded file exceeds the maximum accepted size."""
+
+
+class RateLimitExceededError(ServiceError):
+    """The user has exceeded an upload rate limit or active extractions limit."""
+

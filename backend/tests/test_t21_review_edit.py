@@ -33,7 +33,7 @@ from models import (
     QuestionGroup,
     User,
 )
-from tests.conftest import finish_cp_upload, finish_job, make_class, make_user, set_review
+from tests.conftest import finish_cp_upload, finish_job, make_class, make_user, set_review, template_file
 
 API = "/api/v1"
 EXTRACTED_PLAIN = {"raw_text": "Synthetic course policy text", "pages": [], "tables": []}
@@ -836,17 +836,9 @@ def test_audit_entries_hold_ids_and_changed_fields(client: TestClient, db_sessio
 
 
 def test_structural_question_edits_wait_for_marks_to_go(client: TestClient, db_session: Session, ws):
-    import openpyxl
-
-    workbook = openpyxl.Workbook()
-    for row in [["Roll No", "Student Name", "Q1", "Q2"], ["STU-001", "Alice", 4, 3]]:
-        workbook.active.append(row)
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    files = {"file": ("marks.xlsx", io.BytesIO(buffer.getvalue()),
-                      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
     # Marks need a verified QP (T2.4); then, as after an admin unlock, the QP is a draft again
     set_review(db_session, assessment_id=ws.aid, qp=True)
+    files = template_file(client, ws.aid)
     uploaded = client.post(f"{API}/assessments/{ws.aid}/marks-uploads", files=files)
     assert uploaded.status_code in (200, 201), uploaded.text
     set_review(db_session, assessment_id=ws.aid, qp=False)

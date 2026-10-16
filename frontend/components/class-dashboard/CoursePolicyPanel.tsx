@@ -563,7 +563,7 @@ export function CoursePolicyPanel({
             onChange={(f: File | null) => setFileToUpload(f)}
             file={fileToUpload}
             label="New Course Policy PDF"
-            description="Upload the updated PDF document (up to 25MB)"
+            description="Upload the updated PDF document (up to 20MB)"
           />
         )}
       </Modal>

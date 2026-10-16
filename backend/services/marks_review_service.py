@@ -158,12 +158,12 @@ def marks_grid(db: Session, user: User, assessment_id: UUID) -> dict:
     """The latest upload as students × questions (read-only), with a summary."""
     assessment = get_assessment(db, user, assessment_id)
     upload = latest_upload(db, assessment.id)
-    empty = {"marks_upload_id": None, "questions": [], "students": [],
+    empty = {"marks_upload_id": None, "questions": [], "students": [], "final_rule": None,
              "summary": {"students": 0, "questions": 0, "skipped_rows": 0, "warnings": 0}}
     if upload is None:
         return empty
     rows = db.execute(
-        select(StudentMark.student_id, StudentMark.question_id, StudentMark.marks)
+        select(StudentMark.student_id, StudentMark.question_id, StudentMark.marks, StudentMark.absent)
         .where(StudentMark.marks_upload_id == upload.id)
     ).all()
     question_ids = {r.question_id for r in rows}
@@ -177,17 +177,30 @@ def marks_grid(db: Session, user: User, assessment_id: UUID) -> dict:
         key=lambda s: s.student_identifier,
     )
     cell: dict[UUID, dict[UUID, object]] = defaultdict(dict)
+    numbers: dict[UUID, dict[UUID, object]] = defaultdict(dict)
     for r in rows:
-        cell[r.student_id][r.question_id] = float(r.marks) if r.marks is not None else None
+        value = float(r.marks) if r.marks is not None else None
+        cell[r.student_id][r.question_id] = "AB" if r.absent else value
+        numbers[r.student_id][r.question_id] = value
+    # The app's Final (compulsory + best k per optional group) for template uploads
+    finals: dict[UUID, float] = {}
+    rule = None
+    if upload.template_version:
+        from services.marks_template_service import final_rule, final_scores
+
+        finals = final_scores(db, assessment, numbers)
+        rule = final_rule(db, assessment, [q.id for q in questions])
     sheets = _sheet_validations(upload)
     return {
         "marks_upload_id": upload.id,
         "questions": [{"id": q.id, "question_no": q.question_no, "max_marks": float(q.max_marks)} for q in questions],
         "students": [
-            {"id": s.id, "identifier": s.student_identifier, "name": s.name,
-             "marks": [cell[s.id].get(q.id) for q in questions]}
+            {"id": s.id, "identifier": s.sap_id or s.student_identifier, "name": s.name,
+             "roll_no": s.roll_no, "marks": [cell[s.id].get(q.id) for q in questions],
+             "final": finals.get(s.id)}
             for s in students
         ],
+        "final_rule": rule,
         "summary": {
             "students": len(students),
             "questions": len(questions),
