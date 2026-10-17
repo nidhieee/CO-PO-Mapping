@@ -52,7 +52,7 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
     setPrevId(null);
   }
 
-  const hasData = assessment ? (assessment.coAttainment > 0 || assessment.questionCount !== undefined) : false;
+  const hasData = assessment ? ((assessment.coAttainment ?? 0) > 0 || assessment.questionCount !== undefined) : false;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -88,8 +88,9 @@ export function EditAssessmentModal({ isOpen, onClose, assessment, onEdit, asses
         type: data.type,
         totalMarks: Number(data.marks),
         date: data.date || null,
+        coIds: assessment.coIds,
         lastUpdated: new Date().toISOString().split("T")[0],
-        ...(clearData ? { coAttainment: 0, questionCount: undefined } : {}),
+        ...(clearData ? { coAttainment: null, questionCount: undefined } : {}),
       });
       setSubmitting(false);
       setShowConfirm(false);

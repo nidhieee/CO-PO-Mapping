@@ -5,14 +5,13 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from schemas.common import Abbreviation, DisplayName, JsonDecimal, reject_null
+from schemas.common import Abbreviation, JsonDecimal, reject_null
 
 
 class CourseCreate(BaseModel):
     code: str = Field(..., max_length=50, description="Course code (e.g. CS301)")
     name: str = Field(..., max_length=255, description="Full course name")
     abbreviation: Abbreviation = Field(..., description="Short name (max 15 characters)")
-    display_name: DisplayName = Field("full", description="Which name the UI shows: 'full' | 'abbreviation'")
     department: Optional[str] = Field(None, max_length=100)
     credits: Optional[Decimal] = Field(None, ge=0)
 
@@ -21,11 +20,10 @@ class CourseUpdate(BaseModel):
     code: Optional[str] = Field(None, max_length=50)
     name: Optional[str] = Field(None, max_length=255)
     abbreviation: Optional[Abbreviation] = None
-    display_name: Optional[DisplayName] = None
     department: Optional[str] = Field(None, max_length=100)
     credits: Optional[Decimal] = Field(None, ge=0)
 
-    _not_null = field_validator("abbreviation", "display_name")(reject_null)
+    _not_null = field_validator("abbreviation")(reject_null)
 
 
 class CourseRead(BaseModel):
@@ -35,7 +33,6 @@ class CourseRead(BaseModel):
     code: str
     name: str
     abbreviation: str
-    display_name: str = "full"
     department: Optional[str]
     # Readable URL segment (UX-04); unique within the parent
     slug: str

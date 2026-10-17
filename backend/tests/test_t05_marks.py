@@ -26,8 +26,8 @@ from modules.marks.marks_extractor import extract_marks_sheet
 from modules.marks.marks_normalizer import is_question_label, normalize_question_id
 from modules.marks.marks_parser import parse_marks
 from modules.marks.marks_service import process_marks
-from services.attainment_calc_service import run_and_persist_attainment
-from services.errors import ParsingFailureError
+from services.attainment_calc_service import NOT_ON_THE_PAPER_MESSAGE, run_and_persist_attainment
+from services.errors import CalculationFailureError, ParsingFailureError
 from services.marks_upload_service import process_and_persist_marks_upload
 
 
@@ -201,8 +201,9 @@ def test_b05_headers_without_leading_q_are_recognized():
 def test_b06_whole_question_column_stored_and_parent_fallback(db_session, default_user):
     """
     B-06: A marks column for a whole question (e.g. 'Q1' when the paper has Q1(a), Q1(b))
-    is stored, and the calculation uses it as the parent total (existing fallback)
-    in the saved-data flow.
+    is stored. Engine v2 (T4.1) scores only the leaves, so Generate does not
+    use it (nothing is counted twice) and says to replace the marks with the
+    template.
     """
     db = db_session
     # Create class (auto-creates Course), course_policy, CO
@@ -266,11 +267,11 @@ def test_b06_whole_question_column_stored_and_parent_fallback(db_session, defaul
 
     # Verify parent Q1 was stored and linked to student marks
     assessment.marks_review_status = "APPROVED"  # T2.4 gate: Generate needs verified marks
-    calc = run_and_persist_attainment(
-        db, default_user, assessment_id=assessment.id, marks_upload_id=marks_upload.id
-    )
-    assert calc.status == "COMPLETED"
-    assert len(calc.question_attainments) > 0
+    with pytest.raises(CalculationFailureError) as refused:
+        run_and_persist_attainment(
+            db, default_user, assessment_id=assessment.id, marks_upload_id=marks_upload.id
+        )
+    assert str(refused.value) == NOT_ON_THE_PAPER_MESSAGE
 
 
 # ══════════════════════════════════════════════════════════════════════════════

@@ -1,5 +1,5 @@
 import { apiDelete, apiGet, apiPatch, apiPost, apiUpload } from "./apiClient";
-import type { CoursePolicyRead, CoursePolicySummary } from "./coursePolicies";
+import type { CoursePolicySummary } from "./coursePolicies";
 import type { JobAccepted } from "./jobs";
 
 export interface ClassCreate {
@@ -8,8 +8,6 @@ export interface ClassCreate {
   class_name: string;
   /** Short name, max 15 characters */
   abbreviation: string;
-  /** Which name the UI shows; defaults to "full" */
-  display_name?: "full" | "abbreviation";
   division?: string | null;
   branch?: string | null;
   semester?: string | null;
@@ -25,7 +23,6 @@ export interface ClassRead {
   academic_year: string;
   class_name: string;
   abbreviation: string;
-  display_name: "full" | "abbreviation";
   /** Readable URL segment, unique within the course */
   slug: string;
   division: string | null;
@@ -34,6 +31,7 @@ export interface ClassRead {
   /** Derived from semester by the backend (1-2 → 1, 3-4 → 2, …) */
   year_of_study: number | null;
   strength: number | null;
+  student_count?: number | null;
   setup_status: "draft" | "active";
   created_at: string;
   updated_at: string;
@@ -93,12 +91,6 @@ export function uploadCoursePolicy(classId: string, file: File): Promise<JobAcce
   return apiUpload(`/api/v1/classes/${classId}/course-policy`, file);
 }
 
-/** "Enter manually" (T2.5): an empty DRAFT course policy to fill in on the review page;
- * activates a draft class. 409 if the class already has one. */
-export function createManualCoursePolicy(classId: string): Promise<CoursePolicyRead> {
-  return apiPost<CoursePolicyRead>(`/api/v1/classes/${classId}/course-policy/manual`);
-}
-
 export function listCoursePoliciesForClass(classId: string): Promise<CoursePolicySummary[]> {
   return apiGet<CoursePolicySummary[]>(`/api/v1/classes/${classId}/course-policies`);
 }
@@ -114,5 +106,51 @@ export interface StudentRead {
 
 export function listStudentsForClass(classId: string): Promise<StudentRead[]> {
   return apiGet<StudentRead[]>(`/api/v1/classes/${classId}/students`);
+}
+
+export interface ClassReportResponse {
+  document_id: string;
+  class_id: string;
+  generated_at: string;
+  file_name: string;
+  file_size: number;
+}
+
+export interface ClassReportStatusResponse {
+  class_id: string;
+  can_generate: boolean;
+  pending_assessments: string[];
+  total_assessments: number;
+  calculated_assessments: number;
+  has_report: boolean;
+  document_id: string | null;
+  generated_at: string | null;
+  file_size: number | null;
+}
+
+export function generateClassReport(classId: string): Promise<ClassReportResponse> {
+  return apiPost<ClassReportResponse>(`/api/v1/classes/${classId}/report`);
+}
+
+export async function downloadClassReportBlob(classId: string): Promise<Blob> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("attainx_auth_token") : null;
+  const res = await fetch(`/api/v1/classes/${classId}/report/download`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    let msg = `Download failed with HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      if (body?.error?.message) msg = body.error.message;
+    } catch {
+      // not json
+    }
+    throw new Error(msg);
+  }
+  return res.blob();
+}
+
+export function getClassReportStatus(classId: string): Promise<ClassReportStatusResponse> {
+  return apiGet<ClassReportStatusResponse>(`/api/v1/classes/${classId}/report/status`);
 }
 

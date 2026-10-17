@@ -237,6 +237,9 @@ def build_template(spec: TemplateSpec, key: str) -> bytes:
     meta.sheet_state = "veryHidden"
     meta.protection.sheet = True
 
+    # Protect workbook structure (no unhide/delete/rename/add sheets, T4.2)
+    wb.security.lockStructure = True
+
     out = BytesIO()
     wb.save(out)
     return out.getvalue()

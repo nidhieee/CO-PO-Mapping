@@ -2,6 +2,111 @@
 
 Tasks owned by Manav. IDs match docs/PLAN.md. When a task is done: tick it here, set its status in PLAN.md, add a PLAN.md Done-log row, and update the module doc it changed (How it works now + Implementation timeline). T0.2 is covered (T0.2a + T1.3), so QF-4 is next.
 
+## Handed over by Nidhi (after T4.4)
+
+Nidhi's track is complete following T4.4 (DEC-103). The following tasks and verification items are handed over to Manav. Each item contains a checklist with clear expected results.
+
+### a. End-to-end browser test of T4.2 + T4.4
+Comprehensive full-flow manual testing in the browser covering class report generation, CP sync, student counts, and UI adjustments.
+
+- [ ] **Student counts on cards, class page, and course page:**
+  - Class card strength (`classes.student_strength`) updates after marks upload, replace, or in-app edit.
+  - Course page "Total Students" (sum of classes) reflects updated student counts.
+  - Course card shows real student count (`{course.student_count ?? 0} Students`) instead of 0 or stale counts.
+  - *Expected result:* No fake, hardcoded, or out-of-sync student counts; counts dynamically reflect distinct enrolled SAP IDs from marks across all levels.
+- [ ] **Card CO % after Generate:**
+  - Generating attainment on an assessment updates its card with evaluated CO % chips and status.
+  - Class dashboard Attainment section immediately refreshes via `attainmentVersion` without requiring a full browser reload.
+  - *Expected result:* Real calculated attainment percentages appear immediately on cards and class dashboard.
+- [ ] **Attainment heading layout:**
+  - Inspect class dashboard Attainment section header alignment on various screen widths.
+  - Ensure "Generate class report" button aligns cleanly to the right side of the header without clipping stats chips.
+  - *Expected result:* Clean, responsive header layout with no visual overflow or overlapping buttons.
+- [ ] **Template-only marks rejection:**
+  - Attempt upload of non-template Excel files; verify rejection with 422 (`NOT_TEMPLATE`).
+  - Attempt upload of altered header templates, templates for another assessment, or templates generated prior to the last QP verification; verify clear rejection with cell/error references.
+  - *Expected result:* Heuristic parser is off the route; only valid signed AttainX templates are accepted.
+- [ ] **Class report button gate:**
+  - Verify "Generate class report" button is disabled with a tooltip naming uncalculated assessments when any active assessment lacks calculation.
+  - Verify `POST /api/v1/classes/{id}/report` responds with 409 Conflict naming pending assessments if triggered prematurely.
+  - Verify button activates once all active assessments are calculated.
+  - *Expected result:* Class report cannot be generated with missing assessment results; tooltip clearly lists pending items.
+- [ ] **Class report in Excel (sheets, live formulas, H/M/L mapping, final CO %):**
+  - Download generated workbook and inspect in Excel / LibreOffice:
+    - 5 sheets present: `Course Details`, `Mapping (POs+SOs)`, `Assessment Tools(List)`, Details sheets per card, `CO Attainment Analysis`.
+    - Live Excel formulas used throughout (`COUNT`, `COUNTIF`, `INDEX/MATCH`, `SUMPRODUCT`), no static hardcoded numbers.
+    - `Mapping (POs+SOs)` sheet shows `H`, `M`, `L` values (3=H, 2=M, 1=L) with legend `Yellow-Low (1), Green-Medium (2), Blue-High (3) Mapping`.
+    - `Assessment Tools(List)` has columns: `Sr. No.`, `Assessment Tool`, `Marks` (no target attainment % column).
+    - Final Class CO % in Excel matches the class dashboard Attainment section exactly.
+  - *Expected result:* Modifying student marks in Excel dynamically updates CO/PO attainment through live formulas; calculations achieve exact parity with the engine.
+- [ ] **Quiz starts untagged with banner:**
+  - Upload a quiz question paper where questions do not print CO tags.
+  - Verify questions start untagged (no automatic `"CO1"` fallback).
+  - Open QP Review modal for Quiz; verify info banner on Step 1: *"Map each question to its CO(s) — quiz papers usually don't print them."*
+  - Verify untagged questions are highlighted in amber and validation gates block verification until tagged.
+  - *Expected result:* Quiz papers require explicit teacher mapping rather than silently defaulting to CO1.
+- [ ] **CP overwrites course name and code (+ duplicate-code warning):**
+  - Extract and verify a Course Policy with new course name and code; verify parent course `name` and `code` overwrite in the same transaction (audited `course.update`, slug follows automatically).
+  - Test case where CP's `course_code` is already used by another course belonging to the same owner: verify existing code is kept, name is updated, and a non-blocking `duplicate_code_warning` banner appears on Step 1 (Details) of CP review.
+  - *Expected result:* Course Policy acts as the source of truth for course name and code while preventing owner code collisions.
+- [ ] **Wizard back arrow:**
+  - In `AddClassModal` Step 2 ("Course policy"), verify `ArrowLeft` icon button next to the step title navigates back to Step 1 without discarding draft state.
+  - Verify the old text "Back" button in the modal footer is gone.
+  - *Expected result:* Intuitive header back navigation preserving form inputs.
+- [ ] **No "COs tested" in the UI:**
+  - Verify `AssessmentCard.tsx` no longer renders the "COs tested" row.
+  - Verify `EditAssessmentModal.tsx` no longer renders `CosTestedPicker`.
+  - *Expected result:* Marks-only cards map equally across all CP COs by default without redundant UI controls.
+
+### b. T5.1 Tests (Upload Hardening Audit)
+- [ ] Run upload hardening test suite:
+  ```bash
+  python -m pytest backend/tests/test_t51_upload_hardening.py -v --timeout=60
+  ```
+- [ ] Identify any tests that take excessive wall time (e.g. >2 s) due to artificial sleep calls or rate limiting.
+- [ ] Replace literal `time.sleep` calls with fast mocked clocks or reduced test rate-limit windows.
+- *Expected result:* All T5.1 upload hardening tests pass fast and deterministically without hanging CI or local test runs.
+
+### c. T3.4 Browser Checks (In-app Marks Correction)
+- [ ] Open Review Marks modal on an unverified marks upload.
+- [ ] Edit individual cell marks (verify 0..max range checks with red inline validation).
+- [ ] Test `AB` (absent) and clearing cell (blank/unattempted); verify live Final calculation reflects choice groups.
+- [ ] Add missing student (SAP ID digits, roll no, name) and remove student with confirmation.
+- [ ] Click "Looks correct"; verify pending edits persist and checks re-run.
+- [ ] Verify marking as verified locks the grid to read-only.
+- [ ] Check audit log ("History"): verify entries state counts and IDs only (e.g., "Corrected 3 marks of 2 students"), with zero student names or mark values leaked.
+- *Expected result:* Seamless in-app marks editing before verification, with complete student data privacy preserved in the audit trail.
+
+### d. ATTAIN-VERIFY & Extraction P0 Items
+- [ ] **ATTAIN-VERIFY:** Compare pure Python engine (`modules/attainment/engine.py`), class report generator (`class_workbook_generator.py`), and the reference DLD workbook (`docs/templates/NBA_Data_Collection_Template_DLD_DJ.xlsx`). Verify:
+  - 40% threshold on leaf questions (`ATTAINMENT_THRESHOLD = 0.40`).
+  - Blank and AB excluded from attempts.
+  - Simple average for assessment CO %, weighted average for class CO %, strength-weighted formula for PO/PSO.
+- [ ] **Extraction P0 items (P0-1…P0-6):** Resolve DM MT-1 question paper issues (`test_qp/MTT1_25_A.pdf`):
+  - Retain parent headings and parent links in extraction output (P0-1).
+  - Reliable CO tag extraction for formats like "CO-1" (P0-2).
+  - Capture missing sub-parts like Q1(b)(ii) (P0-3).
+  - Preserve nested numbering `Q1(a)(i)` (P0-4).
+  - Extract question-level choice rule and `choose_count` k (P0-5).
+  - Capture Bloom's level `bloom_level` (P0-6).
+- [ ] **P0-7 CP-SCHEME-COLS:** Fix evaluation scheme column merging on DM CP (`test_cp/CP_Discrete Mathematocs_III_ BTech MBA Tech _AY 2025-26.pdf`), keeping Tutorial (10) and Class Participation (10) distinct.
+- [ ] **QP Prompt Schema Example Fix:** In `backend/modules/qp/qp_parser_ai.py` lines 54-63, remove `"co_ids": ["CO1"]` from the few-shot schema prompt example so the LLM does not emulate default CO1 tagging on unprinted papers.
+- [ ] **Section 4.4 CO-Mapping Table:** Review CP §4.4 table extraction for marks-only components.
+- [ ] **T2.6 Robust Extraction:** Reject scanned/empty PDFs ("This PDF has no readable text. Enter it manually."), report encrypted PDFs, set A/B papers, duplicate code validation.
+- *Expected result:* High-accuracy extraction across diverse CP/QP formats; 100% calculation parity with NBA reference templates.
+
+### e. T5.2 Privacy & Retention + T5.3 Performance
+- [ ] **T5.2 Privacy and retention (Owner: Manav):**
+  - Define clear retention periods for source files, student marks, and generated reports.
+  - Review DPDP Act 2023 compliance notes (D-14); ensure access logs are recorded and no personal student data is transmitted to LLMs.
+  - Ensure demo data cleanup (`scripts/reset_data.py`) runs safely with synthetic dummy data.
+  - *Expected result:* Robust student data privacy governance with clear retention rules.
+- [ ] **T5.3 Performance (Owner: Manav):**
+  - Audit database indexes and pagination on audit log and marks queries.
+  - Load-test queries with 300 students × 40 questions × 10 assessments.
+  - Profile frontend rendering on weak/throttled network connections.
+  - *Expected result:* Fast API responses (<200 ms) and smooth browser interaction under large class datasets.
+
 ## P0 — highest priority (blocks real use)
 
 QP extraction problems found on the DM MT-1 paper. Test file for all of them: `test_qp/MTT1_25_A.pdf` (and `MTT1_25_B.pdf`, the other set). Symptoms are as reported from testing the paper in the app; the agent did not re-run the PDF. Structure: Q1 compulsory — Q1(a)(i)–(iv) 0.5 marks each, Q1(b)(i)–(ii) 1 mark each; "Attempt any two questions from the remaining" — Q2, Q3, Q4, each (a) and (b) 1.5 marks; total 10; tags printed as "CO-1", "BL-3". The save path (`services/question_service._save_extracted_questions`, T2.3b) already copes with some of this, but the extraction should return the information itself. A synthetic copy of the structure is in `backend/tests/test_t23b_qp_structure.py` (`MT1_PAPER`).
@@ -14,6 +119,18 @@ QP extraction problems found on the DM MT-1 paper. Test file for all of them: `t
 | P0-4 | Nested numbering Q1(a)(i) fragile | Reported as fragile on this paper: three-level numbers are not reliably returned as printed, and a wrong or skipped level puts a sub-part under the wrong parent (the save path reads the hierarchy from `question_no`) | `question_no` exactly as printed, every level kept: "Q1(a)(i)" |
 | P0-5 | Choice rule at question level, with k | The instruction is not reliably turned into the same `choice_group` on Q2, Q3 and Q4 at question level; the "two" cannot be returned at all (`QuestionRecord` has no field for it) | `is_compulsory: true` on Q1; the same `choice_group` on Q2, Q3 and Q4 (question level); the number to answer returned too (e.g. a new `choose_count: 2`), so the review can pre-fill "any 2" |
 | P0-6 | Capture BL tags | "BL-3" (Bloom's level) printed beside each question is dropped; `QuestionRecord` has no field for it | A `bloom_level` per question ("BL-3" → 3), null when not printed; we add the column and the review field when it arrives |
+| P0-7 | **CP-SCHEME-COLS** — Evaluation Scheme table column merging on DM CP | On the Discrete Mathematics CP (`test_cp/CP_Discrete Mathematocs_III_ BTech MBA Tech _AY 2025-26.pdf`, page 8 Evaluation Scheme table), the LLM merged adjacent columns "Tutorial" and "Class Participation" into "Tutorial Class Participation" (10 marks) while also extracting "Class Participation" (10 marks). "Tutorial" was omitted as a separate 10-mark component. | Ensure table cell boundaries in evaluation scheme parsing keep distinct columns separate so that Tutorial (10) and Class Participation (10) are extracted as distinct items. |
+
+## T4.3 Restored modules/cp files (2026-10-17)
+
+Per Nidhi's decision (T4.3, DEC-94, DEC-95):
+- `backend/modules/cp/assessment_scheme.py` was restored to its pre-T2.2c version (from commit `b272b0d`, 2026-10-11).
+- The only additions on top of commit `b272b0d`:
+  1. `is_term_end(name, assessment_type)` skips Term End Exam / TEE / End Term / Final Exam rows so no cards are created for them.
+  2. `_AGGREGATE_RE` skips "ICA" and "Total" aggregate rows so no ICA total card is created.
+  3. `scheme_index` is preserved on created components for card sync on scheme edits (T2.2c).
+  4. Removed "ICA" from `MARKS_ONLY_TYPES` and `ALLOWED_TYPES` (as "ICA" is an aggregate, not an assessment type).
+
 
 ## T2.6 More robust extraction — PDF only, no OCR/DOCX (DEC-75)
 
@@ -39,6 +156,11 @@ Scope set on 2026-10-15 (decided by Nidhi on the mentor's advice): course polici
 | QP-HIER | QP extraction drops parent headings (and the CO printed beside them) and returns no parent links (found on DM MT-1, T2.3b) | **P0** | TODO | P0-1 above; details below |
 | T2.6 | More robust extraction — PDF only, no OCR/DOCX (DEC-75) | Medium | TODO | Items T2.6-1…6 above |
 | PROV-1 | Extraction should pass page/source_text per field into provenance (columns added in T1.2) | Medium | TODO | With or after QF-4 / QF-5 |
+| ATTAIN-VERIFY | Verify engine and class workbook numbers against the DLD sheet | High | TODO | Compare numbers in `docs/templates/NBA_Data_Collection_Template_DLD_DJ.xlsx` with `engine.py` and generated class workbook |
+| T5.2 | Privacy and retention | Medium | TODO | Report retention, DPDP Act 2023, synthetic demo reset data |
+| T5.3 | Performance | Low | TODO | Pagination, indexes, weak network load tests |
+| T5.1-TESTS | T5.1 upload hardening test suite audit | Medium | TODO | Audit and fix slow/sleeping tests with `--timeout` |
+| T3.4-CHECK | In-app marks correction browser verification | Medium | TODO | Cells, AB/blank, add/remove student, verify lock, audit privacy |
 
 ## T0.2 Non-blocking extraction; Ollama optional at startup
 *Fixes B-16, B-19.*
@@ -150,4 +272,22 @@ Found on the DM MT-1 paper (Q1(a)(i–iv), Q1(b)(i–ii); "attempt any two of th
 - `modules/qp/qp_parser_ai.build_qp_prompt` rule 6 tells the LLM to emit only the deepest level that has marks and never the parent. A CO printed beside the parent ("Q2 … CO-2", not beside Q2(a)/(b)) is dropped with the parent, so the sub-parts come back with `co_ids: []`. Suggest: keep emitting the parent as a heading entry (marks null) with its `co_ids` and `choice_group`, or copy a parent's CO onto its sub-parts in the output. Since T2.3b the save path (`services/question_service._save_extracted_questions`) already uses a heading with marks null: its text becomes the parent row's text and its COs go to the untagged sub-parts.
 - No parent link is returned; the save path now derives it from the numbering, so keep `question_no` in the source's "Q1(a)(i)" form.
 - `choice_group` should be the same label on every question (or sub-part) of one choice; the group suggestion compares labels loosely (case / punctuation ignored).
+
+## ATTAIN-VERIFY Verify engine and class workbook numbers against the DLD sheet
+
+Task for Manav to double-check calculation parity between the reference sheet, the pure Python engine, and the generated Excel report.
+
+- Files to inspect:
+  - Reference Excel: `docs/templates/NBA_Data_Collection_Template_DLD_DJ.xlsx`
+  - Engine code: `backend/modules/attainment/engine.py` (and `backend/services/attainment/engine.py`)
+  - Class workbook generator: `backend/modules/report/class_workbook_generator.py`
+  - Service: `backend/services/class_report_service.py`
+- Items to check:
+  1. Leaf question passing marks threshold = 40% of max marks (`ATTAINMENT_THRESHOLD = 0.40`).
+  2. Question % = (Attained / Attempted) * 100 with blank / AB excluded.
+  3. Assessment CO % = simple average of question % for leaf questions mapped to that CO.
+  4. Class CO % = weighted average across assessments by CP scheme marks (or fallback max marks).
+  5. PO / PSO % = SUMPRODUCT(mapping strength, class CO %) / SUM(mapping strength).
+  6. Confirm Excel formulas in "CO Attainment Analysis" evaluate to identical results in pycel / LibreOffice.
+
 

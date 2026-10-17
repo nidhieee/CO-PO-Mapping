@@ -413,6 +413,8 @@ export default function CoursePolicyReviewPage({
       view?.total_marks !== null && view?.total_marks !== undefined
         ? `${formatMarks(view.total_marks)}${view.cards > 1 ? ` × ${view.cards} cards` : ""}`
         : "—";
+    // The term-end exam (TEE) gets no card and is not in attainment (T4.1b)
+    const marksText = view?.in_attainment === false ? `${marks} · no card` : marks;
     const effectiveType = String(item.type || view?.type || "");
     return {
       key: String(index),
@@ -423,7 +425,7 @@ export default function CoursePolicyReviewPage({
         weightage: String(item.weightage ?? ""),
         rules: String(item.rules ?? ""),
       },
-      extra: [marks],
+      extra: [marksText],
     };
   });
 

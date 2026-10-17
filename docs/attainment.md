@@ -6,26 +6,38 @@ This module is responsible for the core mathematical logic of computing Course O
 
 ## 2. How it works now
 
-### 2.1 The Calculation Engine
+### 2.1 The calculation (engine v2, the DLD template method — T4.1)
 
-The logic lives in `backend/modules/attainment/attainment_service.py`, called by `backend/routes/attainment.py` (via `backend/services/attainment_calc_service.py`). 
+The formulas are pure functions in `backend/modules/attainment/engine.py` (Decimal arithmetic, no database). `backend/services/attainment_calc_service.py` runs them on Generate and stores the result; `backend/services/class_attainment_service.py` combines the stored results for the class. Rules decided by Nidhi (DEC-84–DEC-90).
 
-The flow:
-1. Fetch all processed questions and their mapped COs for an assessment.
-2. Fetch the ingested student marks for those questions.
-3. Compute the percentage of students scoring above a threshold to determine question attainment.
-4. Aggregate question attainment levels into an overall CO attainment score based on institutional formulas.
-5. Save the results to the database (`attainment_calculations`, `question_attainments`, `co_attainments`).
-6. A separate call to `backend/routes/reports.py` generates the Excel report from the saved data.
+**Per question** (only leaf questions count; a question with sub-parts is scored through them, DEC-67):
 
-**Current hardcoded math:**
-- The threshold is hardcoded to 40% of the question's max marks (`THRESHOLD_PCT = 0.40`). (B-11)
-- Absent students ("AB") are implicitly excluded from the calculation because the marks parser omits them, rather than counting them as zero. (B-12)
-- Optional questions (attempt any N of M) are extracted by the parser but never used in the calculation. (B-12)
-- Each question's pass percentage is rounded to 1 decimal place before the CO average is calculated. This premature rounding means the final CO values can't be exactly reproduced by a spreadsheet formula. (B-13)
-- The frontend computes an "overall attainment %" by doing a simple average of the per-CO percentages (DEC-08).
-- **JSON Number Serialization (B-07):** Decimal fields across attainment calculation responses (`threshold`, `max_marks`, `threshold_marks`, `attainment_percentage`) are serialized as native JSON numbers (floats) using `JsonDecimal`, preventing string concatenation bugs and NaN% on the frontend.
-- **Single calculation per assessment & Generate trigger (T0.4):** Attainment is calculated ONLY when the teacher explicitly clicks "Generate Attainment" in the workspace — never automatically on upload or replace. There is exactly one calculation per assessment (no calculation history). If a calculation already exists, running Generate atomically deletes the previous calculation, its results, and report records/files in the same transaction before saving the new calculation. Replacing a QP or marks file wipes existing calculations and reports, displaying "Upload complete — click Generate to calculate attainment" until recalculation.
+- A student **attained** a question when `mark >= 0.40 × max marks` (`ATTAINMENT_THRESHOLD = 0.40`, the one constant; the calculation stores 40 from it).
+- **Attempted** = a number was entered. Blank (not attempted) and AB (absent) are not attempts and are left out (DEC-86); 0 is an attempt.
+- **Question %** = attained ÷ attempted × 100. A question nobody attempted has no value (stored as NULL) and is left out of every average. An optional question a student skipped is simply not counted.
+
+**Per assessment:**
+
+- **Assessment CO %** = the simple average of the question % of every question tagged with that CO (a question with two COs counts fully for both). A CO none of whose questions has a value gets no CO %.
+- **Marks-only assessments** (Project, Lab Exam, ICA, …): the single Marks column counts for the COs tested on the card — all the course policy's COs by default, editable in Edit assessment (DEC-93). No extra step before Generate.
+
+**Per class** (`GET /api/v1/classes/{id}/attainment`, worked out on every read, so it follows each Generate, replace and unlock):
+
+- **Class CO %** = Σ(weight × assessment CO %) ÷ Σ weight over the assessments that have a calculation and test that CO. **Weight** = the assessment's marks in the course policy scheme (its scaled marks when the scheme scales it), else its max marks, else its paper's total (DEC-87). Each CO lists the contributing assessments with their % and weight.
+- **PO % / PSO %** = Σ(strength × class CO %) ÷ Σ strength over the COs mapped to it (strength 1–3 from the course policy) that have a value; a PO / PSO with no mapped CO has no value (DEC-88).
+- "Based on N of M assessments": M = the class's assessments that count, N = those with a calculation.
+- Every calculated assessment counts except the term-end exam (TEE / end-term / Final Exam), which is never part of ICA attainment: it gets no card, no marks template and no Generate (DEC-91, DEC-92). ICA cards count like the others.
+
+**% only, no levels** (DEC-85). Values are stored at full precision; the UI rounds to 2 decimals for display.
+
+**What is stored** (one calculation per assessment, `calculation_version = "v2-dld"`): a `question_attainment` row per (leaf question, CO) with `valid_student_count` (attempted), `students_above_threshold` (attained), `threshold_marks` and `attainment_percentage` (NULL when nobody attempted it); a `co_attainment` row per CO with a value. Generate replaces the previous calculation with its results and reports in the same transaction (T0.4). Gates as before: the CP, the QP (not for marks-only) and the marks verified (DEC-69). Generate refuses (422) an old upload whose marks are on a whole-question column instead of the leaves ("…Replace them using the template, then generate.") and marks where nobody attempted a question tagged with a CO.
+
+**Where it shows:** the assessment workspace after Generate (CO % chips; a table of question, CO, attempted, attained, %) and the class dashboard's Attainment section (a card per CO with "from k assessments" and a tooltip of each assessment's % and weight, a PO / PSO row, "Based on N of M assessments", empty state "Generate an assessment to see attainment"). The class section reloads after any Generate, replace, unlock or change of a card's COs tested (DataProvider `attainmentVersion`).
+
+**Still as before:**
+- **JSON numbers (B-07):** Decimal fields are serialized as JSON numbers (`JsonDecimal`).
+- **Generate trigger (T0.4):** only when the teacher clicks Generate; never on upload or replace. Replacing a QP or marks deletes the calculation and reports.
+- The "overall attainment %" on the workspace statistics is the simple average of the assessment CO % (DEC-08).
 
 ### 2.2 Report Generation
 
@@ -49,9 +61,78 @@ There are two completely parallel implementations for calculating attainment. Th
 ## 3. Known issues
 
 - **B-08** — Report Mapping sheet has no IDs or strengths; "Program Name" is blank. → [PLAN.md T0.6](PLAN.md) (DONE 2026-10-11)
-- **B-11** — Threshold is hardcoded to 0.40 but also stored as 40. → [PLAN.md T4.1](PLAN.md)
-- **B-12** — Optional questions ignored; absent students implicitly excluded. → [PLAN.md T4.1](PLAN.md)
-- **B-13** — Premature rounding (to 1 decimal) breaks spreadsheet reproducibility. → [PLAN.md T4.2](PLAN.md)
+- **B-11** — Threshold is hardcoded to 0.40 but also stored as 40. → FIXED (T4.1): one constant.
+- **B-12** — Optional questions ignored; absent students implicitly excluded. → FIXED (T4.1): blank and AB are not attempts; only leaves count.
+- **B-13** — Premature rounding (to 1 decimal) breaks spreadsheet reproducibility. → FIXED (T4.1): full precision stored, rounded for display only.
+- **B-14** — Question Attainment sheet duplicates rows for multi-CO questions. → [PLAN.md T0.6](PLAN.md) (DONE 2026-10-11)
+- **B-15** — Reports written to relative path; every Download generates a new file. → [PLAN.md T0.6](PLAN.md) (DONE 2026-10-11)
+- Disk Write Race Condition — `.xlsx` is written before DB commit.
+### 2.4 Class Attainment Workbook (DLD Template Format — T4.2)
+
+The class attainment workbook (`backend/modules/report/class_workbook_generator.py` and `backend/services/class_report_service.py`) follows the exact structure and formulas of the department DLD template (`docs/templates/NBA_Data_Collection_Template_DLD_DJ.xlsx`), excluding the survey sheets (DEC-29).
+
+**Workbook Structure (5 sheets):**
+1. **Course Details**: Institute/department header, course name, course code, semester, division, academic year, and faculty name.
+2. **Mapping (POs+SOs)**: CO descriptions, PO and PSO descriptions, and the CO × (PO+PSO) correlation matrix with integer strengths (1–3).
+3. **Assessment Tools(List)**: Assessment tools used (e.g. Class Test-1, Assignment, Lab Evaluation), evaluation scheme marks, scaled marks, weightage, and target attainment %.
+4. **`<Assessment>(Details & Grades)`** (one sheet per assessment card):
+   - Table of students with SAP ID, Roll No, Student Name, followed by leaf question columns.
+   - Max marks and CO mapping rows below the headers.
+   - Summary rows at the bottom with live Excel formulas:
+     - `No. of Students Attempting`: `=COUNT(col_range)`
+     - `No. of Students Passed (Passing Marks = 40% of Max Marks)`: `=COUNTIF(col_range, ">=" & threshold)`
+     - `% of Students Passed`: `=(passed_cell / attempting_cell) * 100`
+     - Assessment CO % average rows linking question percentages.
+5. **CO Attainment Analysis**:
+   - Consolidated student performance across all assessments linking to the Details sheets via dynamic `=IFERROR(INDEX/MATCH, "AB")` formulas.
+   - Per-student overall percentage and passing/attempting summary.
+   - **Direct Assessment Tools Table**: Each assessment's average CO attainment linking dynamically to its Details sheet, accompanied by weights.
+   - **Class CO Attainment**: Live weighted average formula:
+     `=SUMPRODUCT(weights_range, cos_range) / SUMPRODUCT(--ISNUMBER(cos_range), weights_range)`
+   - **PO / PSO Attainment Matrix**: Calculates direct attainment per PO/PSO:
+     `=SUMPRODUCT(strengths_range, cos_range) / SUM(strengths_range)`
+   - Freeze panes, borders, bold headers, and 2-decimal formatting applied across all sheets.
+
+**Workflow and Permissions:**
+- Generated via `POST /api/v1/classes/{class_id}/report`, downloaded via `GET /api/v1/classes/{class_id}/report/download`, and status queried via `GET /api/v1/classes/{class_id}/report/status`.
+- **Generation Gate**: The button is enabled only when every assessment card for the class has a calculation. If any card is uncalculated, the endpoint returns 409 Conflict with `details={"pending": [card_names]}`.
+- Storage: Stored at `REPORTS_DIR / class_{class_id}.xlsx` and tracked as a `Document` with `document_type="CLASS_REPORT"`. Latest generation atomically replaces previous file.
+- Ownership: Owner or Admin only; non-owners receive 404 Not Found.
+- Audit Trail: Audited under `report.class_generate` and `report.class_download`.
+
+### 2.5 Pure Math Module & How to Change a Formula (for Manav)
+
+The core calculation logic is isolated from database and I/O operations into pure functions in `backend/modules/attainment/engine.py` (also available via `backend/services/attainment/engine.py`):
+
+- **Data Models**:
+  - `EngineQuestion(id, max_marks, co_ids)`: A leaf question's immutable definition.
+  - `QuestionResult`: Outcome of calculating a question (`attempted`, `attained`, `percentage`, `threshold_marks`).
+  - `Contribution(key, percentage, weight)`: One assessment's share in a class CO %.
+
+- **Pure Engine Functions**:
+  1. `calculate_question(question, marks)`:
+     Evaluates student marks against `ATTAINMENT_THRESHOLD * max_marks`. Blank and "AB" are excluded. Returns `QuestionResult`.
+  2. `calculate_assessment_cos(questions, marks)`:
+     Computes simple average of question % for each CO tested.
+  3. `calculate_class_cos(assessments)`:
+     Computes weighted average across contributing assessments for each CO:
+     $$\text{Class CO \%} = \frac{\sum (\text{weight} \times \text{Assessment CO \%})}{\sum \text{weight}}$$
+  4. `calculate_program_outcomes(class_cos, mappings)`:
+     Computes strength-weighted attainment for POs and PSOs:
+     $$\text{PO \%} = \frac{\sum (\text{strength} \times \text{CO \%})}{\sum \text{strength}}$$
+
+- **How to Adjust Calculations**:
+  - *Change attainment threshold*: Modify `ATTAINMENT_THRESHOLD = Decimal("0.40")` in `backend/modules/attainment/engine.py`.
+  - *Change attempt definition*: Adjust `is_attempt = mark is not None and mark != "" and mark != "AB"` in `calculate_question`.
+  - *Change weighting*: Class weights are determined by CP scheme marks (or fallback max marks) passed into `Contribution`.
+  - *Unit Tests*: Run `pytest backend/tests/test_t41_attainment.py` and `pytest backend/tests/test_t42_class_report.py` to verify mathematical parity between Python engine and live Excel formulas evaluated with `pycel`.
+
+## 3. Known issues
+
+- **B-08** — Report Mapping sheet has no IDs or strengths; "Program Name" is blank. → [PLAN.md T0.6](PLAN.md) (DONE 2026-10-11)
+- **B-11** — Threshold is hardcoded to 0.40 but also stored as 40. → FIXED (T4.1): one constant.
+- **B-12** — Optional questions ignored; absent students implicitly excluded. → FIXED (T4.1): blank and AB are not attempts; only leaves count.
+- **B-13** — Premature rounding (to 1 decimal) breaks spreadsheet reproducibility. → FIXED (T4.1): full precision stored, rounded for display only.
 - **B-14** — Question Attainment sheet duplicates rows for multi-CO questions. → [PLAN.md T0.6](PLAN.md) (DONE 2026-10-11)
 - **B-15** — Reports written to relative path; every Download generates a new file. → [PLAN.md T0.6](PLAN.md) (DONE 2026-10-11)
 - Disk Write Race Condition — `.xlsx` is written before DB commit.
@@ -59,10 +140,7 @@ There are two completely parallel implementations for calculating attainment. Th
 
 ## 4. Open questions
 
-- [D-3](shared_decisions.md) — Threshold (40% rule?), level bands, absent student policy?
-- [D-4](shared_decisions.md) — CO→PO formula: strength-weighted average? Multi-CO question weighting?
-- [D-5](shared_decisions.md) — How to combine assessments, handle end-sem exams?
-- [D-7](shared_decisions.md) — Student attempts more optional questions than allowed policy?
+- D-3, D-4, D-5, D-6, D-7 — answered (DEC-84–DEC-93, decided by Nidhi, 2026-10-16).
 - [D-14](shared_decisions.md) — Retention policy for generated reports on disk/S3?
 
 ## 5. Implementation timeline
@@ -77,3 +155,7 @@ There are two completely parallel implementations for calculating attainment. Th
 | 2026-10-11 | Report built from saved DB rows via `ReportContext` (B-08); consolidated Question Attainment rows per question (B-14); absolute `REPORTS_DIR`, report reuse and `regenerate=true` flag (B-15); class policy ownership 409 check. | PLAN.md T0.6 |
 | 2026-10-11 | T0.4: Attainment calculated strictly on teacher Generate click (never on upload/replace); one calculation per assessment; existing calculations and reports atomically replaced on Generate; downstream calculations and reports wiped immediately on QP or marks replace. | PLAN.md T0.4 |
 | 2026-10-11 | UX-03: removed the "Regenerate Report" button and the frontend `regenerate` argument; Download reuses or creates the report. D-12 answered: the final class report follows the NBA template in docs/templates without the two survey sheets (DEC-29); marks & attainment work deferred (DEC-30). | PLAN.md UX-03 |
+| 2026-10-16 | T4.1: engine v2, the DLD template method (DEC-84–DEC-90): leaf questions only, 40% threshold as one constant, blank / AB not attempts, question % = attained / attempted, assessment CO % = average of its questions, class CO % weighted by CP scheme marks, PO / PSO % by mapping strength; % only, full precision; `GET /classes/{id}/attainment`; TEE / ICA not counted; marks-only COs tested. Fixes B-11, B-12, B-13. | PLAN.md T4.1 |
+| 2026-10-16 | T4.1b (DEC-91–DEC-93): only the TEE is left out (ICA counts again and gets its card); marks-only cards test all the CP's COs by default, no gate. | PLAN.md T4.1b |
+| 2026-10-17 | T4.2: Class attainment workbook in DLD template format (`backend/modules/report/class_workbook_generator.py` and `services/class_report_service.py`) with 5 sheets and live Excel formulas (COUNT, COUNTIF, INDEX/MATCH, SUMPRODUCT); pycel validation; gate 409 pending list; frontend report generation button with pending tooltip; distinct SAP ID student counts; template protection (`lockStructure`); standardized rejection message; profile width expanded. | PLAN.md T4.2 |
+

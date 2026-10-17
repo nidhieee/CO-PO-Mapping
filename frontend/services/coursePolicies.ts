@@ -47,6 +47,8 @@ export interface SchemeRowView {
   /** How many assessment cards the row makes (0 for a total row such as ICA). */
   cards: number;
   is_total: boolean;
+  /** False for the term-end exam (TEE): no card, not in attainment (T4.1b). */
+  in_attainment?: boolean;
   note: string | null;
 }
 
@@ -56,6 +58,7 @@ export interface CoursePolicyRead {
   document_id: string | null;
   academic_year: string;
   academic_year_updated?: string | null;
+  duplicate_code_warning?: string | null;
   assessment_warning?: string | null;
   course_name: string | null;
   course_code: string | null;

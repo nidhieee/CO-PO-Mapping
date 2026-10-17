@@ -15,11 +15,11 @@ interface AddAssessmentModalProps {
   assessments: Assessment[];
 }
 
-// Mirrors the backend's AssessmentType (schemas/assessment.py)
+// Mirrors the backend's AssessmentType (schemas/assessment.py), without
+// "Final Exam": the term-end exam (TEE) is not part of attainment and gets no card (T4.1b)
 export const ASSESSMENT_TYPE_OPTIONS = [
   { label: "Mid-Term", value: "Mid-Term" },
   { label: "Quiz", value: "Quiz" },
-  { label: "Final Exam", value: "Final Exam" },
   { label: "Project", value: "Project" },
   { label: "Assignment", value: "Assignment" },
   { label: "Lab Exam", value: "Lab Exam" },
@@ -28,7 +28,6 @@ export const ASSESSMENT_TYPE_OPTIONS = [
   { label: "Tutorial", value: "Tutorial" },
   { label: "Practical", value: "Practical" },
   { label: "Class Participation", value: "Class Participation" },
-  { label: "ICA", value: "ICA" },
 ];
 
 export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddAssessmentModalProps) {
@@ -67,7 +66,7 @@ export function AddAssessmentModal({ isOpen, onClose, onAdd, assessments }: AddA
         name: name.trim(),
         type: assessmentType,
         totalMarks: Number(marks),
-        coAttainment: 0,
+        coAttainment: null,
         studentCount: 0,
         lastUpdated: assessmentDate || new Date().toISOString().split("T")[0],
         date: assessmentDate || null,

@@ -42,18 +42,14 @@ from services.marks_upload_service import (
 )
 from services.review_validation import load_question_paper, question_paper_total
 
-NOT_TEMPLATE_MESSAGE = (
-    "This isn't the AttainX template for this assessment. Download the template and fill that in."
+TEMPLATE_REJECTION_MESSAGE = (
+    "Use the template downloaded from AttainX for this assessment and upload the same file after filling it in."
 )
-BAD_SIGNATURE_MESSAGE = (
-    "This template has been changed outside its marks cells or is damaged. "
-    "Download the template again and fill that in."
-)
-OTHER_ASSESSMENT_MESSAGE = (
-    "This template is for a different assessment. Download the template for this assessment and fill that in."
-)
-STALE_MESSAGE = "The question paper changed. Download a new template."
-STALE_MARKS_ONLY_MESSAGE = "The course policy changed. Download a new template."
+NOT_TEMPLATE_MESSAGE = TEMPLATE_REJECTION_MESSAGE
+BAD_SIGNATURE_MESSAGE = TEMPLATE_REJECTION_MESSAGE
+OTHER_ASSESSMENT_MESSAGE = TEMPLATE_REJECTION_MESSAGE
+STALE_MESSAGE = TEMPLATE_REJECTION_MESSAGE
+STALE_MARKS_ONLY_MESSAGE = TEMPLATE_REJECTION_MESSAGE
 NO_MAX_MARKS_MESSAGE = "Set this assessment's max marks first, then download the template."
 
 # The question row that holds a marks-only assessment's marks (created on
@@ -548,6 +544,8 @@ def _commit(
 
     marks_review_service.reset_marks_review(assessment)
     db.flush()
+    from services.class_service import sync_class_strength_from_marks
+    sync_class_strength_from_marks(db, assessment.class_id)
 
     students = len(checked["students"])
     saved = f"{students} students ({created} new), {mark_count} marks"
@@ -615,3 +613,53 @@ def final_rule(db: Session, assessment: Assessment, question_ids: list[UUID]) ->
             for g in paper.spec.groups
         ],
     }
+
+
+# ── Import warnings after a correction (T4.1, fixes the T3.4 gap) ───────────
+
+def refresh_import_warnings(db: Session, assessment: Assessment, upload: MarksUpload) -> None:
+    """Works the upload's import warnings out again from the marks as they are
+    now, after a correction in the app (marks_edit_service): a blank name, and
+    more optional questions attempted than the group allows. Rows of the file
+    mean nothing any more, so each warning names the student's SAP ID. Only
+    template uploads; flushes only."""
+    sheet = (upload.validation_result or {}).get(tpl.MARKS_SHEET)
+    if not isinstance(sheet, dict) or not sheet.get("template"):
+        return
+    try:
+        paper = _paper(db, assessment)
+    except ConflictError:
+        return
+    if workflow.is_marks_only(assessment):
+        q = _marks_only_question(db, assessment.id)
+        ids = [q.id if q else None]
+    else:
+        ids = [q.id for q in paper.questions]
+
+    values: dict[UUID, dict[UUID, Optional[float]]] = {}
+    for student_id, question_id, mark in db.execute(
+        select(StudentMark.student_id, StudentMark.question_id, StudentMark.marks)
+        .where(StudentMark.marks_upload_id == upload.id)
+    ):
+        values.setdefault(student_id, {})[question_id] = float(mark) if mark is not None else None
+    students = sorted(
+        db.scalars(select(Student).where(Student.id.in_(list(values)))) if values else [],
+        key=lambda s: (s.sap_id or s.student_identifier or ""),
+    )
+    warnings: list[str] = []
+    for student in students:
+        label = f"SAP {student.sap_id}" if student.sap_id else student.student_identifier
+        if not (student.name or "").strip():
+            warnings.append(f"{label}: the name is blank.")
+        row = [values[student.id].get(i) if i is not None else None for i in ids]
+        for group in paper.spec.groups:
+            tried = sum(1 for cols in group.members if any(row[c] is not None for c in cols))
+            if tried > group.choose_count:
+                warnings.append(
+                    f"{label}: attempted {tried} of {group.label} (any {group.choose_count}); "
+                    f"the best {group.choose_count} count."
+                )
+    if warnings == list(sheet.get("warnings") or []):
+        return
+    upload.validation_result = {**upload.validation_result, tpl.MARKS_SHEET: {**sheet, "warnings": warnings}}
+    db.flush()

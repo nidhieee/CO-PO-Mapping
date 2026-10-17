@@ -27,14 +27,13 @@ from modules.cp.assessment_scheme import (
 from schemas.assessment import AssessmentType
 from tests.conftest import finish_cp_upload, make_assessment, make_class
 
-# Cards the synthetic CP fixture's scheme should produce: name -> (type, raw marks)
+# Cards the synthetic CP fixture's scheme should produce: name -> (type, raw marks).
+# Its TEE row and ICA aggregate make no card (T4.3).
 EXPECTED_CARDS = {
     "Class Test 1": ("Mid-Term", 10),
     "Class Test 2": ("Mid-Term", 10),
     "Mini Project": ("Project", 15),
     "Lab Exam + Viva": ("Lab Exam", 5),
-    "ICA (Internal Continuous Assessment)": ("ICA", 50),
-    "TEE": ("Final Exam", 100),
 }
 
 
@@ -68,9 +67,8 @@ def test_cards_created_on_cp_save(client: TestClient, db_session: Session):
         assert card["status"] == "CREATED"
         assert card["source"] == "course_policy"
 
-    # Scaled component: raw max marks stay in total_marks, scaled value is separate
-    assert created["TEE"]["scaled_marks"] == 50
-    assert "Scaled from 100 to 50" in created["TEE"]["source_note"]
+    # No card for the TEE (T4.1b, DEC-91)
+    assert "TEE" not in created
     assert created["Class Test 1"]["scaled_marks"] is None
 
     # Persisted, and the list endpoint reports the source flag
@@ -181,17 +179,72 @@ def test_type_mapping_uses_allowed_types_and_flags_unknown():
     assert assessment_type in ALLOWED_TYPES and flagged
 
 
-def test_scheme_totals_and_ica_get_cards():
+def test_scheme_totals_and_ica_are_skipped():
     components, skipped = build_assessment_components([
         {"assessment_type": "Class test 1 and 2", "weightage": "20 Marks", "rules": ""},
         {"assessment_type": "ICA (Internal Continuous Assessment)", "weightage": "50 Marks", "rules": ""},
         {"assessment_type": "Total", "weightage": "150", "rules": ""},
+        {"assessment_type": "Term End Examination (TEE)", "weightage": "50 Marks", "rules": ""},
     ])
     assert [(c["name"], c["type"], int(c["total_marks"])) for c in components] == [
         ("Class Test 1", "Mid-Term", 10),
         ("Class Test 2", "Mid-Term", 10),
-        ("ICA (Internal Continuous Assessment)", "ICA", 50),
-        ("Total", "ICA", 150),
     ]
-    assert skipped == []
+    assert skipped == [
+        "ICA (Internal Continuous Assessment)",
+        "Total",
+        "Term End Examination (TEE)",
+    ]
     assert build_assessment_components({}) == ([], [])
+
+
+def test_mad_like_fixture_creates_correct_cards():
+    mad_scheme = [
+        {"assessment_type": "Class Test-1", "weightage": "10 Marks", "rules": ""},
+        {"assessment_type": "Class Test-2", "weightage": "10 Marks", "rules": ""},
+        {"assessment_type": "Lab Submissions/Performance", "weightage": "20 Marks", "rules": ""},
+        {"assessment_type": "Assignments", "weightage": "10 Marks", "rules": ""},
+        {"assessment_type": "Viva", "weightage": "10 Marks", "rules": ""},
+        {"assessment_type": "Mini Project", "weightage": "30 Marks", "rules": ""},
+        {"assessment_type": "Class Performance", "weightage": "10 Marks", "rules": ""},
+        {"assessment_type": "Term End Examination (TEE)", "weightage": "50 Marks", "rules": ""},
+        {"assessment_type": "Total", "weightage": "150 Marks", "rules": ""},
+    ]
+    components, skipped = build_assessment_components(mad_scheme)
+    names_and_marks = [(c["name"], int(c["total_marks"])) for c in components]
+    assert names_and_marks == [
+        ("Class Test-1", 10),
+        ("Class Test-2", 10),
+        ("Lab Submissions/Performance", 20),
+        ("Assignments", 10),
+        ("Viva", 10),
+        ("Mini Project", 30),
+        ("Class Performance", 10),
+    ]
+    assert "Term End Examination (TEE)" in skipped
+    assert "Total" in skipped
+    assert not any("TEE" in c["name"] or "Term End" in c["name"] for c in components)
+    assert not any(c["type"] == "ICA" for c in components)
+
+
+def test_dm_like_fixture_creates_correct_cards():
+    dm_scheme = [
+        {"assessment_type": "Class Test-1", "weightage": "10", "rules": ""},
+        {"assessment_type": "Class Test-2", "weightage": "10", "rules": ""},
+        {"assessment_type": "Tutorial Class Participation", "weightage": "10", "rules": ""},
+        {"assessment_type": "Presentation based on Application", "weightage": "10", "rules": ""},
+        {"assessment_type": "Class Participation", "weightage": "10", "rules": ""},
+        {"assessment_type": "Term End Examination (TEE)", "weightage": "50", "rules": ""},
+    ]
+    components, skipped = build_assessment_components(dm_scheme)
+    names = [c["name"] for c in components]
+    assert names == [
+        "Class Test-1",
+        "Class Test-2",
+        "Tutorial Class Participation",
+        "Presentation Based On Application",
+        "Class Participation",
+    ]
+    assert "Term End Examination (TEE)" in skipped
+    assert not any("TEE" in c["name"] for c in components)
+    assert not any(c["type"] == "ICA" for c in components)

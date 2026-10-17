@@ -24,6 +24,7 @@ import { MarksOnlyAssessmentTemplate } from "@/components/assessment-workspace/t
 import { Button } from "@/components/shared/Button";
 import { verificationDetails } from "@/components/shared/VerificationBadge";
 import type { UploadWorkflowProps } from "@/components/assessment-workspace/UploadSection";
+import { isMarksOnlyType } from "@/constants/assessmentTypes";
 import { AlertCircle, AlertTriangle, CheckCircle2, Loader2, RefreshCw } from "lucide-react";
 
 import * as classesApi from "@/services/classes";
@@ -39,25 +40,13 @@ import type { QuestionRead } from "@/services/questions";
 import type { CoursePolicyRead, CoursePolicySummary } from "@/services/coursePolicies";
 import type { MarksUploadRead, MarksUploadResult } from "@/services/marksUploads";
 
-const MARKS_ONLY_TYPES = [
-  "Project",
-  "Assignment",
-  "Lab Exam",
-  "Research",
-  "Presentation",
-  "Tutorial",
-  "Practical",
-  "Class Participation",
-  "ICA",
-];
-
 export default function AssessmentWorkspacePage({
   params,
 }: {
   params: Promise<{ courseSlug: string; classSlug: string; assessmentSlug: string }>;
 }) {
   const resolvedParams = use(params);
-  const { error: globalError } = useData();
+  const { error: globalError, refreshAttainment, refreshCourse } = useData();
 
   const [generationStatus, setGenerationStatus] = useState<"idle" | "processing" | "completed">("idle");
   const [generationError, setGenerationError] = useState<string | null>(null);
@@ -110,9 +99,39 @@ export default function AssessmentWorkspacePage({
   const assessmentDisplayName = assessment?.name || "Assessment";
   const assessmentType = assessment?.type || "Mid-Term";
 
-  const isMarksOnly = MARKS_ONLY_TYPES.includes(assessmentType);
+  const isMarksOnly = isMarksOnlyType(assessmentType);
   const isQuiz = assessmentType === "Quiz";
   const isMidterm = !isMarksOnly && !isQuiz;
+
+  /** Shows a saved marks upload: its student count, ignored rows and import
+   * warnings (worked out again after a correction in the review, T4.1). */
+  const applyMarksUpload = (latestUpload: MarksUploadRead) => {
+    setLatestMarksUpload(latestUpload);
+    const val = (latestUpload.validation_result || {}) as Record<string, unknown>;
+    // A template upload (T3.2) keeps {Marks: {warnings, skipped_row_count}}
+    const sheet = (val.Marks || null) as { warnings?: string[]; skipped_row_count?: number } | null;
+    const skipped = sheet
+      ? Number(sheet.skipped_row_count || 0)
+      : Array.isArray(val.skipped_rows) ? val.skipped_rows.length : 0;
+    const collectedWarnings: string[] = sheet?.warnings ? [...sheet.warnings] : [];
+    if (
+      Array.isArray(val.unmatched_question_columns) &&
+      val.unmatched_question_columns.length > 0
+    ) {
+      collectedWarnings.push(
+        `Unmatched question columns in sheet: ${val.unmatched_question_columns.join(", ")}`
+      );
+    }
+    if (Array.isArray(val.max_marks_warnings) && val.max_marks_warnings.length > 0) {
+      collectedWarnings.push(...(val.max_marks_warnings as string[]));
+    }
+    setMarksSummary({
+      studentCount: latestUpload.student_count,
+      skippedRows: skipped,
+      warnings: collectedWarnings,
+    });
+    setMarksWarnings(collectedWarnings);
+  };
 
   // On mount or when assessment/class becomes available, load saved questions,
   // marks upload, and latest calculation so results survive a refresh.
@@ -162,34 +181,8 @@ export default function AssessmentWorkspacePage({
         try {
           const marksUploads = await marksUploadsApi.listMarksUploadsForAssessment(assessment.id);
           if (!cancelled && marksUploads.length > 0) {
-            const latestUpload = marksUploads[0];
-            setLatestMarksUpload(latestUpload);
-            studentCountFromMarks = latestUpload.student_count;
-
-            const val = (latestUpload.validation_result || {}) as Record<string, unknown>;
-            // A template upload (T3.2) keeps {Marks: {warnings, skipped_row_count}}
-            const sheet = (val.Marks || null) as { warnings?: string[]; skipped_row_count?: number } | null;
-            const skipped = sheet
-              ? Number(sheet.skipped_row_count || 0)
-              : Array.isArray(val.skipped_rows) ? val.skipped_rows.length : 0;
-            const collectedWarnings: string[] = sheet?.warnings ? [...sheet.warnings] : [];
-            if (
-              Array.isArray(val.unmatched_question_columns) &&
-              val.unmatched_question_columns.length > 0
-            ) {
-              collectedWarnings.push(
-                `Unmatched question columns in sheet: ${val.unmatched_question_columns.join(", ")}`
-              );
-            }
-            if (Array.isArray(val.max_marks_warnings) && val.max_marks_warnings.length > 0) {
-              collectedWarnings.push(...(val.max_marks_warnings as string[]));
-            }
-            setMarksSummary({
-              studentCount: latestUpload.student_count,
-              skippedRows: skipped,
-              warnings: collectedWarnings,
-            });
-            setMarksWarnings(collectedWarnings);
+            applyMarksUpload(marksUploads[0]);
+            studentCountFromMarks = marksUploads[0].student_count;
           }
         } catch (e) {
           console.error("Failed to fetch marks uploads:", e);
@@ -274,6 +267,10 @@ export default function AssessmentWorkspacePage({
     setAttainmentCalc(null);
     setGenerationStatus("idle");
     setTotalStudentsEvaluated(null);
+    refreshAttainment();
+    if (courseInfo?.id) {
+      void refreshCourse(courseInfo.id, classInfo?.id);
+    }
     setToastMessage("Question paper replaced. Click Generate to calculate attainment.");
     setShowToast(true);
     setTimeout(() => setShowToast(false), 3500);
@@ -288,6 +285,23 @@ export default function AssessmentWorkspacePage({
     else refreshReview();
     setHistoryKey((k) => k + 1);
     if (!assessment) return;
+    // Corrected marks have their import warnings worked out again; an unlock deletes the calculation
+    marksUploadsApi
+      .listMarksUploadsForAssessment(assessment.id)
+      .then((uploads) => {
+        if (uploads.length > 0) applyMarksUpload(uploads[0]);
+      })
+      .catch(() => undefined);
+    attainmentApi
+      .listAttainmentCalculations(assessment.id)
+      .then((calculations) => {
+        if (calculations.length === 0) {
+          setAttainmentCalc(null);
+          setGenerationStatus("idle");
+        }
+      })
+      .catch(() => undefined);
+    refreshAttainment();
     questionsApi
       .listQuestionsForAssessment(assessment.id)
       .then((questions) => {
@@ -298,6 +312,9 @@ export default function AssessmentWorkspacePage({
       .catch(() => {
         // The table keeps its last values until the page is reloaded
       });
+    if (courseInfo?.id) {
+      void refreshCourse(courseInfo.id, classInfo?.id);
+    }
   };
 
   const handleMarksUploaded = (result: MarksUploadResult) => {
@@ -330,6 +347,9 @@ export default function AssessmentWorkspacePage({
     setTotalStudentsEvaluated(result.marks_upload.student_count);
     setGenerationError(null);
     refreshReview();
+    if (courseInfo?.id) {
+      void refreshCourse(courseInfo.id, classInfo?.id);
+    }
   };
 
   const handleMarksReplaced = (result: MarksUploadResult) => {
@@ -337,6 +357,10 @@ export default function AssessmentWorkspacePage({
     // Marks replacement wipes calculations and reports
     setAttainmentCalc(null);
     setGenerationStatus("idle");
+    refreshAttainment();
+    if (courseInfo?.id) {
+      void refreshCourse(courseInfo.id, classInfo?.id);
+    }
     setToastMessage("Student marks replaced. Click Generate to calculate attainment.");
     setShowToast(true);
     setTimeout(() => setShowToast(false), 3500);
@@ -401,6 +425,7 @@ export default function AssessmentWorkspacePage({
       setTotalStudentsEvaluated(maxValid > 0 ? maxValid : latestMarksUpload.student_count);
 
       setGenerationStatus("completed");
+      refreshAttainment();
       setToastMessage("Attainment generated successfully.");
       setShowToast(true);
       setTimeout(() => setShowToast(false), 3000);
@@ -420,25 +445,45 @@ export default function AssessmentWorkspacePage({
     ? attainmentApi.overallAttainmentPercentage(attainmentCalc)
     : 0;
 
+  const coLabel = (id: string, code: string | null) => code || coCodeById[id] || id;
+  const byCode = (a: string, b: string) => a.length - b.length || a.localeCompare(b);
   const coRows: COSummaryRow[] = attainmentCalc
-    ? attainmentCalc.co_attainments.map((co) => ({
-        co: coCodeById[co.co_id] || co.co_id,
-        mappedQuestions: attainmentCalc.question_attainments
-          .filter((qa) => qa.co_id === co.co_id)
-          .map((qa) => questionNoById[qa.question_id] || qa.question_id)
-          .join(", "),
-        attainmentPct: co.attainment_percentage,
-      }))
+    ? attainmentCalc.co_attainments
+        .map((co) => ({ co: coLabel(co.co_id, co.co_code), attainmentPct: co.attainment_percentage }))
+        .sort((a, b) => byCode(a.co, b.co))
     : [];
 
-  const questionRows: QuestionSummaryRow[] = attainmentCalc
-    ? attainmentCalc.question_attainments.map((qa) => ({
-        question: questionNoById[qa.question_id] || qa.question_id,
-        co: coCodeById[qa.co_id] || qa.co_id,
+  const questionRows: QuestionSummaryRow[] = (() => {
+    if (!attainmentCalc) return [];
+    const rows = new Map<string, QuestionSummaryRow & { order: number }>();
+    for (const qa of attainmentCalc.question_attainments) {
+      const code = coLabel(qa.co_id, qa.co_code);
+      const row = rows.get(qa.question_id);
+      if (row) {
+        row.cos = [...row.cos.split(", "), code].sort(byCode).join(", ");
+        continue;
+      }
+      rows.set(qa.question_id, {
+        question: qa.question_no || questionNoById[qa.question_id] || qa.question_id,
+        cos: code,
         maxMarks: qa.max_marks,
+        attempted: qa.valid_student_count,
+        attained: qa.students_above_threshold,
         attainmentPct: qa.attainment_percentage,
-      }))
-    : [];
+        order: qa.display_order ?? Number.MAX_SAFE_INTEGER,
+      });
+    }
+    return [...rows.values()]
+      .sort((a, b) => a.order - b.order || a.question.localeCompare(b.question))
+      .map((row) => ({
+        question: row.question,
+        cos: row.cos,
+        maxMarks: row.maxMarks,
+        attempted: row.attempted,
+        attained: row.attained,
+        attainmentPct: row.attainmentPct,
+      }));
+  })();
 
   if (resolving) {
     return (
@@ -747,11 +792,17 @@ export default function AssessmentWorkspacePage({
               status="Completed"
             />
 
-            <WorkspaceTablesSection coRows={coRows} questionRows={questionRows} />
+            <WorkspaceTablesSection
+              coRows={coRows}
+              questionRows={questionRows}
+              threshold={attainmentCalc?.threshold ?? 40}
+            />
 
             <WorkspaceChartsSection
-              coData={coRows.map((r) => ({ name: r.co, attainment: r.attainmentPct }))}
-              questionData={questionRows.map((r) => ({ name: r.question, attainment: r.attainmentPct }))}
+              coData={coRows.map((r) => ({ name: r.co, attainment: Math.round(r.attainmentPct * 100) / 100 }))}
+              questionData={questionRows
+                .filter((r) => r.attainmentPct !== null)
+                .map((r) => ({ name: r.question, attainment: Math.round((r.attainmentPct ?? 0) * 100) / 100 }))}
             />
           </div>
         )}

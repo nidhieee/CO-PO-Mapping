@@ -10,14 +10,21 @@ attainment history.
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from auth import current_user
 from database import get_db
 from models import User
-from schemas.class_ import ClassCreate, ClassRead, ClassUpdate
+from schemas.class_ import (
+    ClassCreate,
+    ClassRead,
+    ClassReportResponse,
+    ClassReportStatusResponse,
+    ClassUpdate,
+)
 from schemas.common import DeleteImpact
-from services import cascade_delete, class_service
+from services import cascade_delete, class_report_service, class_service
 
 router = APIRouter(tags=["Classes"])
 
@@ -98,3 +105,62 @@ def delete_class(class_id: UUID, db: Session = Depends(get_db), user: User = Dep
         # ONE transaction: any failure leaves every row in place
         db.rollback()
         raise
+
+
+@router.post(
+    "/classes/{class_id}/report",
+    response_model=ClassReportResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Generate class attainment report",
+    description="Generates the class attainment workbook in the DLD template layout with live formulas. Enabled only when every counted assessment has a calculation.",
+)
+def generate_class_report(
+    class_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> ClassReportResponse:
+    doc, _ = class_report_service.generate_class_report(db, user, class_id)
+    db.commit()
+    db.refresh(doc)
+    return ClassReportResponse(
+        document_id=doc.id,
+        class_id=class_id,
+        generated_at=doc.uploaded_at,
+        file_name=doc.file_name,
+        file_size=doc.file_size or 0,
+    )
+
+
+@router.get(
+    "/classes/{class_id}/report/download",
+    summary="Download class attainment report",
+    description="Downloads the generated class attainment workbook (.xlsx). Owner/admin only; others 404.",
+)
+def download_class_report(
+    class_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> FileResponse:
+    klass, path = class_report_service.get_class_report_path_for_download(db, user, class_id)
+    db.commit()
+    safe_name = klass.class_name.replace(" ", "_").replace("/", "-")
+    return FileResponse(
+        path,
+        filename=f"Class_Attainment_{safe_name}.xlsx",
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@router.get(
+    "/classes/{class_id}/report/status",
+    response_model=ClassReportStatusResponse,
+    summary="Get class attainment report status",
+    description="Checks whether all counted assessments are calculated and whether a report has already been generated.",
+)
+def get_class_report_status(
+    class_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(current_user),
+) -> ClassReportStatusResponse:
+    status_dict = class_report_service.get_class_report_status(db, user, class_id)
+    return ClassReportStatusResponse(**status_dict)

@@ -1,7 +1,7 @@
 "use client";
 
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
-import { AlertCircle, Info } from "lucide-react";
+import { AlertCircle, AlertTriangle, Info } from "lucide-react";
 import { Input } from "@/components/shared/Input";
 import { ApiError } from "@/services/apiClient";
 import type { CoursePolicyDetails, CoursePolicyRead } from "@/services/coursePolicies";
@@ -135,6 +135,13 @@ export const CoursePolicyDetailsForm = forwardRef<CoursePolicyDetailsFormHandle,
           <div role="status" className="flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-sm text-primary">
             <Info className="h-4 w-4 shrink-0 mt-0.5" />
             <span>Academic year updated from the course policy: {policy.academic_year_updated}</span>
+          </div>
+        )}
+
+        {policy.duplicate_code_warning && (
+          <div role="status" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+            <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+            <span>{policy.duplicate_code_warning}</span>
           </div>
         )}
 

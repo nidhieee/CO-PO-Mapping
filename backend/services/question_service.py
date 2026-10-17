@@ -191,7 +191,7 @@ def persist_questions(
     db.flush()
 
     persisted, unpersisted_no_marks, unmapped_co_tags = _save_extracted_questions(
-        db, assessment, course_policy, qp_parsed.get("questions") or []
+        db, assessment, course_policy, qp_parsed.get("questions") or [], raw_content=content
     )
 
     # A new or replaced question paper has not been verified by anyone yet
@@ -266,8 +266,45 @@ def _ancestor_label(raw_no: str, depth: int) -> str:
     return "Q" + "".join(path[:depth])
 
 
+def _strip_quiz_unprinted_cos(content: bytes, extracted: list[dict]) -> None:
+    """For Quiz assessments, strip default/hallucinated CO tags unless the CO is
+    actually printed in the document text. Modifies `extracted` in place."""
+    from shared.pdf_utils import extract_pdf_text
+    raw_text = ""
+    try:
+        pdf_res = extract_pdf_text(content)
+        if isinstance(pdf_res, dict):
+            raw_text = pdf_res.get("raw_text") or ""
+        elif isinstance(pdf_res, str):
+            raw_text = pdf_res
+    except Exception:
+        raw_text = ""
+    if not raw_text:
+        try:
+            raw_text = content.decode("utf-8", errors="ignore")
+        except Exception:
+            raw_text = ""
+
+    printed_co_nums = set(_CO_TAG.findall(raw_text))
+
+    for q in extracted:
+        co_ids = q.get("co_ids")
+        if not co_ids:
+            continue
+        cleaned_cos = []
+        for tag in co_ids:
+            nums = _CO_TAG.findall(str(tag))
+            if nums and any(n in printed_co_nums for n in nums):
+                cleaned_cos.append(tag)
+        q["co_ids"] = cleaned_cos
+
+
 def _save_extracted_questions(
-    db: Session, assessment: Assessment, course_policy: CoursePolicy, extracted: list[dict]
+    db: Session,
+    assessment: Assessment,
+    course_policy: CoursePolicy,
+    extracted: list[dict],
+    raw_content: Optional[bytes] = None,
 ) -> tuple[list[Question], list[str], list[str]]:
     """Saves the extracted questions with their hierarchy and CO tags.
 
@@ -282,6 +319,19 @@ def _save_extracted_questions(
 
     Returns (saved rows, numbers dropped for lack of marks, tags matching no CO).
     """
+    # For Quiz assessments, strip default/hallucinated CO tags (e.g. default 'CO1'
+    # copied by LLMs from the schema example in modules/qp/qp_parser_ai.py).
+    # NOTE FOR MANAV:
+    # In `backend/modules/qp/qp_parser_ai.py` (lines 54-63), the few-shot schema example has:
+    #   "questions": [{"question_no": "Q1", "text": "...", "marks": 5, "co_ids": ["CO1"]}]
+    # Because "CO1" is present in the example schema, LLMs replicate "CO1" on every
+    # quiz question even when no CO is printed in the paper.
+    # In `modules/qp/qp_parser_ai.py`, consider setting `"co_ids": []` in schema_example
+    # or adding an explicit instruction: "If no CO tag is explicitly written for a question,
+    # return an empty list [] for co_ids. Do NOT guess or default to CO1."
+    if (assessment.type or "").strip().lower() == "quiz" and raw_content:
+        _strip_quiz_unprinted_cos(raw_content, extracted)
+
     co_by_key: dict[str, object] = {}
     for co in course_policy.course_outcomes:
         for key in co_keys(co.code)[:1]:
@@ -590,6 +640,11 @@ def _wipe_assessment_questions_and_dependents(db: Session, assessment_id: UUID) 
     # 5. Optional groups (T2.1): they belong to the question set
     _delete_question_groups(db, assessment_id)
 
+    assessment = db.get(Assessment, assessment_id)
+    if assessment is not None:
+        from services.class_service import sync_class_strength_from_marks
+        sync_class_strength_from_marks(db, assessment.class_id)
+
 
 def _delete_question_groups(db: Session, assessment_id: UUID) -> None:
     for group in list(db.scalars(select(QuestionGroup).where(QuestionGroup.assessment_id == assessment_id))):
@@ -647,38 +702,3 @@ def list_questions_for_assessment(db: Session, user: User, assessment_id: UUID) 
             .options(selectinload(Question.co_mappings).selectinload(QuestionCOMapping.course_outcome))
         )
     )
-
-
-def start_manual_question_paper(db: Session, user: User, assessment_id: UUID) -> Assessment:
-    """"Enter questions manually" (T2.5, DEC-73): the assessment gets an
-    (empty) DRAFT question set that the teacher fills in the review modal
-    with the T2.1 edit endpoints. Same gate as extraction — the class's
-    course policy must be verified — and 409 if the paper is verified, if
-    questions already exist or while an extraction is queued or running.
-    Starting twice is a no-op. Verifying follows the usual rules. Flushes only."""
-    from models import Job
-    from models.job import ACTIVE_STATUSES, KIND_QP_EXTRACT
-
-    assessment = get_assessment(db, user, assessment_id)
-    require_qp_unlocked(assessment)
-    workflow.require_cp_verified(db, assessment.class_id)
-    if db.scalar(select(Question.id).where(Question.assessment_id == assessment_id).limit(1)) is not None:
-        raise ConflictError("This assessment already has a question paper. Open it to edit it, or replace it.")
-    if db.scalar(
-        select(Job.id).where(
-            Job.kind == KIND_QP_EXTRACT, Job.assessment_id == assessment_id, Job.status.in_(ACTIVE_STATUSES)
-        ).limit(1)
-    ) is not None:
-        raise ConflictError("A question paper is already being extracted for this assessment.")
-    if assessment.qp_manual_started_at is not None:
-        return assessment
-    assessment.qp_manual_started_at = datetime.now(timezone.utc)
-    _reset_qp_review(assessment)
-    db.flush()
-    workflow.supersede_failed_jobs(db, KIND_QP_EXTRACT, assessment_id=assessment.id)
-    audit.record(
-        db, user, "qp.manual_create", assessment,
-        after={"qp_manual_started_at": assessment.qp_manual_started_at},
-        summary=f"Started entering the question paper of {assessment.name} by hand",
-    )
-    return assessment

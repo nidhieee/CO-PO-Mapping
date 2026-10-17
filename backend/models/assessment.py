@@ -245,3 +245,37 @@ class QuestionCOMapping(Base, UUIDPKMixin, CreatedAtMixin):
             ondelete="RESTRICT",
         ),
     )
+
+
+class AssessmentCourseOutcome(Base, UUIDPKMixin, CreatedAtMixin):
+    """The COs a marks-only assessment tests (T4.1): chosen by the teacher on
+    the card ("COs tested", only the course policy's COs), required before
+    Generate. Its single "Marks" column counts for each of them.
+
+    Both composite FKs share `class_id`, so the assessment and the CO are in
+    the same class. CASCADE both ways: the choice means nothing without
+    either (a replaced course policy takes its COs, and the class's
+    assessments, with it)."""
+
+    __tablename__ = "assessment_course_outcomes"
+
+    assessment_id = Column(UUID(as_uuid=True), nullable=False)
+    co_id = Column(UUID(as_uuid=True), nullable=False)
+    class_id = Column(UUID(as_uuid=True), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("assessment_id", "co_id", name="uq_assessment_course_outcomes_assessment_co"),
+        Index("ix_assessment_course_outcomes_co_id", "co_id"),
+        ForeignKeyConstraint(
+            ["assessment_id", "class_id"],
+            ["assessments.id", "assessments.class_id"],
+            name="fk_assessment_course_outcomes_assessment_class",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["co_id", "class_id"],
+            ["course_outcomes.id", "course_outcomes.class_id"],
+            name="fk_assessment_course_outcomes_co_class",
+            ondelete="CASCADE",
+        ),
+    )

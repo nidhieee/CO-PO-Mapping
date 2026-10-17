@@ -31,8 +31,8 @@ from models import (
     StudentMark,
 )
 from services import question_service
-from services.attainment_calc_service import run_and_persist_attainment
-from services.errors import AIExtractionError, ConflictError, ParsingFailureError
+from services.attainment_calc_service import NOT_ON_THE_PAPER_MESSAGE, run_and_persist_attainment
+from services.errors import AIExtractionError, CalculationFailureError, ConflictError, ParsingFailureError
 from services.marks_upload_service import process_and_persist_marks_upload
 from services.question_service import process_and_persist_questions
 
@@ -434,15 +434,11 @@ def test_b06_parent_question_does_not_break_unique_constraint_or_double_count(
     )
     db_session.flush()
 
-    # 3. Calculate attainment -> must succeed and NOT double count marks
+    # 3. Engine v2 (T4.1) scores only the leaves: the whole-question column is
+    # not counted at all (so never twice), and Generate says why there is nothing
     assessment.marks_review_status = "APPROVED"  # T2.4 gate: Generate needs verified marks
-    calc = run_and_persist_attainment(
-        db_session, default_user, assessment_id=assessment.id, marks_upload_id=mu2.id
-    )
-    db_session.flush()
-
-    assert calc.status == "COMPLETED"
-    # The question attainments should collapse to 1 entry (not 2 or 3)
-    assert len(calc.question_attainments) == 1
-    qa = calc.question_attainments[0]
-    assert qa.max_marks == Decimal("10.0")
+    with pytest.raises(CalculationFailureError) as refused:
+        run_and_persist_attainment(
+            db_session, default_user, assessment_id=assessment.id, marks_upload_id=mu2.id
+        )
+    assert str(refused.value) == NOT_ON_THE_PAPER_MESSAGE

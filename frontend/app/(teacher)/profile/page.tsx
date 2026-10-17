@@ -106,7 +106,7 @@ export default function ProfilePage() {
   ];
 
   return (
-    <div className="animate-fade-in max-w-[720px] mx-auto space-y-6">
+    <div className="animate-fade-in max-w-4xl mx-auto space-y-6">
       <section>
         <PageHeader
           title="Profile"

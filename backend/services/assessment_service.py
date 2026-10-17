@@ -10,17 +10,28 @@ services/cascade_delete.py.
 """
 
 from datetime import date as date_type
+from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from models import Assessment, CoursePolicy, User
+from models import (
+    Assessment,
+    AssessmentCourseOutcome,
+    COAttainment,
+    CourseOutcome,
+    CoursePolicy,
+    StudentMark,
+    User,
+)
 from modules.cp.assessment_scheme import NO_SCHEME_WARNING, build_assessment_components
-from services import access, audit
+from services import access, audit, workflow
 from services.class_service import get_class
-from services.errors import NotFoundError
+from services.errors import InvalidInputError, NotFoundError
+
+TERM_END_CARD_MESSAGE = workflow.TERM_END_MESSAGE
 
 # Key inside CoursePolicy.raw_extraction recording which assessments were
 # created from that policy's assessment scheme: {assessment_id: {...}}.
@@ -39,15 +50,48 @@ def _latest_policy(db: Session, class_id: UUID) -> Optional[CoursePolicy]:
 
 
 def _annotate_source(db: Session, class_id: UUID, assessments: list[Assessment]) -> None:
-    """Sets the read-only `source`, `scaled_marks` and `source_note` fields
-    shown on assessment cards (see AssessmentRead)."""
+    """Sets the read-only `source`, `scaled_marks`, `source_note`,
+    `co_ids` / `co_codes`, `student_count` and `co_percentage` fields shown on assessment cards (see AssessmentRead)."""
     policy = _latest_policy(db, class_id)
     info = ((policy.raw_extraction or {}).get(AUTO_ASSESSMENTS_KEY) or {}) if policy else {}
+    tested: dict = {}
+    student_counts: dict[UUID, int] = {}
+    co_percentages: dict[UUID, Decimal] = {}
+    if assessments:
+        a_ids = [a.id for a in assessments]
+        for assessment_id, co_id, code in db.execute(
+            select(AssessmentCourseOutcome.assessment_id, AssessmentCourseOutcome.co_id, CourseOutcome.code)
+            .join(CourseOutcome, CourseOutcome.id == AssessmentCourseOutcome.co_id)
+            .where(AssessmentCourseOutcome.assessment_id.in_(a_ids))
+        ):
+            tested.setdefault(assessment_id, []).append((co_id, code))
+
+        for aid, cnt in db.execute(
+            select(StudentMark.assessment_id, func.count(func.distinct(StudentMark.student_id)))
+            .where(StudentMark.assessment_id.in_(a_ids))
+            .group_by(StudentMark.assessment_id)
+        ).all():
+            student_counts[aid] = cnt
+
+        for aid, avg_pct in db.execute(
+            select(COAttainment.assessment_id, func.avg(COAttainment.attainment_percentage))
+            .where(COAttainment.assessment_id.in_(a_ids))
+            .group_by(COAttainment.assessment_id)
+        ).all():
+            if avg_pct is not None:
+                co_percentages[aid] = round(Decimal(str(avg_pct)), 2)
+
+    for rows in tested.values():
+        rows.sort(key=lambda row: (len(row[1]), row[1]))
     for assessment in assessments:
         entry = info.get(str(assessment.id))
         assessment.source = "course_policy" if entry else "manual"
         assessment.scaled_marks = entry.get("scaled_marks") if entry else None
         assessment.source_note = entry.get("note") if entry else None
+        assessment.co_ids = [co_id for co_id, _ in tested.get(assessment.id, [])]
+        assessment.co_codes = [code for _, code in tested.get(assessment.id, [])]
+        assessment.student_count = student_counts.get(assessment.id, 0)
+        assessment.co_percentage = co_percentages.get(assessment.id)
 
 
 def create_assessments_from_course_policy(
@@ -69,6 +113,7 @@ def create_assessments_from_course_policy(
     if policy is None:
         raise NotFoundError("This class has no course policy yet.")
 
+    # Every scheme row makes its card(s) except the TEE (T4.1b, DEC-91)
     components, _ = build_assessment_components(policy.assessment_scheme)
     if not components:
         return {"created": [], "skipped_existing": [], "warning": NO_SCHEME_WARNING}
@@ -96,6 +141,7 @@ def create_assessments_from_course_policy(
         )
         db.add(assessment)
         db.flush()
+        set_default_cos(db, assessment, policy)
         scaled = component["scaled_marks"]
         info[str(assessment.id)] = {
             "scheme_index": component.get("scheme_index"),
@@ -139,17 +185,20 @@ def create_assessment(
     date=None,
 ) -> Assessment:
     get_class(db, user, class_id)
+    _refuse_term_end(name, type)
     assessment = Assessment(
         class_id=class_id, name=name, type=type, total_marks=total_marks,
         date=date, status="CREATED",
     )
     db.add(assessment)
     db.flush()
+    set_default_cos(db, assessment)
     audit.record(
         db, user, "assessment.create", assessment,
         after={"name": name, "type": type, "total_marks": total_marks, "date": date},
         summary=f"Created assessment {name}",
     )
+    _annotate_source(db, class_id, [assessment])
     return assessment
 
 
@@ -166,7 +215,8 @@ def get_assessment_by_slug(db: Session, user: User, class_id: UUID, slug: str) -
     assessment = db.scalar(
         select(Assessment).where(Assessment.class_id == class_id, Assessment.slug == slug)
     )
-    if assessment is None:
+    # A kept TEE card (it had data, T4.1b) is hidden from the class
+    if assessment is None or workflow.is_term_end_assessment(assessment):
         raise NotFoundError(f"Assessment '{slug}' not found in this class.")
     _annotate_source(db, class_id, [assessment])
     return assessment
@@ -175,17 +225,21 @@ def get_assessment_by_slug(db: Session, user: User, class_id: UUID, slug: str) -
 def list_assessments_for_class(db: Session, user: User, class_id: UUID) -> list[Assessment]:
     get_class(db, user, class_id)
     query = select(Assessment).where(Assessment.class_id == class_id)
-    assessments = list(
-        db.scalars(
-            query.order_by(Assessment.created_at.desc())
-        )
-    )
+    assessments = [
+        a for a in db.scalars(query.order_by(Assessment.created_at.desc()))
+        # A kept TEE card (it had data, T4.1b) is hidden from the class
+        if not workflow.is_term_end_assessment(a)
+    ]
     _annotate_source(db, class_id, assessments)
     return assessments
 
 
 def update_assessment(db: Session, user: User, assessment_id: UUID, **fields) -> Assessment:
     assessment = get_assessment(db, user, assessment_id)
+    co_ids = fields.pop("co_ids", None)
+    if "name" in fields or "type" in fields:
+        _refuse_term_end(fields.get("name", assessment.name), fields.get("type", assessment.type))
+    was_marks_only = workflow.is_marks_only(assessment)
     before, after = audit.changes(assessment, fields)
     for key, value in fields.items():
         setattr(assessment, key, value)
@@ -195,4 +249,77 @@ def update_assessment(db: Session, user: User, assessment_id: UUID, **fields) ->
             db, user, "assessment.update", assessment, before=before, after=after,
             summary=f"Updated assessment {assessment.name}: {', '.join(after)}",
         )
+    if co_ids is not None:
+        set_tested_cos(db, user, assessment, co_ids)
+    elif not was_marks_only:
+        # Became marks-only: it tests all the course policy's COs by default
+        set_default_cos(db, assessment)
+    _annotate_source(db, assessment.class_id, [assessment])
     return assessment
+
+
+def _refuse_term_end(name, type) -> None:
+    from modules.cp.assessment_scheme import is_term_end
+
+    if is_term_end(name, type):
+        raise InvalidInputError(TERM_END_CARD_MESSAGE, details={"field": "type"})
+
+
+def set_default_cos(db: Session, assessment: Assessment, policy: Optional[CoursePolicy] = None) -> list[UUID]:
+    """A marks-only assessment with no COs tested gets all the course
+    policy's COs (T4.1b, DEC-93). Returns the COs it tests. Flushes only."""
+    if not workflow.is_marks_only(assessment):
+        return []
+    current = workflow.tested_co_ids(db, assessment.id)
+    if current:
+        return current
+    policy = policy or _latest_policy(db, assessment.class_id)
+    if policy is None:
+        return []
+    co_ids = list(db.scalars(select(CourseOutcome.id).where(CourseOutcome.course_policy_id == policy.id)))
+    for co_id in co_ids:
+        db.add(AssessmentCourseOutcome(assessment_id=assessment.id, co_id=co_id, class_id=assessment.class_id))
+    db.flush()
+    return co_ids
+
+
+NOT_MARKS_ONLY_COS_MESSAGE = (
+    "Only a marks-only assessment takes its COs here; a question paper's COs are on its questions."
+)
+
+
+def set_tested_cos(db: Session, user: User, assessment: Assessment, co_ids: list[UUID]) -> None:
+    """The card's "COs tested" (T4.1): marks-only assessments only, COs of
+    the class's course policy, at least one (all of them by default,
+    DEC-93). A change deletes the assessment's attainment results (they were
+    worked out for the old COs)."""
+    if not workflow.is_marks_only(assessment):
+        raise InvalidInputError(NOT_MARKS_ONLY_COS_MESSAGE, details={"field": "co_ids"})
+    policy = _latest_policy(db, assessment.class_id)
+    cos = {
+        co.id: co for co in db.scalars(select(CourseOutcome).where(CourseOutcome.course_policy_id == policy.id))
+    } if policy else {}
+    wanted = list(dict.fromkeys(co_ids))
+    if not wanted:
+        raise InvalidInputError("Choose at least one CO.", details={"field": "co_ids"})
+    if any(co_id not in cos for co_id in wanted):
+        raise InvalidInputError("Choose COs of this class's course policy.", details={"field": "co_ids"})
+    current = set(workflow.tested_co_ids(db, assessment.id))
+    if set(wanted) == current:
+        return
+    for row in db.scalars(select(AssessmentCourseOutcome).where(AssessmentCourseOutcome.assessment_id == assessment.id)):
+        if row.co_id not in wanted:
+            db.delete(row)
+    for co_id in wanted:
+        if co_id not in current:
+            db.add(AssessmentCourseOutcome(assessment_id=assessment.id, co_id=co_id, class_id=assessment.class_id))
+    db.flush()
+    deleted = workflow.delete_results(db, [assessment.id])
+    codes = lambda ids: sorted((cos[i].code for i in ids if i in cos), key=lambda c: (len(c), c))  # noqa: E731
+    audit.record(
+        db, user, "assessment.update", assessment,
+        before={"co_ids": sorted(str(i) for i in current), "course_outcomes": codes(current)},
+        after={"co_ids": sorted(str(i) for i in wanted), "course_outcomes": codes(wanted),
+               **({"deleted": deleted} if any(deleted.values()) else {})},
+        summary=f"Set the COs tested by {assessment.name}: {', '.join(codes(wanted)) or 'none'}",
+    )

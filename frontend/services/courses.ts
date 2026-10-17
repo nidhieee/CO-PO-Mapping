@@ -6,8 +6,6 @@ export interface CourseCreate {
   name: string;
   /** Short name, max 15 characters */
   abbreviation: string;
-  /** Which name the UI shows; defaults to "full" */
-  display_name?: "full" | "abbreviation";
   department?: string | null;
   credits?: number | null;
 }
@@ -19,7 +17,6 @@ export interface CourseRead {
   code: string;
   name: string;
   abbreviation: string;
-  display_name: "full" | "abbreviation";
   /** Readable URL segment, unique across courses */
   slug: string;
   department: string | null;

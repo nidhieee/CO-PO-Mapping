@@ -276,13 +276,16 @@ def test_assessment_scheme_items(client: TestClient, db_session: Session, ws):
 # 2. Course policy validation, approve, back to DRAFT
 # ══════════════════════════════════════════════════════════════════════════════
 
-def test_course_policy_validate(client: TestClient, ws):
+def test_course_policy_validate(client: TestClient, db_session: Session, ws):
+    # Under T4.4, CP extraction syncs the course code. Differing course code triggers COURSE_CODE_MISMATCH:
+    ws.cls.course.code = "DIFF-101"
+    db_session.commit()
     report = client.get(f"{API}/course-policies/{ws.policy_id}/validate")
     assert report.status_code == 200, report.text
     assert report.json()["errors"] == []
     warnings = _codes(report.json()["warnings"])
     assert "NONSTANDARD_PO_LIST" in warnings
-    assert "COURSE_CODE_MISMATCH" in warnings  # CS101 in the document, another code on the course
+    assert "COURSE_CODE_MISMATCH" in warnings
 
     base = f"{API}/course-policies/{ws.policy_id}"
     client.post(f"{base}/course-outcomes", json={"code": "CO3", "description": "  "})
@@ -440,11 +443,11 @@ def test_course_policy_details_rename_the_course(client: TestClient, db_session:
     assert entry.class_id == ws.cls.id
     assert len(_entries(db_session, "cp.edit", ws.policy_id)) == 1
 
-    # Other details leave the course alone
+    # Other details leave the course alone (1 from CP extraction sync + 1 from rename = 2)
     cleared = client.patch(f"{API}/course-policies/{ws.policy_id}", json={"credits": 3})
     assert cleared.status_code == 200
     db_session.expire_all()
-    assert len(_entries(db_session, "course.update", course.id)) == 1
+    assert len(_entries(db_session, "course.update", course.id)) == 2
 
 
 def test_course_code_already_used_by_the_owner_is_refused(client: TestClient, db_session: Session, ws):
@@ -874,8 +877,11 @@ def test_course_policy_read_explains_each_scheme_row(client: TestClient, ws):
     data = client.get(f"{API}/course-policies/{ws.policy_id}").json()
     rows = data["assessment_scheme_rows"]
     assert len(rows) == len(data["assessment_scheme"])
-    class_test = rows[0]  # "Class Test", 20 marks, "Two tests ... 10 marks each"
-    assert any(row["type"] == "ICA" and row["cards"] >= 1 for row in rows)
+    # ICA row makes no card (T4.3)
+    scheme = data["assessment_scheme"]
+    ica_index = next(i for i, item in enumerate(scheme) if "ICA" in item.get("assessment_type", ""))
+    ica_row = rows[ica_index]
+    assert ica_row["cards"] == 0 and ica_row["is_total"]
     assert any(row["scaled_marks"] == 50 for row in rows)
 
     # Follows edits of the scheme
@@ -940,8 +946,8 @@ def test_academic_year_override_extraction_and_edit(client: TestClient, db_sessi
     assert cls_db.academic_year == "2026-27"
 
 
-def test_ica_card_created(client: TestClient, db_session: Session):
-    """T2.2c (DEC-59): ICA / total rows get a marks-only card with type ICA."""
+def test_no_ica_card_created(client: TestClient, db_session: Session):
+    """T4.3: ICA / total rows do not get a card."""
     cls = make_class(db_session, class_name="ICA Class", academic_year="2025-26")
     custom_cp = {
         "metadata": {"course_name": "Digital Logic", "course_code": "CS201", "academic_year": "2025-26"},
@@ -963,11 +969,7 @@ def test_ica_card_created(client: TestClient, db_session: Session):
             finish_cp_upload(client, resp)
 
     assessments = client.get(f"{API}/classes/{cls.id}/assessments").json()
-    ica_cards = [a for a in assessments if a["type"] == "ICA"]
-    assert len(ica_cards) == 1
-    assert ica_cards[0]["name"] == "ICA (Internal Continuous Assessment)"
-    assert ica_cards[0]["total_marks"] == 50
-    assert ica_cards[0]["source"] == "course_policy"
+    assert not any(a["type"] == "ICA" or "ICA" in a["name"] for a in assessments)
 
 
 def test_scheme_edit_syncs_cards_and_skips_cards_with_data(client: TestClient, db_session: Session):

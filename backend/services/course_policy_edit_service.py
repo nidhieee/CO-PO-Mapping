@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from models import (
     Assessment,
+    AssessmentCourseOutcome,
     COPOMapping,
     Course,
     CourseOutcome,
@@ -45,9 +46,9 @@ from models import (
     QuestionCOMapping,
     User,
 )
-from modules.cp.assessment_scheme import _parse_marks, _tidy_name, map_assessment_type
-from services import audit, provenance, review_validation
-from services.assessment_service import AUTO_ASSESSMENTS_KEY
+from modules.cp.assessment_scheme import _AGGREGATE_RE, _parse_marks, _tidy_name, is_term_end, map_assessment_type
+from services import audit, provenance, review_validation, workflow
+from services.assessment_service import AUTO_ASSESSMENTS_KEY, set_default_cos
 from services.course_policy_service import get_course_policy, require_unlocked
 from services.errors import ConflictError, InvalidInputError, NotFoundError
 
@@ -211,12 +212,23 @@ def create_outcome(db: Session, user: User, course_policy_id: UUID, kind: str, d
         display_order = 0 if last is None else last + 1
 
     extra = {"class_id": policy.class_id} if kind == KIND_CO else {}
+    if kind == KIND_CO:
+        # Marks-only cards still testing every CO (the default, DEC-93) test this one too
+        all_cos = set(db.scalars(select(CourseOutcome.id).where(CourseOutcome.course_policy_id == policy.id)))
+        at_default = [
+            a for a in db.scalars(select(Assessment).where(Assessment.class_id == policy.class_id))
+            if workflow.is_marks_only(a) and set(workflow.tested_co_ids(db, a.id)) == all_cos
+        ]
     row = model(
         course_policy_id=policy.id, code=code, description=(data.get("description") or "").strip(),
         display_order=display_order, provenance=provenance.for_new_row(user), **extra,
     )
     db.add(row)
     db.flush()
+    if kind == KIND_CO:
+        for card in at_default:
+            db.add(AssessmentCourseOutcome(assessment_id=card.id, co_id=row.id, class_id=policy.class_id))
+        db.flush()
     _record_edit(
         db, user, policy, before=None,
         after={"item": kind, "id": row.id, **_outcome_snapshot(row)},
@@ -449,43 +461,45 @@ def add_scheme_item(db: Session, user: User, course_policy_id: UUID, data: dict)
     scheme.append(item)
     policy.assessment_scheme = scheme
 
-    # Card creation (DEC-60)
+    # Card creation (DEC-60); none for the TEE (T4.1b, DEC-91)
     item_name = _tidy_name(item.get("assessment_type") or "Assessment")
     item_type = item.get("type") or map_assessment_type(item_name)[0]
-    raw_marks, _ = _parse_marks(item.get("weightage", ""), item.get("rules", ""))
-    extraction_date = (
-        policy.created_at.astimezone().date() if policy.created_at else date.today()
-    )
-    assessment = Assessment(
-        class_id=policy.class_id,
-        name=item_name,
-        type=item_type,
-        total_marks=raw_marks,
-        date=extraction_date,
-        status="CREATED",
-    )
-    db.add(assessment)
-    db.flush()
+    if not is_term_end(item_name, item_type) and not _AGGREGATE_RE.match(item_name):
+        raw_marks, _ = _parse_marks(item.get("weightage", ""), item.get("rules", ""))
+        extraction_date = (
+            policy.created_at.astimezone().date() if policy.created_at else date.today()
+        )
+        assessment = Assessment(
+            class_id=policy.class_id,
+            name=item_name,
+            type=item_type,
+            total_marks=raw_marks,
+            date=extraction_date,
+            status="CREATED",
+        )
+        db.add(assessment)
+        db.flush()
+        set_default_cos(db, assessment, policy)
 
-    raw = dict(policy.raw_extraction or {})
-    auto_info = dict(raw.get(AUTO_ASSESSMENTS_KEY) or {})
-    auto_info[str(assessment.id)] = {
-        "scheme_index": new_index,
-        "name": assessment.name,
-        "type": assessment.type,
-        "scaled_marks": None,
-        "note": None,
-        "type_flagged": False,
-    }
-    raw[AUTO_ASSESSMENTS_KEY] = auto_info
-    policy.raw_extraction = raw
+        raw = dict(policy.raw_extraction or {})
+        auto_info = dict(raw.get(AUTO_ASSESSMENTS_KEY) or {})
+        auto_info[str(assessment.id)] = {
+            "scheme_index": new_index,
+            "name": assessment.name,
+            "type": assessment.type,
+            "scaled_marks": None,
+            "note": None,
+            "type_flagged": False,
+        }
+        raw[AUTO_ASSESSMENTS_KEY] = auto_info
+        policy.raw_extraction = raw
 
-    audit.record(
-        db, user, "assessment.create", assessment,
-        after={"name": assessment.name, "type": assessment.type, "total_marks": assessment.total_marks, "source": "course_policy"},
-        class_id=policy.class_id,
-        summary=f"Created assessment {assessment.name} from course policy",
-    )
+        audit.record(
+            db, user, "assessment.create", assessment,
+            after={"name": assessment.name, "type": assessment.type, "total_marks": assessment.total_marks, "source": "course_policy"},
+            class_id=policy.class_id,
+            summary=f"Created assessment {assessment.name} from course policy",
+        )
     _record_edit(
         db, user, policy, before=None, after={"item": "assessment_scheme", "index": new_index, **item},
         summary=f"Added {item['assessment_type'] or 'an item'} to the assessment scheme",

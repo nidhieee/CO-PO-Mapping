@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowLeft, ArrowRight, BadgeCheck, Check, ListChecks, Loader2, Lock, LockOpen, Split } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, BadgeCheck, Check, Info, ListChecks, Loader2, Lock, LockOpen, Split } from "lucide-react";
 import { Button } from "@/components/shared/Button";
 import { Modal } from "@/components/shared/Modal";
 import { VerificationBadge } from "@/components/shared/VerificationBadge";
@@ -494,6 +494,12 @@ export function QuestionPaperReviewModal({
 
             {/* Both steps stay mounted, so pending edits survive moving between them */}
             <section aria-label="Questions" hidden={step !== "questions"}>
+              {(assessment?.type || "").trim().toLowerCase() === "quiz" && (
+                <div role="status" className="mb-4 flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm text-primary">
+                  <Info className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>Map each question to its CO(s) — quiz papers usually don&apos;t print them.</span>
+                </div>
+              )}
               <QuestionTable
                 ref={tableRef}
                 questions={questions}

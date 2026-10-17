@@ -5,7 +5,7 @@ import type { JobRead } from "@/services/jobs";
 
 /** Shown while a background extraction job runs: closing is safe. */
 export const BACKGROUND_EXTRACTION_NOTICE =
-  "You can leave this page — extraction continues in the background.";
+  "You may switch tabs, but DO NOT CLOSE this tab.";
 
 interface ExtractionProgressProps {
   /** Icon shown inside the spinner, e.g. <FileText className="h-7 w-7 text-primary absolute" /> */

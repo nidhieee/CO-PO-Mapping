@@ -23,7 +23,6 @@ import {
   Lock,
   RotateCcw,
   ClipboardCheck,
-  PencilLine,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -386,27 +385,6 @@ export function UploadSection({
     forgetFailedQpJob();
   };
 
-  // ─── Manual question paper (T2.5, DEC-73) ───
-  const [startingManualQp, setStartingManualQp] = useState(false);
-  const [manualQpError, setManualQpError] = useState<string | null>(null);
-  /** "Enter questions manually": an empty question set, filled in the review modal. */
-  const handleEnterQuestionsManually = async () => {
-    setStartingManualQp(true);
-    setManualQpError(null);
-    try {
-      const updated = await questionsApi.startManualQuestionPaper(assessmentId);
-      setInitialQpFile(null);
-      setInitialQpError(null);
-      forgetFailedQpJob();
-      onReviewChanged(updated);
-      setReviewOpen(true);
-    } catch (err) {
-      setManualQpError(err instanceof ApiError ? err.message : "Could not start the question paper.");
-    } finally {
-      setStartingManualQp(false);
-    }
-  };
-
   // ─── Initiate Replace Marks ───
   const handleInitiateReplaceMarks = async () => {
     setReplaceMarksWarningOpen(true);
@@ -735,21 +713,11 @@ export function UploadSection({
                       {qpAiUnavailable ? (
                         <p>Nothing was saved. Fix the above, then press Retry.</p>
                       ) : (
-                        !initialQpFile && <p>Nothing was saved. Choose the file again to upload it again, or enter the questions by hand.</p>
+                        !initialQpFile && <p>Nothing was saved. Choose the file again to upload it again.</p>
                       )}
                       {/* Shown until dismissed, also after a reload or in another browser (T2.5) */}
                       {!qpAiUnavailable && qpTracked !== null && (
                         <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => void handleEnterQuestionsManually()}
-                            disabled={startingManualQp}
-                            className="bg-white"
-                          >
-                            {startingManualQp ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
-                            Enter questions manually
-                          </Button>
                           <Button variant="ghost" size="sm" onClick={() => void dismissFailedQpJob()}>
                             <X className="h-4 w-4" />
                             Dismiss
@@ -760,24 +728,7 @@ export function UploadSection({
                   </div>
                 )}
 
-                {manualQpError && (
-                  <div role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>{manualQpError}</span>
-                  </div>
-                )}
-
                 <div className="flex flex-wrap justify-end gap-2 pt-1">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={uploadingQp || startingManualQp}
-                    onClick={() => void handleEnterQuestionsManually()}
-                    className="gap-2"
-                  >
-                    {startingManualQp ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
-                    Enter questions manually
-                  </Button>
                   <Button
                     variant="primary"
                     size="sm"
@@ -956,15 +907,25 @@ export function UploadSection({
                 onChange={setInitialMarksFile}
                 theme="slate"
                 title="Click to select or drag & drop the filled-in marks template here."
-                description="Only the AttainX template for this assessment (.xlsx)"
+                description="Upload the AttainX template you downloaded for this assessment — fill in that same file. Other files or copies into a new workbook are rejected."
                 statusLabel="Not checked yet"
                 replaceLabel="Change file"
               />
 
               {initialMarksError && (
-                <div className="flex items-center gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
-                  <AlertCircle className="h-4 w-4 shrink-0" />
-                  <span>{initialMarksError}</span>
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700 border border-red-200">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    <span>{initialMarksError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadTemplate}
+                    disabled={downloadingTemplate}
+                    className="font-semibold text-primary underline hover:text-primary/80 shrink-0 cursor-pointer"
+                  >
+                    Download template
+                  </button>
                 </div>
               )}
 
@@ -1220,7 +1181,7 @@ export function UploadSection({
           onChange={setNewMarksFile}
           theme="slate"
           title="Click to select or drag & drop the filled-in marks template here."
-          description="Only the AttainX template for this assessment (.xlsx)"
+          description="Upload the AttainX template you downloaded for this assessment — fill in that same file. Other files or copies into a new workbook are rejected."
         />
       </Modal>
 
@@ -1234,6 +1195,7 @@ export function UploadSection({
         saveErrors={check?.saveErrors}
         onSave={handleSaveCheckedMarks}
         onClose={() => setCheck(null)}
+        onDownloadTemplate={handleDownloadTemplate}
       />
     </div>
   );

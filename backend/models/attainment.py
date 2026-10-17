@@ -115,7 +115,9 @@ class QuestionAttainment(Base, UUIDPKMixin):
     threshold_marks = Column(Numeric, nullable=False)
     valid_student_count = Column(Integer, nullable=False)
     students_above_threshold = Column(Integer, nullable=False)
-    attainment_percentage = Column(Numeric, nullable=False)
+    # NULL when no student attempted the question (T4.1): it has no value
+    # and is left out of the CO average
+    attainment_percentage = Column(Numeric, nullable=True)
 
     calculation = relationship("AttainmentCalculation", back_populates="question_attainments")
     question = relationship(
@@ -128,6 +130,19 @@ class QuestionAttainment(Base, UUIDPKMixin):
         primaryjoin="foreign(QuestionAttainment.co_id) == CourseOutcome.id",
         viewonly=True,
     )
+
+    # Labels for the API (T4.1): the question and CO as the teacher knows them
+    @property
+    def question_no(self):
+        return self.question.question_no if self.question is not None else None
+
+    @property
+    def display_order(self):
+        return self.question.display_order if self.question is not None else None
+
+    @property
+    def co_code(self):
+        return self.course_outcome.code if self.course_outcome is not None else None
 
     __table_args__ = (
         Index("ix_question_attainment_calculation_id", "calculation_id"),
@@ -188,6 +203,10 @@ class COAttainment(Base, UUIDPKMixin):
         primaryjoin="foreign(COAttainment.co_id) == CourseOutcome.id",
         viewonly=True,
     )
+
+    @property
+    def co_code(self):
+        return self.course_outcome.code if self.course_outcome is not None else None
 
     __table_args__ = (
         UniqueConstraint("calculation_id", "co_id", name="uq_co_attainment_calculation_co"),
