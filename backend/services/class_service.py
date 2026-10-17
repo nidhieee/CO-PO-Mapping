@@ -13,11 +13,11 @@ services/cascade_delete.py.
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models import Class, User
+from models import Class, Student, StudentMark, User
 from services import access, audit
 from services.course_service import get_course
 from services.errors import ConflictError, NotFoundError
@@ -83,10 +83,36 @@ def create_class(
     return klass
 
 
+def _annotate_classes(db: Session, classes: list[Class]) -> None:
+    """Sets student_count and strength from distinct SAP IDs across marks uploads (T4.2)."""
+    if not classes:
+        return
+    c_ids = [c.id for c in classes]
+    counts = dict(
+        db.execute(
+            select(StudentMark.class_id, func.count(func.distinct(Student.sap_id)))
+            .join(Student, Student.id == StudentMark.student_id)
+            .where(
+                StudentMark.class_id.in_(c_ids),
+                Student.sap_id.isnot(None),
+            )
+            .group_by(StudentMark.class_id)
+        ).all()
+    )
+    for klass in classes:
+        cnt = counts.get(klass.id)
+        if cnt is not None and cnt > 0:
+            klass.student_count = cnt
+            klass.strength = cnt
+        else:
+            klass.student_count = klass.strength or 0
+
+
 def get_class(db: Session, user: User, class_id: UUID) -> Class:
     klass = db.get(Class, class_id)
     if klass is None or not access.can_access_class(db, user, class_id):
         raise NotFoundError(f"Class {class_id} not found.")
+    _annotate_classes(db, [klass])
     return klass
 
 
@@ -95,6 +121,7 @@ def get_class_by_slug(db: Session, user: User, course_id: UUID, slug: str) -> Cl
     klass = db.scalar(select(Class).where(Class.course_id == course_id, Class.slug == slug))
     if klass is None:
         raise NotFoundError(f"Class '{slug}' not found in this course.")
+    _annotate_classes(db, [klass])
     return klass
 
 
@@ -107,11 +134,13 @@ def list_classes_for_course(
     get_course(db, user, course_id)
     query = select(Class).where(Class.course_id == course_id)
     query = apply_class_filters(query, include_drafts=include_drafts)
-    return list(
+    classes = list(
         db.scalars(
             query.order_by(Class.academic_year.desc(), Class.class_name)
         )
     )
+    _annotate_classes(db, classes)
+    return classes
 
 
 def update_class(db: Session, user: User, class_id: UUID, **fields) -> Class:
@@ -132,3 +161,24 @@ def update_class(db: Session, user: User, class_id: UUID, **fields) -> Class:
             summary=f"Updated class {klass.abbreviation}: {', '.join(after)}",
         )
     return klass
+
+
+def sync_class_strength_from_marks(db: Session, class_id: UUID) -> int:
+    """Updates the class.strength column in the database from distinct SAP IDs across marks uploads.
+    Also updates student_count on the in-memory Class model and flushes. Returns the new count."""
+    count = db.scalar(
+        select(func.count(func.distinct(Student.sap_id)))
+        .select_from(StudentMark)
+        .join(Student, Student.id == StudentMark.student_id)
+        .where(
+            StudentMark.class_id == class_id,
+            Student.sap_id.isnot(None),
+        )
+    ) or 0
+    klass = db.get(Class, class_id)
+    if klass is not None:
+        klass.strength = count
+        klass.student_count = count
+        db.flush()
+    return count
+

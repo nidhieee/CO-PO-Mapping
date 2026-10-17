@@ -18,7 +18,6 @@ AssessmentType = Literal[
     "Practical",
     "Class Participation",
     "Final Exam",
-    "ICA",
 ]
 
 AssessmentStatus = Literal["Pending", "Completed", "Active"]
@@ -37,6 +36,8 @@ class AssessmentUpdate(BaseModel):
     total_marks: Optional[Decimal] = Field(None, ge=0)
     date: Optional[dt_date] = None
     status: Optional[AssessmentStatus] = None
+    # Marks-only assessments: the COs it tests ("COs tested", T4.1)
+    co_ids: Optional[list[UUID]] = None
 
 
 class AssessmentRead(BaseModel):
@@ -72,6 +73,14 @@ class AssessmentRead(BaseModel):
     marks_reviewed_at: Optional[datetime] = None
     # Set when the question paper is entered by hand (T2.5)
     qp_manual_started_at: Optional[datetime] = None
+    # Marks-only assessments: the COs it tests, chosen on the card (T4.1);
+    # needed before Generate. Empty for a question-paper assessment.
+    co_ids: list[UUID] = []
+    co_codes: list[str] = []
+    # Distinct students with uploaded marks (T4.2)
+    student_count: int = 0
+    # Average of calculated CO %; None / null before Generate (T4.2)
+    co_percentage: Optional[JsonDecimal] = None
 
 
 class AssessmentsFromCoursePolicyResult(BaseModel):

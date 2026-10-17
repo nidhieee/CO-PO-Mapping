@@ -170,25 +170,6 @@ def reopen_questions(assessment_id: UUID, db: Session = Depends(get_db), user: U
     return assessment_service.get_assessment(db, user, assessment_id)
 
 
-@router.post(
-    "/assessments/{assessment_id}/questions/start-manual", response_model=AssessmentRead,
-    summary="Start entering the question paper by hand",
-    description=(
-        "Gives the assessment an empty DRAFT question set to fill in with "
-        "`POST …/questions/manual` and the other edit endpoints. 409 \"Verify the course policy "
-        "first.\" until the class's course policy is verified; 409 if the paper is verified, has "
-        "questions, or is being extracted. Starting twice changes nothing. Owner or admin; anyone "
-        "else 404. Audited as qp.manual_create (T2.5)."
-    ),
-)
-def start_manual_question_paper(
-    assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)
-) -> AssessmentRead:
-    question_service.start_manual_question_paper(db, user, assessment_id)
-    db.commit()
-    return assessment_service.get_assessment(db, user, assessment_id)
-
-
 @router.get(
     "/assessments/{assessment_id}/questions/unlock-impact", response_model=UnlockImpact,
     summary="What unlocking the question paper would delete (admin)",

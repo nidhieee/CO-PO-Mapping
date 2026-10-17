@@ -5,9 +5,8 @@ import { Button } from "@/components/shared/Button";
 import { Input } from "@/components/shared/Input";
 import { Modal, ModalError } from "@/components/shared/Modal";
 import { Loader2 } from "lucide-react";
-import { DisplayNameChoice } from "@/components/shared/DisplayNameChoice";
 import { useData, type CourseFormData } from "@/components/providers/DataProvider";
-import { ABBREVIATION_MAX_LENGTH, type DisplayNameChoice as DisplayChoice } from "@/lib/displayName";
+import { ABBREVIATION_MAX_LENGTH } from "@/lib/displayName";
 import { ApiError } from "@/services/apiClient";
 import type { Course } from "@/types/dashboard";
 
@@ -39,7 +38,6 @@ function CourseModalContent({
   const { courses } = useData();
   const [courseName, setCourseName] = useState(initialData?.course_name ?? "");
   const [abbreviation, setAbbreviation] = useState(initialData?.abbreviation ?? "");
-  const [displayName, setDisplayName] = useState<DisplayChoice>(initialData?.display_name ?? "full");
   const [courseId, setCourseId] = useState(initialData?.course_code ?? "");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -67,7 +65,6 @@ function CourseModalContent({
         course_name: courseName.trim(),
         course_code: courseId.trim(),
         abbreviation: abbreviation.trim(),
-        display_name: displayName,
       });
       setSubmitting(false);
       onClose();
@@ -146,8 +143,6 @@ function CourseModalContent({
         }}
         placeholder="e.g. CS101"
       />
-
-      <DisplayNameChoice name="course-display-name" value={displayName} onChange={setDisplayName} />
     </Modal>
   );
 }

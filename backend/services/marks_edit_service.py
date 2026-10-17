@@ -16,8 +16,9 @@ are verified and locked…"):
                         student stays in the class).
 
 Audited as marks.edit / marks.student_add / marks.student_remove with counts
-and ids only: never a mark, a name or a SAP ID (DEC-43). Every service
-flushes only; the route commits.
+and ids only: never a mark, a name or a SAP ID (DEC-43). After a change the
+upload's import warnings are worked out again (T4.1), so a fixed problem no
+longer shows. Every service flushes only; the route commits.
 """
 
 from uuid import UUID
@@ -30,7 +31,7 @@ from modules.marks.marks_template import number_text
 from services import audit, marks_review_service, workflow
 from services.assessment_service import get_assessment
 from services.errors import ConflictError, InvalidInputError, NotFoundError
-from services.marks_template_service import _label, _mark, _marks_only_question, _paper
+from services.marks_template_service import _label, _mark, _marks_only_question, _paper, refresh_import_warnings
 
 NO_MARKS_MESSAGE = "Upload the marks first."
 
@@ -145,6 +146,7 @@ def edit_cells(db: Session, user: User, assessment_id: UUID, cells: list[dict]) 
             changed += 1
     db.flush()
     if changed:
+        refresh_import_warnings(db, assessment, upload)
         student_count = len({s.id for s, _, _, _ in planned})
         audit.record(
             db, user, "marks.edit", assessment,
@@ -180,6 +182,7 @@ def update_student(db: Session, user: User, assessment_id: UUID, student_id: UUI
             changed.append("name")
     db.flush()
     if changed:
+        refresh_import_warnings(db, assessment, upload)
         audit.record(
             db, user, "marks.edit", assessment,
             after={"marks_upload_id": upload.id, "student_id": student.id, "fields": changed},
@@ -225,6 +228,9 @@ def add_student(db: Session, user: User, assessment_id: UUID, data: dict) -> Stu
             assessment_id=assessment.id, class_id=assessment.class_id, marks=None, absent=False,
         ))
     db.flush()
+    from services.class_service import sync_class_strength_from_marks
+    sync_class_strength_from_marks(db, assessment.class_id)
+    refresh_import_warnings(db, assessment, upload)
     audit.record(
         db, user, "marks.student_add", assessment,
         after={"marks_upload_id": upload.id, "student_id": student.id, "new_student": new_student,
@@ -243,6 +249,9 @@ def remove_student(db: Session, user: User, assessment_id: UUID, student_id: UUI
     for row in rows:
         db.delete(row)
     db.flush()
+    from services.class_service import sync_class_strength_from_marks
+    sync_class_strength_from_marks(db, assessment.class_id)
+    refresh_import_warnings(db, assessment, upload)
     audit.record(
         db, user, "marks.student_remove", assessment,
         before={"marks_upload_id": upload.id, "student_id": student.id, "cells": len(rows)},

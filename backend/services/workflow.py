@@ -8,6 +8,8 @@ calculated from data a teacher has not verified.
     assessment (Project, Lab, ICA …: no question paper) the CP verified.
   * Generate needs the CP, the QP (not for marks-only) and the marks
     verified; the 409 lists what is missing in `error.details.missing`.
+  * The term-end exam (TEE) is not part of attainment: no marks template,
+    no marks, no Generate (409, T4.1b).
 
 And the other half of the lock (DEC-71): an admin unlock of a CP, QP or the
 marks deletes the attainment calculations and reports built on it, in the
@@ -22,13 +24,14 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from models import Assessment, AttainmentCalculation, CoursePolicy, Job, Report
+from models import Assessment, AssessmentCourseOutcome, AttainmentCalculation, CoursePolicy, Job, Report
 from models.course_policy import REVIEW_APPROVED
-from modules.cp.assessment_scheme import MARKS_ONLY_TYPES
+from modules.cp.assessment_scheme import MARKS_ONLY_TYPES, is_term_end
 from services.errors import ConflictError
 
 CP_FIRST_MESSAGE = "Verify the course policy first."
 QP_FIRST_MESSAGE = "Verify the question paper first."
+TERM_END_MESSAGE = "The term-end exam (TEE) is not part of attainment in AttainX, so it has no card."
 
 _MISSING_LABELS = {"course_policy": "course policy", "question_paper": "question paper", "marks": "marks"}
 
@@ -36,6 +39,35 @@ _MISSING_LABELS = {"course_policy": "course policy", "question_paper": "question
 def is_marks_only(assessment: Assessment) -> bool:
     """Marks-only assessments (Project, Lab Exam, ICA …) have no question paper."""
     return (assessment.type or "") in MARKS_ONLY_TYPES
+
+
+def is_term_end_assessment(assessment: Assessment) -> bool:
+    """The term-end exam (TEE / end-term / Final Exam, T4.1b, DEC-91)."""
+    return is_term_end(assessment.name, assessment.type)
+
+
+def is_ica_assessment(assessment: Assessment) -> bool:
+    """Internal Continuous Assessment (ICA) total rows never count in attainment."""
+    type_str = (assessment.type or "").strip().upper()
+    name_str = (assessment.name or "").strip().upper()
+    return type_str == "ICA" or name_str == "ICA" or "INTERNAL CONTINUOUS ASSESSMENT" in name_str
+
+
+def counts_in_attainment(assessment: Assessment) -> bool:
+    """Every assessment counts in class attainment except the TEE and ICA (DEC-92)."""
+    return not is_term_end_assessment(assessment) and not is_ica_assessment(assessment)
+
+
+def require_not_term_end(assessment: Assessment) -> None:
+    if is_term_end_assessment(assessment):
+        raise ConflictError(TERM_END_MESSAGE)
+
+
+def tested_co_ids(db: Session, assessment_id: UUID) -> list[UUID]:
+    """The COs a marks-only assessment tests (its card's "COs tested")."""
+    return list(db.scalars(
+        select(AssessmentCourseOutcome.co_id).where(AssessmentCourseOutcome.assessment_id == assessment_id)
+    ))
 
 
 def class_cp_verified(db: Session, class_id: UUID) -> bool:
@@ -51,7 +83,8 @@ def require_cp_verified(db: Session, class_id: UUID) -> None:
 
 
 def require_marks_upload_allowed(db: Session, assessment: Assessment) -> None:
-    """Before marks are uploaded or replaced."""
+    """Before marks are uploaded or replaced (and the template downloaded)."""
+    require_not_term_end(assessment)
     if is_marks_only(assessment):
         require_cp_verified(db, assessment.class_id)
     elif assessment.qp_review_status != REVIEW_APPROVED:
@@ -71,6 +104,7 @@ def missing_for_generate(db: Session, assessment: Assessment) -> list[str]:
 
 
 def require_ready_to_generate(db: Session, assessment: Assessment) -> None:
+    require_not_term_end(assessment)
     missing = missing_for_generate(db, assessment)
     if missing:
         labels = [_MISSING_LABELS[m] for m in missing]

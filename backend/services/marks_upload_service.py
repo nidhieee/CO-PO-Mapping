@@ -297,6 +297,8 @@ def process_and_persist_marks_upload(
     # New or replaced marks have not been verified by anyone yet (T2.4)
     marks_review_service.reset_marks_review(assessment)
     db.flush()
+    from services.class_service import sync_class_strength_from_marks
+    sync_class_strength_from_marks(db, assessment.class_id)
 
     # Counts only: never the marks themselves, never a student's name or id
     saved = f"{len(student_cache)} students, {persisted_mark_count} marks"
@@ -467,4 +469,6 @@ def delete_marks_upload(db: Session, user: User, marks_upload_id: UUID) -> None:
             "Cannot delete this marks upload while an Attainment "
             "Calculation still references it. Remove the calculation first."
         ) from exc
+    from services.class_service import sync_class_strength_from_marks
+    sync_class_strength_from_marks(db, assessment.class_id)
 

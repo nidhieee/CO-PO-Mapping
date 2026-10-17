@@ -2,7 +2,7 @@
 
 import { useEffect, useId, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ModalCloseButton } from "./ModalCloseButton";
 
@@ -14,13 +14,17 @@ const SIZES = {
   full: "w-[95vw] sm:w-[90vw] h-[90vh]", // review workspaces (question paper review)
 } as const;
 
-// Open dialogs, innermost last: Escape closes only the top one, so a confirm
-// opened from inside a larger dialog does not close both
 const openDialogs: string[] = [];
+
+function syncBodyScrollLock() {
+  if (typeof document === "undefined") return;
+  document.body.style.overflow = openDialogs.length > 0 ? "hidden" : "";
+}
 
 interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onBack?: () => void;
   title: string;
   subtitle?: string;
   /** Shown beside the title, e.g. a status badge */
@@ -50,6 +54,7 @@ interface ModalProps {
 export function Modal({
   isOpen,
   onClose,
+  onBack,
   title,
   subtitle,
   titleExtra,
@@ -63,22 +68,15 @@ export function Modal({
 }: ModalProps) {
   const titleId = useId();
 
-  // Lock page scrolling while open, restore on close
-  useEffect(() => {
-    if (!isOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isOpen]);
-
+  // Lock page scrolling while any modal is open, restore when all modals close
   useEffect(() => {
     if (!isOpen) return;
     openDialogs.push(titleId);
+    syncBodyScrollLock();
     return () => {
       const index = openDialogs.lastIndexOf(titleId);
       if (index >= 0) openDialogs.splice(index, 1);
+      syncBodyScrollLock();
     };
   }, [isOpen, titleId]);
 
@@ -132,17 +130,30 @@ export function Modal({
         )}
       >
         <div className="shrink-0 px-6 py-5 border-b border-border/20 bg-white flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h2
-                id={titleId}
-                className="text-lg font-semibold font-heading text-foreground leading-snug break-words"
+          <div className="flex items-center gap-3.5 min-w-0">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full font-medium transition-all duration-300 transform hover:-translate-y-0.5 hover:shadow-md bg-primary text-white shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary cursor-pointer shrink-0"
+                aria-label="Back"
+                title="Back"
               >
-                {title}
-              </h2>
-              {titleExtra}
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h2
+                  id={titleId}
+                  className="text-lg font-semibold font-heading text-foreground leading-snug break-words"
+                >
+                  {title}
+                </h2>
+                {titleExtra}
+              </div>
+              {subtitle && <p className="mt-0.5 text-sm text-gray-500">{subtitle}</p>}
             </div>
-            {subtitle && <p className="mt-0.5 text-sm text-gray-500">{subtitle}</p>}
           </div>
           <ModalCloseButton onClick={onClose} disabled={disableClose} />
         </div>

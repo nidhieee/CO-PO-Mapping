@@ -1,19 +1,28 @@
 import { apiGet, apiPost } from "./apiClient";
 
+/** One (leaf question, CO) result of a calculation (T4.1). */
 export interface QuestionAttainmentRead {
   id: string;
   question_id: string;
+  question_no: string | null;
+  display_order: number | null;
   co_id: string;
+  co_code: string | null;
   max_marks: number;
   threshold_marks: number;
+  /** Attempted: students with a number entered (blank and AB left out) */
   valid_student_count: number;
+  /** Attained: of those, marks >= 40% of the max */
   students_above_threshold: number;
-  attainment_percentage: number;
+  /** attained / attempted × 100, full precision; null when nobody attempted it */
+  attainment_percentage: number | null;
 }
 
+/** The assessment CO %: the average of its questions' %. */
 export interface COAttainmentRead {
   id: string;
   co_id: string;
+  co_code: string | null;
   attainment_percentage: number;
 }
 
@@ -45,6 +54,65 @@ export function listAttainmentCalculations(assessmentId: string): Promise<Attain
 
 export function getAttainmentCalculation(calculationId: string): Promise<AttainmentCalculationRead> {
   return apiGet<AttainmentCalculationRead>(`/api/v1/attainment-calculations/${calculationId}`);
+}
+
+/** A % for display: values are stored at full precision and rounded only here (2 decimals). */
+export function formatPercent(value: number | null | undefined): string {
+  if (value === null || value === undefined || Number.isNaN(value)) return "—";
+  return `${value.toFixed(2)}%`;
+}
+
+// ── Class attainment (T4.1): GET /classes/{id}/attainment ──
+
+export interface ClassCOContribution {
+  assessment_id: string;
+  name: string;
+  type: string | null;
+  percentage: number;
+  weight: number;
+  /** "course_policy" (marks in the scheme), "max_marks" or "paper_total" */
+  weight_source: string | null;
+}
+
+export interface ClassCOAttainment {
+  co_id: string;
+  code: string;
+  description: string | null;
+  /** Weighted average over the contributing assessments; null when none tests it */
+  percentage: number | null;
+  assessment_count: number;
+  contributions: ClassCOContribution[];
+}
+
+export interface ClassOutcomeAttainment {
+  id: string;
+  code: string;
+  description: string | null;
+  percentage: number | null;
+}
+
+export interface ClassAttainmentRead {
+  class_id: string;
+  threshold: number;
+  /** "Based on N of M assessments" (the TEE and ICA never count) */
+  assessments_total: number;
+  assessments_counted: number;
+  assessments: {
+    assessment_id: string;
+    name: string;
+    type: string | null;
+    slug: string;
+    generated: boolean;
+    weight: number | null;
+    weight_source: string | null;
+  }[];
+  course_outcomes: ClassCOAttainment[];
+  program_outcomes: ClassOutcomeAttainment[];
+  program_specific_outcomes: ClassOutcomeAttainment[];
+}
+
+export function getClassAttainment(classId: string): Promise<ClassAttainmentRead> {
+  return apiGet<ClassAttainmentRead>(`/api/v1/classes/${classId}/attainment`);
 }
 
 /** The backend only returns per-CO attainment percentages — there is no

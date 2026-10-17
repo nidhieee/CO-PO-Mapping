@@ -10,6 +10,9 @@ one component per assessment card:
 `total_marks` is the raw maximum marks. When the scheme scales a component
 (e.g. "100 marks scaled down to 50") the scaled value goes in
 `scaled_marks`, never in `total_marks`.
+
+Every row makes its card(s) except the term-end exam (TEE / end-term /
+Final Exam): it is not part of attainment and never gets a card (T4.1b).
 """
 
 import difflib
@@ -21,10 +24,25 @@ from typing import Any, Optional
 QUESTION_PAPER_TYPES = ("Mid-Term", "Quiz", "Final Exam")
 MARKS_ONLY_TYPES = (
     "Project", "Assignment", "Lab Exam", "Presentation", "Research",
-    "Tutorial", "Practical", "Class Participation", "ICA",
+    "Tutorial", "Practical", "Class Participation",
 )
 ALLOWED_TYPES = QUESTION_PAPER_TYPES + MARKS_ONLY_TYPES
 FALLBACK_TYPE = "Mid-Term"
+
+# The term-end exam (TEE): no card, no marks, never in attainment (T4.1b)
+TERM_END_TYPE = "Final Exam"
+_TERM_END_NAME_RE = re.compile(
+    r"\btee\b|\bese\b|term[\s-]*end|end[\s-]*(?:sem(?:ester)?|term)\b|semester[\s-]*end|"
+    r"final\s*(?:exam|examination|assessment)\b|university\s*exam",
+    re.IGNORECASE,
+)
+
+
+def is_term_end(name: Optional[str], assessment_type: Optional[str] = None) -> bool:
+    """The term-end exam: type Final Exam, or a name such as "TEE",
+    "Term End Examination (TEE)", "End Term", "End Sem" or "Final Exam"."""
+    return assessment_type == TERM_END_TYPE or bool(_TERM_END_NAME_RE.search(name or ""))
+
 
 NO_SCHEME_WARNING = (
     "No assessment scheme found in the course policy — add assessments manually"
@@ -33,7 +51,6 @@ NO_SCHEME_WARNING = (
 # First match wins, so the more specific rules come first ("Lab Exam + Viva"
 # must not fall through to the generic "exam" rule).
 _TYPE_RULES: list[tuple[str, str]] = [
-    (r"\b(?:grand\s+)?total\b|\bica\b|internal\s+continuous\s+assessment|(?:internal|continuous)\s+assessment\b", "ICA"),
     (r"participation|attendance", "Class Participation"),
     (r"quiz", "Quiz"),
     (r"project", "Project"),
@@ -151,6 +168,7 @@ def _split_names(name: str, raw: Optional[Decimal], rules: str) -> list[str]:
 def build_assessment_components(scheme: Any) -> tuple[list[dict], list[str]]:
     """Returns (components, skipped) for a CP's assessment_scheme.
 
+    The term-end exam (TEE) rows make no card; their names are in `skipped`.
     An empty or unreadable scheme yields ([], []). `skipped` lists scheme
     rows deliberately not turned into cards (totals such as "ICA")."""
     if not isinstance(scheme, list):
@@ -166,6 +184,9 @@ def build_assessment_components(scheme: Any) -> tuple[list[dict], list[str]]:
         name = str(item.get("assessment_type") or item.get("tool") or item.get("name") or "").strip()
         if not name:
             continue
+        if _AGGREGATE_RE.match(name):
+            skipped.append(name)
+            continue
         weightage = str(item.get("weightage") or item.get("marks") or "")
         rules = str(item.get("rules") or "")
         raw, scaled = _parse_marks(weightage, rules)
@@ -174,6 +195,10 @@ def build_assessment_components(scheme: Any) -> tuple[list[dict], list[str]]:
             assessment_type, flagged = explicit_type, False
         else:
             assessment_type, flagged = map_assessment_type(name)
+
+        if is_term_end(name, assessment_type):
+            skipped.append(name)
+            continue
 
         names = _split_names(name, raw, rules)
         split = len(names) > 1

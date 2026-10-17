@@ -429,7 +429,7 @@ def test_entries_survive_deleting_the_class_and_the_course(
     cls, assessment = workspace.cls, workspace.assessment
     class_id, course_id, assessment_id = cls.id, cls.course_id, assessment.id
     before_delete = {e.id for e in _entries(db_session, class_id=class_id)}
-    assert {e.action for e in _entries(db_session, class_id=class_id)} == {"cp.upload", "qp.extract"}
+    assert {e.action for e in _entries(db_session, class_id=class_id)} == {"cp.upload", "course.update", "qp.extract"}
 
     assert client.delete(f"/api/v1/classes/{class_id}").status_code == 204
     assert db_session.get(Class, class_id) is None and db_session.get(Assessment, assessment_id) is None
@@ -440,7 +440,7 @@ def test_entries_survive_deleting_the_class_and_the_course(
     assert client.delete(f"/api/v1/courses/{course_id}").status_code == 204
     assert db_session.get(Course, course_id) is None
     survived = _entries(db_session, course_id=course_id)
-    assert [e.action for e in survived] == ["cp.upload", "qp.extract", "class.delete", "course.delete"]
+    assert [e.action for e in survived] == ["course.update", "cp.upload", "qp.extract", "class.delete", "course.delete"]
     assert _entries(db_session, entity_id=assessment_id)[0].action == "qp.extract"
 
     # The class is gone, so its own history endpoint is too; the admin log still has it
@@ -448,7 +448,7 @@ def test_entries_survive_deleting_the_class_and_the_course(
     admin = client_for(make_user(db_session, role="ADMIN", full_name="Admin"))
     listed = admin.get("/api/v1/audit", params={"course": str(course_id)}).json()
     assert [item["action"] for item in listed["items"]] == [
-        "course.delete", "class.delete", "qp.extract", "cp.upload",
+        "course.delete", "class.delete", "qp.extract", "cp.upload", "course.update",
     ]
 
 
@@ -540,7 +540,7 @@ def test_other_faculty_get_404_on_a_class_and_assessment_audit(
     for reader in (client, admin):
         page = reader.get(f"/api/v1/classes/{cls.id}/audit")
         assert page.status_code == 200
-        assert [item["action"] for item in page.json()["items"]] == ["qp.extract", "cp.upload"]
+        assert [item["action"] for item in page.json()["items"]] == ["qp.extract", "cp.upload", "course.update"]
     # The owner is not an admin: the whole log is not theirs to read
     assert client.get("/api/v1/audit").status_code == 404
 
@@ -562,16 +562,16 @@ def test_class_and_assessment_audit_are_newest_first_and_paginated(
     assert newest["actor_email"] == default_user.email
     assert newest["summary"] == f"Updated assessment {assessment.name}: total_marks"
 
-    # The class's history also has what happened to the class itself: 5 entries, 2 per page
+    # The class's history also has what happened to the class itself: 6 entries, 2 per page
     seen, before = [], None
-    for expected_size in (2, 2, 1):
+    for expected_size in (2, 2, 2):
         params = {"limit": 2, **({"before": before} if before else {})}
         page = client.get(f"/api/v1/classes/{cls.id}/audit", params=params).json()
         assert len(page["items"]) == expected_size
         seen += [item["action"] for item in page["items"]]
         before = page["next_before"]
     assert before is None
-    assert seen == ["assessment.update"] * 3 + ["qp.extract", "cp.upload"]
+    assert seen == ["assessment.update"] * 3 + ["qp.extract", "cp.upload", "course.update"]
     times = [item["occurred_at"] for item in client.get(f"/api/v1/classes/{cls.id}/audit").json()["items"]]
     assert times == sorted(times, reverse=True)
 

@@ -21,7 +21,7 @@ export interface Assessment {
    * of the latest calculation's per-CO attainment percentages). Stays 0
    * ("not yet generated") on the grid until the assessment's workspace has
    * actually run a calculation — see docs/backend code needed.md. */
-  coAttainment: number;
+  coAttainment: number | null;
   questionCount?: number;
   studentCount: number;
   lastUpdated?: string;
@@ -35,6 +35,9 @@ export interface Assessment {
   scaledMarks?: number | null;
   /** How the card was derived from the CP (scaling, split, guessed type). */
   sourceNote?: string | null;
+  /** Marks-only assessments: the COs it tests ("COs tested", T4.1), ids and codes. */
+  coIds?: string[];
+  coCodes?: string[];
 }
 
 export interface CreateFromPolicyOutcome {

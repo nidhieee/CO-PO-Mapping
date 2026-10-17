@@ -79,7 +79,9 @@ export function AssessmentCard({
           </div>
           <div className="flex items-center text-sm text-muted-foreground">
             <Target className="mr-2 h-4 w-4 shrink-0 text-green-600" />
-            <span className="text-green-700 font-medium">CO: {assessment.coAttainment}%</span>
+            <span className="text-green-700 font-medium">
+              CO: {assessment.coAttainment != null ? `${assessment.coAttainment}%` : "—"}
+            </span>
           </div>
           <div className="flex items-center text-sm text-muted-foreground">
             <Users className="mr-2 h-4 w-4 shrink-0 text-[#1e293b]" />

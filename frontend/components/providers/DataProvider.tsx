@@ -15,6 +15,7 @@ import type { ClassRead } from "@/services/classes";
 import type { AssessmentRead } from "@/services/assessments";
 import { cpJobResult, isJobFinished, type CpJobResult } from "@/services/jobs";
 import { getJobSnapshot, watchJob } from "@/hooks/useJob";
+import { isMarksOnlyType } from "@/constants/assessmentTypes";
 
 function isoDatePart(iso: string | null | undefined): string {
   return iso ? iso.slice(0, 10) : "";
@@ -29,7 +30,6 @@ function mapCourse(c: CourseRead): Course {
     course_code: c.code,
     course_name: c.name,
     abbreviation: c.abbreviation || "",
-    display_name: c.display_name || "full",
     course_slug: c.slug,
     semester: "",
     number_of_classes: c.class_count,
@@ -45,22 +45,18 @@ function mapClass(c: ClassRead): ClassEntry {
     course_id: c.course_id,
     class_name: c.class_name,
     abbreviation: c.abbreviation || "",
-    display_name: c.display_name || "full",
     class_slug: c.slug,
     division: c.division || "",
     branch: c.branch || "",
     semester: c.semester ? Number(c.semester) || 0 : 0,
-    student_strength: c.strength ?? 0,
+    student_strength: (c.student_count !== undefined && c.student_count !== null) ? c.student_count : (c.strength ?? 0),
     academic_year: c.academic_year,
     setup_status: c.setup_status || "active",
     last_updated: isoDatePart(c.updated_at),
   };
 }
 
-/** coAttainment/studentCount stay 0 ("not yet generated") here by design —
- * see the plan's "Documented scope boundary: dashboard/grid-level
- * attainment data". Real numbers are fetched once the assessment's own
- * workspace is opened. */
+/** Map backend assessment to frontend model (T4.2: student_count and co_percentage). */
 function mapAssessment(a: AssessmentRead): Assessment {
   return {
     id: a.id,
@@ -69,14 +65,16 @@ function mapAssessment(a: AssessmentRead): Assessment {
     name: a.name,
     type: a.type || "Mid-Term",
     totalMarks: a.total_marks ?? 0,
-    coAttainment: 0,
-    studentCount: 0,
+    coAttainment: a.co_percentage != null ? Number(a.co_percentage) : null,
+    studentCount: a.student_count ?? 0,
     lastUpdated: isoDatePart(a.updated_at),
     date: a.date,
     status: a.status,
     source: a.source,
     scaledMarks: a.scaled_marks,
     sourceNote: a.source_note,
+    coIds: a.co_ids ?? [],
+    coCodes: a.co_codes ?? [],
   };
 }
 
@@ -103,7 +101,6 @@ export interface CourseFormData {
   course_name: string;
   course_code: string;
   abbreviation: string;
-  display_name: "full" | "abbreviation";
 }
 
 export interface DataContextType {
@@ -148,6 +145,10 @@ export interface DataContextType {
   refreshCourse: (courseId: string, classId?: string) => Promise<void>;
   /** Loads everything from the backend again. */
   reload: () => void;
+  /** Bumped whenever an attainment result may have changed (Generate,
+   * replace, unlock, COs tested): the class attainment reloads (T4.1). */
+  attainmentVersion: number;
+  refreshAttainment: () => void;
 }
 
 const DataContext = createContext<DataContextType | null>(null);
@@ -174,6 +175,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const reload = useCallback(() => setReloadToken((token) => token + 1), []);
+  const [attainmentVersion, setAttainmentVersion] = useState(0);
+  const refreshAttainment = useCallback(() => setAttainmentVersion((v) => v + 1), []);
 
   // Initial load (and every reload()): courses -> classes per course (parallel) -> assessments
   // per class (parallel). Eager/all-at-once, mirroring the previous mock
@@ -315,7 +318,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       code: data.course_code,
       name: data.course_name,
       abbreviation: data.abbreviation,
-      display_name: data.display_name,
     });
     const mapped = mapCourse(created);
     setCourses((prev) => [mapped, ...prev]);
@@ -338,7 +340,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       code: data.course_code,
       name: data.course_name,
       abbreviation: data.abbreviation,
-      display_name: data.display_name,
     });
     const mapped = mapCourse(updated);
     setCourses((prev) => prev.map((c) => (c.id === courseId ? mapped : c)));
@@ -382,7 +383,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       academic_year: cls.academic_year,
       class_name: cls.class_name,
       abbreviation: cls.abbreviation,
-      display_name: cls.display_name,
       division: cls.division || null,
       branch: cls.branch || null,
       semester: cls.semester ? String(cls.semester) : null,
@@ -416,7 +416,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const updated = await classesApi.updateClass(cls.id, {
       class_name: cls.class_name,
       abbreviation: cls.abbreviation,
-      display_name: cls.display_name,
       division: cls.division || null,
       branch: cls.branch || null,
       semester: cls.semester ? String(cls.semester) : null,
@@ -489,7 +488,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       type: assessment.type,
       totalMarks: assessment.totalMarks,
       date: assessment.date || null,
+      // Only a marks-only assessment takes its COs on the card (T4.1)
+      ...(isMarksOnlyType(assessment.type) && assessment.coIds ? { coIds: assessment.coIds } : {}),
     });
+    // Changing the COs tested drops that assessment's result: the class attainment follows
+    setAttainmentVersion((v) => v + 1);
     // coAttainment/studentCount/questionCount have no backend field (see
     // the plan's documented scope boundary) — preserve whatever the caller
     // passed in `assessment` (EditAssessmentModal may have deliberately
@@ -527,7 +530,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       academic_year: cls.academic_year || "",
       class_name: cls.class_name || "",
       abbreviation: cls.abbreviation || "",
-      display_name: cls.display_name || "full",
       division: cls.division || null,
       branch: cls.branch || null,
       semester: cls.semester ? String(cls.semester) : null,
@@ -688,6 +690,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         resetClassData,
         refreshCourse,
         reload,
+        attainmentVersion,
+        refreshAttainment,
       }}
     >
       {children}

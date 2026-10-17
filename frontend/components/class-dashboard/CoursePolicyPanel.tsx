@@ -2,9 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
-  PencilLine,
   X,
   FileText,
   AlertCircle,
@@ -47,9 +45,7 @@ export function CoursePolicyPanel({
   classSlug,
 }: CoursePolicyPanelProps) {
   const { classes } = useData();
-  const router = useRouter();
-  // "Enter manually" (T2.5): creating the empty course policy
-  const [startingManual, setStartingManual] = useState(false);
+
 
   const [policy, setPolicy] = useState<CoursePolicySummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -230,28 +226,6 @@ export function CoursePolicyPanel({
     setUploadModalOpen(true);
   };
 
-  /** "Enter manually" (T2.5, DEC-73): an empty course policy, filled in on the review page. */
-  const handleEnterManually = async () => {
-    setStartingManual(true);
-    setError(null);
-    try {
-      await classesApi.createManualCoursePolicy(classId);
-      cpJob.forget();
-      router.push(coursePolicyReviewPath(courseSlug, classSlug));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not start the course policy.");
-    } finally {
-      setStartingManual(false);
-    }
-  };
-
-  const manualButton = (
-    <Button variant="outline" size="sm" onClick={() => void handleEnterManually()} disabled={startingManual} className="bg-white">
-      {startingManual ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
-      Enter manually
-    </Button>
-  );
-
   const formatDate = (isoString: string) => {
     if (!isoString) return "—";
     try {
@@ -344,7 +318,6 @@ export function CoursePolicyPanel({
                 Upload again
               </Button>
             )}
-            {!policy && manualButton}
             <Button variant="ghost" size="sm" onClick={() => void cpJob.dismiss()}>
               <X className="h-4 w-4" />
               Dismiss
@@ -421,13 +394,12 @@ export function CoursePolicyPanel({
         </div>
       ) : (
         <div className="py-6 text-center text-slate-500 text-sm space-y-3">
-          <p>No Course Policy for this class yet. Upload its PDF, or enter it by hand on the review page.</p>
+          <p>No Course Policy for this class yet. Upload its PDF.</p>
           <div className="flex flex-wrap items-center justify-center gap-2">
             <Button variant="primary" size="sm" onClick={handleUpload} disabled={extracting}>
               <UploadCloud className="h-4 w-4" />
               Upload course policy
             </Button>
-            {manualButton}
           </div>
         </div>
       )}

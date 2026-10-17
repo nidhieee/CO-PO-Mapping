@@ -44,21 +44,13 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
           
           <CardContextMenu>
             <button
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (onEdit) onEdit(course);
-              }}
+              onClick={handleEdit}
               className="w-full flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 hover:text-foreground transition-colors cursor-pointer text-left"
             >
               <Edit2 className="h-4 w-4" /> Edit
             </button>
             <button
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                if (onDelete) onDelete(course);
-              }}
+              onClick={handleDelete}
               className="w-full flex items-center gap-2 px-3 py-2 text-sm text-primary hover:bg-primary/10 transition-colors cursor-pointer text-left"
             >
               <Trash2 className="h-4 w-4" /> Delete
@@ -75,12 +67,21 @@ export function CourseCard({ course, onEdit, onDelete }: CourseCardProps) {
         )}
 
         {/* Meta row */}
-        <div className="mt-auto pt-5 flex items-center gap-1.5 text-sm font-medium text-gray-700 font-body">
-          <Users className="h-4 w-4 text-gray-500" />
-          <span>
-            {course.number_of_classes}{" "}
-            {course.number_of_classes === 1 ? "Class" : "Classes"}
-          </span>
+        <div className="mt-auto pt-5 flex items-center gap-3 text-sm font-medium text-gray-600 font-body">
+          <div className="flex items-center gap-1.5">
+            <span>
+              {course.number_of_classes}{" "}
+              {course.number_of_classes === 1 ? "Class" : "Classes"}
+            </span>
+          </div>
+          <span className="text-gray-300">•</span>
+          <div className="flex items-center gap-1.5">
+            <Users className="h-4 w-4 text-gray-400" />
+            <span>
+              {course.student_count ?? 0}{" "}
+              {(course.student_count ?? 0) === 1 ? "Student" : "Students"}
+            </span>
+          </div>
         </div>
       </Link>
     </Card>

@@ -8,7 +8,6 @@ import {
   UploadCloud,
   ArrowRight,
   RotateCcw,
-  PencilLine,
   X,
 } from "lucide-react";
 import { Button } from "@/components/shared/Button";
@@ -22,10 +21,8 @@ import { outcomeFromCpResult, useData } from "@/components/providers/DataProvide
 import { useClassPolicyJob } from "@/hooks/useClassPolicyJob";
 import { CP_JOB_STEPS, cpJobResult } from "@/services/jobs";
 import { ApiError, isAiUnavailable } from "@/services/apiClient";
-import { classPath, coursePolicyReviewPath } from "@/lib/routes";
-import { createManualCoursePolicy } from "@/services/classes";
-import { DisplayNameChoice } from "@/components/shared/DisplayNameChoice";
-import { ABBREVIATION_MAX_LENGTH, type DisplayNameChoice as DisplayChoice } from "@/lib/displayName";
+import { classPath } from "@/lib/routes";
+import { ABBREVIATION_MAX_LENGTH } from "@/lib/displayName";
 import { CreatedAssessmentsList } from "@/components/class-dashboard/CreatedAssessmentsList";
 
 interface AddClassModalProps {
@@ -68,7 +65,7 @@ export function AddClassModal({
   initialStep = 1,
 }: AddClassModalProps) {
   const router = useRouter();
-  const { classes, createDraftClass, updateClass, deleteClass, refreshCourse } = useData();
+  const { classes, createDraftClass, updateClass, deleteClass } = useData();
 
   // Wizard state: 1 = Class details, 2 = Course policy
   const [step, setStep] = useState<1 | 2>(initialStep);
@@ -77,7 +74,6 @@ export function AddClassModal({
   // Step 1: Form state - all start EMPTY
   const [className, setClassName] = useState("");
   const [abbreviation, setAbbreviation] = useState("");
-  const [displayName, setDisplayName] = useState<DisplayChoice>("full");
   const [strength, setStrength] = useState("");
   const [academicYear, setAcademicYear] = useState("");
   const [semester, setSemester] = useState("");
@@ -92,8 +88,7 @@ export function AddClassModal({
   const [uploadError, setUploadError] = useState<string | null>(null);
   // The upload was refused because Ollama is not running / the model is missing (HTTP 503)
   const [aiUnavailable, setAiUnavailable] = useState(false);
-  // "Enter manually" (T2.5): creating the empty course policy
-  const [startingManual, setStartingManual] = useState(false);
+
 
   // Step 2: the background extraction job of this draft class. Also picks up
   // a job that was already running when the dialog was opened again.
@@ -116,7 +111,6 @@ export function AddClassModal({
   const resetForm = useCallback(() => {
     setClassName("");
     setAbbreviation("");
-    setDisplayName("full");
     setStrength("");
     setAcademicYear("");
     setSemester("");
@@ -142,7 +136,6 @@ export function AddClassModal({
       if (initialData) {
         setClassName(initialData.class_name || "");
         setAbbreviation(initialData.abbreviation || "");
-        setDisplayName(initialData.display_name || "full");
         setStrength(initialData.student_strength ? String(initialData.student_strength) : "");
         setAcademicYear(initialData.academic_year || "");
         setSemester(initialData.semester ? String(initialData.semester) : "");
@@ -207,7 +200,6 @@ export function AddClassModal({
           ...initialData,
           class_name: className.trim(),
           abbreviation: abbreviation.trim(),
-          display_name: displayName,
           division,
           branch: stream,
           semester: Number(semester),
@@ -235,7 +227,6 @@ export function AddClassModal({
           ...draftClass,
           class_name: className.trim(),
           abbreviation: abbreviation.trim(),
-          display_name: displayName,
           division,
           branch: stream,
           semester: Number(semester),
@@ -262,7 +253,6 @@ export function AddClassModal({
       const draft = await createDraftClass(courseId, {
         class_name: className.trim(),
         abbreviation: abbreviation.trim(),
-        display_name: displayName,
         division,
         branch: stream,
         semester: Number(semester),
@@ -317,7 +307,6 @@ export function AddClassModal({
           ...draftClass,
           class_name: className.trim(),
           abbreviation: draftAbbreviation,
-          display_name: displayName,
           division: division || "",
           branch: stream || "",
           semester: semester ? Number(semester) : 1,
@@ -328,7 +317,6 @@ export function AddClassModal({
         await createDraftClass(courseId, {
           class_name: className.trim(),
           abbreviation: draftAbbreviation,
-          display_name: displayName,
           division: division || "",
           branch: stream || "",
           semester: semester ? Number(semester) : 1,
@@ -387,27 +375,6 @@ export function AddClassModal({
     await cpJob.dismiss();
   };
 
-  /** "Enter manually" (T2.5, DEC-73): an empty course policy, filled in on the review page; the class becomes active. */
-  const handleEnterManually = async () => {
-    if (!draftClass) return;
-    setStartingManual(true);
-    setUploadError(null);
-    try {
-      await createManualCoursePolicy(draftClass.id);
-      const classSlug = draftClass.class_slug;
-      cpJob.forget();
-      await refreshCourse(courseId, draftClass.id).catch(() => {
-        // The page reads the class again when it opens
-      });
-      resetForm();
-      onClose();
-      if (classSlug) router.push(coursePolicyReviewPath(courseSlug, classSlug));
-    } catch (err) {
-      setUploadError(err instanceof ApiError ? err.message : "Could not start the course policy.");
-    } finally {
-      setStartingManual(false);
-    }
-  };
 
   const handleOpenClass = () => {
     const classSlug = draftClass?.class_slug;
@@ -479,9 +446,6 @@ export function AddClassModal({
     ) : (
       <>
         <div className="mr-auto flex items-center gap-3">
-          <Button type="button" variant="outline" onClick={() => setStep(1)}>
-            Back
-          </Button>
           <Button type="button" variant="ghost" onClick={handleCancelDraft} className="text-primary">
             Discard draft
           </Button>
@@ -494,10 +458,6 @@ export function AddClassModal({
                 Dismiss
               </Button>
             )}
-            <Button type="button" variant="outline" onClick={() => void handleEnterManually()} disabled={startingManual}>
-              {startingManual ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
-              Enter manually
-            </Button>
             <Button type="button" variant="outline" onClick={handleUploadAgain}>
               <UploadCloud className="h-4 w-4" />
               Upload again
@@ -511,11 +471,6 @@ export function AddClassModal({
             )}
           </>
         ) : (
-          <>
-          <Button type="button" variant="outline" onClick={() => void handleEnterManually()} disabled={startingManual}>
-            {startingManual ? <Loader2 className="h-4 w-4 animate-spin" /> : <PencilLine className="h-4 w-4" />}
-            Enter manually
-          </Button>
           <Button
             type="button"
             variant="primary"
@@ -525,7 +480,6 @@ export function AddClassModal({
             <UploadCloud className="h-4 w-4" />
             Extract &amp; Activate Class
           </Button>
-          </>
         )}
       </>
     );
@@ -534,6 +488,7 @@ export function AddClassModal({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
+      onBack={step === 2 && !extracting && !outcome ? () => setStep(1) : undefined}
       title={title}
       subtitle={subtitle}
       size="md"
@@ -571,8 +526,6 @@ export function AddClassModal({
             }}
             error={errors.abbreviation || undefined}
           />
-
-          <DisplayNameChoice name="class-display-name" value={displayName} onChange={setDisplayName} />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -679,7 +632,7 @@ export function AddClassModal({
             />
             <p className="text-xs text-gray-500">
               Class &ldquo;{draftClass?.class_name}&rdquo; remains in draft state until a Course Policy is
-              extracted or entered manually. This failure stays listed until you dismiss it.
+              extracted. This failure stays listed until you dismiss it.
             </p>
           </>
         ) : (
@@ -690,8 +643,7 @@ export function AddClassModal({
               </p>
               <p>
                 Upload the Course Policy PDF for this class. Once extracted successfully, the class
-                becomes active and ready for assessments. No PDF, or it cannot be read? Choose
-                &ldquo;Enter manually&rdquo; and type it in on the review page.
+                becomes active and ready for assessments.
               </p>
             </div>
 
