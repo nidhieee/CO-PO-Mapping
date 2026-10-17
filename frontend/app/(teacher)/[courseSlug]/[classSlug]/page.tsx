@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ClassInfo } from "@/components/class-dashboard/ClassInfo";
 import { CoursePolicyPanel } from "@/components/class-dashboard/CoursePolicyPanel";
-import { ChartsSection } from "@/components/class-dashboard/ChartsSection";
+import { AttainmentSection } from "@/components/class-dashboard/AttainmentSection";
 import { AssessmentGrid, Assessment } from "@/components/class-dashboard/AssessmentGrid";
 import { Loader } from "@/components/class-dashboard/Loader";
 import { LoadErrorBanner } from "@/components/shared/LoadErrorBanner";
@@ -138,7 +138,7 @@ export default function ClassDashboardPage({
           }
         />
 
-        <ChartsSection />
+        {classId && <AttainmentSection classId={classId} />}
 
         {classId && <HistoryPanel scope="class" id={classId} />}
       </div>

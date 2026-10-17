@@ -141,6 +141,7 @@ def _cell(ws, row, col, value=None, font=NORMAL_FONT, fill=None, align=CENTER, b
 
 
 _STRENGTH_INT_TO_FILL = {1: LOW_FILL, 2: MED_FILL, 3: HIGH_FILL}
+_STRENGTH_INT_TO_LETTER = {1: "L", 2: "M", 3: "H"}
 
 
 def _strength_fill(value):
@@ -148,6 +149,13 @@ def _strength_fill(value):
     if strength is None:
         return None
     return _STRENGTH_INT_TO_FILL[strength]
+
+
+def _strength_letter(value):
+    strength = normalize_strength(value)
+    if strength is None:
+        return ""
+    return _STRENGTH_INT_TO_LETTER.get(strength, "")
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -250,7 +258,7 @@ def _write_mapping_sheet(wb: Workbook, context: Optional[Union[ReportContext, di
         row_map = co_so_mapping.get(co_id, {}) if isinstance(co_so_mapping, dict) else {}
         for j, so_id in enumerate(so_ids):
             val = row_map.get(so_id, "")
-            c = _cell(ws, i, map_col_start + 1 + j, val, font=NORMAL_FONT, fill=VALUE_FILL)
+            c = _cell(ws, i, map_col_start + 1 + j, _strength_letter(val), font=NORMAL_FONT, fill=VALUE_FILL)
             f = _strength_fill(val)
             if f:
                 c.fill = f
@@ -277,13 +285,13 @@ def _write_mapping_sheet(wb: Workbook, context: Optional[Union[ReportContext, di
         row_map = co_po_mapping.get(co_id, {}) if isinstance(co_po_mapping, dict) else {}
         for j, po_id in enumerate(po_ids):
             val = row_map.get(po_id, "")
-            c = _cell(ws, row, map_col_start + 1 + j, val, font=NORMAL_FONT, fill=VALUE_FILL)
+            c = _cell(ws, row, map_col_start + 1 + j, _strength_letter(val), font=NORMAL_FONT, fill=VALUE_FILL)
             f = _strength_fill(val)
             if f:
                 c.fill = f
 
     legend_row = map2_header_row + 1 + len(co_ids) + 1
-    _cell(ws, legend_row, map_col_start, "Yellow-Low, Green-Medium, Blue-High Mapping", font=NORMAL_FONT, border=None, align=Alignment(horizontal="left"))
+    _cell(ws, legend_row, map_col_start, "Yellow-Low (1), Green-Medium (2), Blue-High (3) Mapping", font=NORMAL_FONT, border=None, align=Alignment(horizontal="left"))
 
     ws.column_dimensions["A"].width = 10
     ws.column_dimensions["B"].width = 60

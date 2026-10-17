@@ -29,6 +29,8 @@ from models import (
     AttainmentCalculation,
     COAttainment,
     COPOMapping,
+    Class,
+    Course,
     CourseOutcome,
     CoursePolicy,
     Document,
@@ -44,7 +46,9 @@ from models import (
     User,
 )
 from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
-from modules.cp.assessment_scheme import build_assessment_components
+from modules.cp.assessment_scheme import (
+    TERM_END_TYPE, _parse_marks, build_assessment_components, is_term_end, map_assessment_type,
+)
 from modules.cp.cp_service import process_cp
 from services import access, assessment_service, audit, llm_health, provenance, review_validation
 from services.class_service import get_class
@@ -57,6 +61,70 @@ REPORTS_DIR = Path(os.environ.get("REPORTS_DIR", str(_DEFAULT_REPORTS_DIR))).res
 
 def _report_path(report_id: UUID) -> Path:
     return REPORTS_DIR / f"{report_id}.xlsx"
+
+
+def _sync_course_name_and_code(
+    db: Session,
+    user: User,
+    course: Course,
+    name: Optional[str],
+    code: Optional[str],
+    class_id: UUID,
+) -> Optional[str]:
+    """Overwrites course name and code with CP values (same transaction,
+    audited course.update, slug follows automatically).
+    If CP course_code is already used by another course belonging to the
+    same owner, keeps existing code, overwrites name, and returns warning."""
+    if not isinstance(course, Course):
+        return None
+
+    name_clean = (name or "").strip()
+    code_clean = (code or "").strip()
+
+    fields_to_update: dict[str, str] = {}
+    warning: Optional[str] = None
+
+    if name_clean and name_clean != course.name:
+        fields_to_update["name"] = name_clean
+
+    if code_clean and code_clean != course.code:
+        taken = (
+            db.scalar(
+                select(Course.id).where(
+                    Course.owner_id == course.owner_id,
+                    Course.code == code_clean,
+                    Course.id != course.id,
+                ).limit(1)
+            )
+            if course.owner_id is not None
+            else None
+        )
+        if taken is not None:
+            warning = (
+                f"Course code '{code_clean}' from Course Policy is already used by another course. "
+                f"Kept existing code '{course.code}'."
+            )
+        else:
+            fields_to_update["code"] = code_clean
+
+    if fields_to_update:
+        before, after = audit.changes(course, fields_to_update)
+        for key, value in fields_to_update.items():
+            setattr(course, key, value)
+        db.flush()
+        if after:
+            audit.record(
+                db,
+                user,
+                "course.update",
+                course,
+                before=before,
+                after={**after, "slug": course.slug},
+                class_id=class_id,
+                summary=f"Updated course from course policy: {', '.join(after)}",
+            )
+
+    return warning
 
 
 def get_replace_impact(db: Session, user: User, class_id: UUID) -> dict[str, int]:
@@ -272,9 +340,23 @@ def persist_course_policy(
         )
         academic_year_notice = cp_year
 
+    course = db.get(Course, klass.course_id)
+    duplicate_code_warning = None
+    if course is not None:
+        duplicate_code_warning = _sync_course_name_and_code(
+            db,
+            user,
+            course=course,
+            name=metadata.get("course_name"),
+            code=metadata.get("course_code"),
+            class_id=class_id,
+        )
+
     raw_extraction = dict(cp_parsed)
     if academic_year_notice:
         raw_extraction["academic_year_updated"] = academic_year_notice
+    if duplicate_code_warning:
+        raw_extraction["duplicate_code_warning"] = duplicate_code_warning
 
     policy = CoursePolicy(
         class_id=class_id,
@@ -296,6 +378,8 @@ def persist_course_policy(
     )
     if academic_year_notice:
         policy.academic_year_updated = academic_year_notice
+    if duplicate_code_warning:
+        policy.duplicate_code_warning = duplicate_code_warning
     db.add(policy)
     db.flush()
 
@@ -493,6 +577,7 @@ def get_course_policy(db: Session, user: User, course_policy_id: UUID) -> Course
     policy.is_active = True
     policy.assessment_scheme_rows = scheme_rows(policy.assessment_scheme)
     policy.academic_year_updated = getattr(policy, "academic_year_updated", None) or (policy.raw_extraction or {}).get("academic_year_updated")
+    policy.duplicate_code_warning = getattr(policy, "duplicate_code_warning", None) or (policy.raw_extraction or {}).get("duplicate_code_warning")
     policy.assessment_warning = getattr(policy, "assessment_warning", None) or (policy.raw_extraction or {}).get("assessment_warning")
     return policy
 
@@ -508,12 +593,21 @@ def scheme_rows(scheme) -> list[dict]:
         components, skipped = build_assessment_components([item]) if isinstance(item, dict) else ([], [])
         first = components[0] if components else {}
         explicit_type = item.get("type") if isinstance(item, dict) else None
+        row_type = explicit_type or first.get("type")
+        name = str(item.get("assessment_type") or "") if isinstance(item, dict) else ""
+        # The TEE gets no card and is not in attainment (T4.1b, DEC-91)
+        term_end = is_term_end(name, row_type or (map_assessment_type(name)[0] if name else None))
+        if term_end and not components:
+            # No card, but the row's marks are still shown
+            raw, scaled = _parse_marks(str(item.get("weightage") or ""), str(item.get("rules") or ""))
+            first = {"total_marks": raw, "scaled_marks": scaled}
         rows.append({
-            "type": explicit_type or first.get("type"),
+            "type": row_type or (TERM_END_TYPE if term_end else None),
             "total_marks": first.get("total_marks"),
             "scaled_marks": first.get("scaled_marks"),
             "cards": len(components),
-            "is_total": bool(skipped),
+            "in_attainment": not term_end,
+            "is_total": bool(skipped) and not term_end,
             "note": first.get("note"),
         })
     return rows
@@ -532,6 +626,24 @@ def approve_course_policy(db: Session, user: User, course_policy_id: UUID) -> Co
             review_validation.blocking_message(errors, "course policy"), details={"errors": errors}
         )
     was = policy.review_status
+    klass = db.get(Class, policy.class_id) if getattr(policy, "class_id", None) else None
+    course = db.get(Course, klass.course_id) if klass else None
+    duplicate_warning = None
+    if course is not None:
+        duplicate_warning = _sync_course_name_and_code(
+            db,
+            user,
+            course=course,
+            name=policy.course_name,
+            code=policy.course_code,
+            class_id=policy.class_id,
+        )
+        if duplicate_warning:
+            raw = dict(policy.raw_extraction or {})
+            raw["duplicate_code_warning"] = duplicate_warning
+            policy.raw_extraction = raw
+            policy.duplicate_code_warning = duplicate_warning
+
     policy.review_status = REVIEW_APPROVED
     policy.reviewed_by = user.id
     policy.reviewed_at = datetime.now(timezone.utc)
@@ -607,6 +719,7 @@ def list_course_policies_for_class(db: Session, user: User, class_id: UUID) -> l
     for p in policies:
         p.version = 1
         p.is_active = True
+        p.duplicate_code_warning = getattr(p, "duplicate_code_warning", None) or (p.raw_extraction or {}).get("duplicate_code_warning")
     return policies
 
 
@@ -625,52 +738,6 @@ def get_latest_course_policy_for_class(
     if policy is not None:
         policy.version = 1
         policy.is_active = True
+        policy.duplicate_code_warning = getattr(policy, "duplicate_code_warning", None) or (policy.raw_extraction or {}).get("duplicate_code_warning")
     return policy
 
-
-def create_manual_course_policy(db: Session, user: User, class_id: UUID) -> CoursePolicy:
-    """"Enter manually" (T2.5, DEC-73): an empty DRAFT course policy for a
-    class that has none — course name and code from the class's course, the
-    academic year from the class — to be filled in on the review page with
-    the T2.1 edit endpoints (each added row is `manual`). Activates a draft
-    class, like a successful upload. 409 if the class already has a course
-    policy (replace it instead) or one is being extracted. Flushes only."""
-    from models import Job
-    from models.job import ACTIVE_STATUSES, KIND_CP_EXTRACT
-
-    klass = get_class(db, user, class_id)
-    if db.scalar(select(CoursePolicy.id).where(CoursePolicy.class_id == class_id).limit(1)) is not None:
-        raise ConflictError("This class already has a course policy. Open it to edit it, or replace it.")
-    if db.scalar(
-        select(Job.id).where(
-            Job.kind == KIND_CP_EXTRACT, Job.class_id == class_id, Job.status.in_(ACTIVE_STATUSES)
-        ).limit(1)
-    ) is not None:
-        raise ConflictError("A course policy is already being extracted for this class.")
-
-    course = klass.course
-    policy = CoursePolicy(
-        class_id=class_id,
-        academic_year=klass.academic_year,
-        course_name=course.name if course else None,
-        course_code=course.code if course else None,
-        # The policy row has no provenance column: where it came from is kept here
-        raw_extraction={"source": "manual", "provenance": provenance.for_new_row(user)},
-        assessment_scheme=[],
-        status="NEEDS_REVIEW",
-        review_status=REVIEW_DRAFT,
-    )
-    db.add(policy)
-    was_draft = klass.setup_status == "draft"
-    klass.setup_status = "active"
-    db.flush()
-    from services import workflow
-
-    workflow.supersede_failed_jobs(db, KIND_CP_EXTRACT, class_id=class_id)
-    audit.record(
-        db, user, "cp.manual_create", policy,
-        after={"course_policy_id": policy.id, "course_name": policy.course_name,
-               "course_code": policy.course_code, "class_activated": was_draft},
-        summary="Started entering the course policy by hand" + (" — class activated" if was_draft else ""),
-    )
-    return policy

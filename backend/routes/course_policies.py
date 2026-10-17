@@ -150,24 +150,6 @@ def reopen_course_policy(course_policy_id: UUID, db: Session = Depends(get_db), 
     return course_policy_service.reopen_course_policy(db, user, course_policy_id)
 
 
-@router.post(
-    "/classes/{class_id}/course-policy/manual", response_model=CoursePolicyRead,
-    status_code=status.HTTP_201_CREATED,
-    summary="Start entering the course policy by hand",
-    description=(
-        "Creates an empty DRAFT course policy (course name and code from the course, academic "
-        "year from the class) to fill in on the review page with the edit endpoints; activates "
-        "a draft class. 409 if the class already has a course policy or one is being extracted. "
-        "Owner or admin; anyone else 404. Audited as cp.manual_create (T2.5)."
-    ),
-)
-def create_manual_course_policy(
-    class_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user)
-) -> CoursePolicyRead:
-    policy = course_policy_service.create_manual_course_policy(db, user, class_id)
-    db.commit()
-    return course_policy_service.get_course_policy(db, user, policy.id)
-
 
 @router.get(
     "/course-policies/{course_policy_id}/unlock-impact", response_model=UnlockImpact,

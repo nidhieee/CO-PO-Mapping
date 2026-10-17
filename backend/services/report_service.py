@@ -181,7 +181,8 @@ def generate_and_persist_report(
             "threshold_marks": float(qa.threshold_marks),
             "students_above_threshold": qa.students_above_threshold,
             "total_students": qa.valid_student_count,
-            "attainment_pct": float(qa.attainment_percentage),
+            # Nobody attempted it: no % (T4.1)
+            "attainment_pct": float(qa.attainment_percentage) if qa.attainment_percentage is not None else "",
         }
         for qa in calculation.question_attainments
     ]

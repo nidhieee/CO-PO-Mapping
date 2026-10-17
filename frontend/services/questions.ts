@@ -102,12 +102,6 @@ export function approveQuestions(assessmentId: string): Promise<AssessmentRead> 
   return apiPost<AssessmentRead>(`/api/v1/assessments/${assessmentId}/questions/approve`);
 }
 
-/** "Enter questions manually" (T2.5): an empty DRAFT question set, filled in the review
- * modal. Needs the course policy verified; 409 if questions exist or one is being extracted. */
-export function startManualQuestionPaper(assessmentId: string): Promise<AssessmentRead> {
-  return apiPost<AssessmentRead>(`/api/v1/assessments/${assessmentId}/questions/start-manual`);
-}
-
 /** Admin only: what unlocking the question paper would delete. */
 export function getQuestionsUnlockImpact(assessmentId: string): Promise<UnlockImpact> {
   return apiGet<UnlockImpact>(`/api/v1/assessments/${assessmentId}/questions/unlock-impact`);

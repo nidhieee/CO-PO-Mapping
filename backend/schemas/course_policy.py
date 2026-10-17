@@ -62,6 +62,8 @@ class SchemeRowView(BaseModel):
     scaled_marks: Optional[JsonDecimal] = None
     cards: int = 0
     is_total: bool = False
+    # False for the term-end exam (TEE): no card, not in attainment (T4.1b)
+    in_attainment: bool = True
     note: Optional[str] = None
 
 
@@ -90,6 +92,7 @@ class CoursePolicyRead(BaseModel):
     assessment_scheme_rows: list[SchemeRowView] = []
     assessment_warning: Optional[str] = None
     academic_year_updated: Optional[str] = None
+    duplicate_code_warning: Optional[str] = None
     status: str
     # Teacher sign-off (T1.2): "DRAFT" or "APPROVED"
     review_status: str = "DRAFT"

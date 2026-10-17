@@ -30,8 +30,8 @@ from tests.conftest import (  # noqa: E402
 
 API = "/api/v1"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-NOT_TEMPLATE = "This isn't the AttainX template for this assessment. Download the template and fill that in."
-STALE = "The question paper changed. Download a new template."
+NOT_TEMPLATE = "Use the template downloaded from AttainX for this assessment and upload the same file after filling it in."
+STALE = "Use the template downloaded from AttainX for this assessment and upload the same file after filling it in."
 VERIFIED_AT = datetime(2026, 10, 16, 9, 30, tzinfo=timezone.utc)
 
 # Leaves in paper order -> columns D..J, Final in K. Q2–Q4: any 2.
@@ -245,7 +245,7 @@ def test_a_bad_signature_is_rejected(client: TestClient, ws):
     response = _post(client, ws.aid, out.getvalue(), dry_run=True)
     assert response.status_code == 422
     assert response.json()["error"]["details"]["code"] == "BAD_SIGNATURE"
-    assert "Download the template again" in response.json()["error"]["message"]
+    assert "Use the template downloaded from AttainX" in response.json()["error"]["message"]
 
 
 def test_another_assessments_template_is_rejected(client: TestClient, db_session: Session, ws):

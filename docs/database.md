@@ -128,8 +128,8 @@ The following changes are planned but not yet implemented — see [PLAN.md](PLAN
 - ~~**T2.1:** `edited_by` / `edited_at` on extracted rows.~~ Done inside `provenance` (§2.3), no new columns.
 - ~~**T1.3:** New `jobs` table.~~ Done (§2.2, migration `a9c4e2f7b618`).
 - ~~**T1.5:** New `audit_log`.~~ Done (§2.2, migration `c3f8a1d6e925`; append-only by trigger rather than by grants).
-- **T4.1:** New `attainment_configs` table.
-- **T4.2:** `level` and `target_met` on `co_attainments`; `average_marks` on `question_attainments`; new `po_attainment` and `class_attainment_rollups` tables.
+- **T4.1 (done, migration `c8f2a5e7d914`):** `question_attainment.attainment_percentage` NULL-able (a question nobody attempted has no %); new `assessment_course_outcomes` (assessment_id, co_id, class_id; composite FKs to `assessments` and `course_outcomes`, CASCADE): the COs a marks-only assessment tests (all the CP's COs by default, T4.1b; migration `d4a7e2c9b153` fills them for existing cards). No `attainment_configs` table (the rules are decided, DEC-84–DEC-90). Class CO / PO / PSO % are computed on read, not stored.
+- **T4.2:** possibly `average_marks` on `question_attainments` for the class workbook. No levels / targets (DEC-85).
 
 ## 3. Known issues
 

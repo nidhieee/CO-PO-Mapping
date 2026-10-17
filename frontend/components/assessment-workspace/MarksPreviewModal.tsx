@@ -19,6 +19,7 @@ interface MarksPreviewModalProps {
   saveErrors?: MarksIssue[] | null;
   onSave: () => void;
   onClose: () => void;
+  onDownloadTemplate?: () => void;
 }
 
 function IssueList({ items, tone }: { items: MarksIssue[]; tone: "error" | "warning" }) {
@@ -58,6 +59,7 @@ export function MarksPreviewModal({
   saveErrors,
   onSave,
   onClose,
+  onDownloadTemplate,
 }: MarksPreviewModalProps) {
   const errors = saveErrors ?? preview?.errors ?? [];
   const warnings = preview?.warnings ?? [];
@@ -106,9 +108,20 @@ export function MarksPreviewModal({
           Checking every row of the file…
         </div>
       ) : error ? (
-        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
-          <AlertCircle className="h-5 w-5 shrink-0" />
-          <span>{error}</span>
+        <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+          {onDownloadTemplate && (
+            <button
+              type="button"
+              onClick={onDownloadTemplate}
+              className="text-xs font-semibold text-primary underline hover:text-primary/80 shrink-0 cursor-pointer"
+            >
+              Download template
+            </button>
+          )}
         </div>
       ) : preview ? (
         <div className="space-y-5">

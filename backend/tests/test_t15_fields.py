@@ -18,7 +18,7 @@ if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
 from models import Assessment, Class, Course, CoursePolicy
-from schemas.class_ import ClassCreate, ClassUpdate
+from schemas.class_ import ClassCreate, ClassRead, ClassUpdate
 from schemas.course import CourseCreate, CourseRead, CourseUpdate
 from services.class_service import derive_year_of_study
 from services.report_service import build_report_context_from_db
@@ -47,29 +47,33 @@ def test_abbreviation_is_required_and_limited_on_create():
         ClassCreate(academic_year="2026-27", class_name="B.Tech CE Division A")
 
     course = CourseCreate(code="CS1", name="Discrete Mathematics", abbreviation=" DM ")
-    assert (course.abbreviation, course.display_name) == ("DM", "full")
+    assert course.abbreviation == "DM"
     klass = ClassCreate(
         academic_year="2026-27", class_name="B.Tech CE Division A",
-        abbreviation="A-S3", display_name="abbreviation",
+        abbreviation="A-S3",
     )
-    assert klass.display_name == "abbreviation"
+    assert klass.abbreviation == "A-S3"
 
 
-def test_display_name_and_abbreviation_validation_on_update():
-    with pytest.raises(ValidationError):
-        CourseCreate(code="CS1", name="DM", abbreviation="DM", display_name="short")
+def test_abbreviation_validation_on_update():
     # May be omitted on PATCH, but never cleared
     assert CourseUpdate().model_dump(exclude_unset=True) == {}
     with pytest.raises(ValidationError):
         CourseUpdate(abbreviation=None)
     with pytest.raises(ValidationError):
-        ClassUpdate(display_name=None)
+        ClassUpdate(abbreviation=None)
 
 
-def test_program_and_year_of_study_are_not_form_fields():
+def test_program_display_name_and_year_of_study_are_not_form_fields():
     assert "program" not in CourseCreate.model_fields
     assert "program" not in CourseRead.model_fields
     assert not hasattr(Course, "program")
+    assert "display_name" not in CourseCreate.model_fields
+    assert "display_name" not in CourseUpdate.model_fields
+    assert "display_name" not in CourseRead.model_fields
+    assert "display_name" not in ClassCreate.model_fields
+    assert "display_name" not in ClassUpdate.model_fields
+    assert "display_name" not in ClassRead.model_fields
     assert "year_of_study" not in ClassCreate.model_fields
     assert "year_of_study" not in ClassUpdate.model_fields
 
@@ -112,14 +116,15 @@ def test_abbreviation_required_by_the_api(client: TestClient):
 
 # ─── Persisted behaviour (needs the T0.15 migration applied) ────────────────
 
-def test_course_and_class_store_abbreviation_and_display_choice(client: TestClient, db_session: Session):
+def test_course_and_class_store_abbreviation(client: TestClient, db_session: Session):
     response = client.post("/api/v1/courses", json={
         "code": "T15-DM", "name": "Discrete Mathematics", "abbreviation": "DM",
-        "display_name": "abbreviation", "department": "Computer Engineering",
+        "department": "Computer Engineering",
     })
     assert response.status_code == 201, response.text
     course = response.json()
-    assert (course["abbreviation"], course["display_name"]) == ("DM", "abbreviation")
+    assert course["abbreviation"] == "DM"
+    assert "display_name" not in course
     assert "program" not in course
 
     # Class: abbreviation is required
@@ -134,11 +139,8 @@ def test_course_and_class_store_abbreviation_and_display_choice(client: TestClie
     })
     assert response.status_code == 201, response.text
     klass = response.json()
-    assert (klass["abbreviation"], klass["display_name"]) == ("A-S3", "full")
-
-    patched = client.patch(f"/api/v1/classes/{klass['id']}", json={"display_name": "abbreviation"})
-    assert patched.status_code == 200, patched.text
-    assert patched.json()["display_name"] == "abbreviation"
+    assert klass["abbreviation"] == "A-S3"
+    assert "display_name" not in klass
     assert client.patch(f"/api/v1/classes/{klass['id']}", json={"abbreviation": None}).status_code == 422
 
 

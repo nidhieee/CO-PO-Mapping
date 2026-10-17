@@ -14,6 +14,8 @@ export interface AssessmentUpdate {
   total_marks?: number | null;
   date?: string | null;
   status?: string;
+  /** Marks-only assessments: the COs it tests (T4.1) */
+  co_ids?: string[];
 }
 
 export interface AssessmentInput {
@@ -22,6 +24,8 @@ export interface AssessmentInput {
   totalMarks?: number | null;
   date?: string | null;
   status?: string;
+  /** Marks-only assessments: the COs it tests ("COs tested", T4.1) */
+  coIds?: string[];
 }
 
 export interface AssessmentRead {
@@ -53,6 +57,11 @@ export interface AssessmentRead {
   marks_reviewed_at: string | null;
   /** Set when the question paper is entered by hand (T2.5): it has a question set, maybe still empty */
   qp_manual_started_at: string | null;
+  /** Marks-only assessments: the COs it tests, chosen on the card (T4.1); needed before Generate */
+  co_ids: string[];
+  co_codes: string[];
+  student_count?: number;
+  co_percentage?: number | null;
 }
 
 export interface AssessmentsFromCoursePolicyResult {
@@ -102,6 +111,7 @@ export function updateAssessment(assessmentId: string, data: AssessmentInput): P
     total_marks: data.totalMarks,
     date: data.date,
     status: data.status,
+    co_ids: data.coIds,
   };
   return apiPatch<AssessmentRead>(`/api/v1/assessments/${assessmentId}`, payload);
 }

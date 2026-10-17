@@ -134,24 +134,24 @@ def test_report_mapping_sheet_and_single_row_per_question():
     assert "CO2" in co_rows
     assert "CO3" in co_rows
 
-    # Check cell values equal input strengths
+    # Check cell values equal input strengths (H/M/L per T4.4)
     # CO1: PO1=3, PSO1=2
     r_co1 = co_rows["CO1"]
-    assert ws_mapping.cell(row=r_co1, column=5).value == 3
+    assert ws_mapping.cell(row=r_co1, column=5).value == "H"
     assert ws_mapping.cell(row=r_co1, column=6).value in ("", None)
-    assert ws_mapping.cell(row=r_co1, column=7).value == 2
+    assert ws_mapping.cell(row=r_co1, column=7).value == "M"
 
     # CO2: PO2=2
     r_co2 = co_rows["CO2"]
     assert ws_mapping.cell(row=r_co2, column=5).value in ("", None)
-    assert ws_mapping.cell(row=r_co2, column=6).value == 2
+    assert ws_mapping.cell(row=r_co2, column=6).value == "M"
     assert ws_mapping.cell(row=r_co2, column=7).value in ("", None)
 
     # CO3: PO1=1, PO2=3, PSO1=3
     r_co3 = co_rows["CO3"]
-    assert ws_mapping.cell(row=r_co3, column=5).value == 1
-    assert ws_mapping.cell(row=r_co3, column=6).value == 3
-    assert ws_mapping.cell(row=r_co3, column=7).value == 3
+    assert ws_mapping.cell(row=r_co3, column=5).value == "L"
+    assert ws_mapping.cell(row=r_co3, column=6).value == "H"
+    assert ws_mapping.cell(row=r_co3, column=7).value == "H"
 
     # ── Check Sheet 4: Question Attainment (B-14) ──
     ws_qa = wb["Question Attainment"]

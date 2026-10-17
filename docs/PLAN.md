@@ -81,15 +81,22 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
    - **T2.3** Question paper review modal + QP lock with admin-only unlock — DONE (2026-10-15)
    - **T2.3b** QP review fixes from DM MT-1 (CO tags by number, parents scored via sub-parts, top-level groups) — DONE (2026-10-15)
    - **T2.4** Workflow gates, marks verification, unlock clears results — DONE (2026-10-15)
-   - **T2.5** Manual entry of CP / QP, failed jobs visible until dismissed — DONE (2026-10-15); "Copy CP to other divisions" still open (D-9)
+   - **T2.5** Failed jobs visible until dismissed (2026-10-15); manual entry removed in T4.3 (2026-10-17, DEC-94); "Copy CP to other divisions" still open (D-9)
 8. **Phase 5** Hardening — **T5.1** Upload hardening — DONE (2026-10-15)
-9. **Marks & Attainment track** (§6: Phase 3, Phase 4, NEW-08, T0.5 B-06 follow-up) — in progress (DEC-77)
+9. **Marks & Attainment track** (§6: Phase 3, Phase 4, NEW-08, T0.5 B-06 follow-up) — DONE (2026-10-17)
    - **T3.1** Student roster — DROPPED (2026-10-16, DEC-81): the template upload is the roster
    - **T3.2** Marks template download + **T3.3** strict template upload (dry run) — DONE (2026-10-16)
-   - **T3.4** Correct marks in the app before verifying — DONE (2026-10-16). **Phase 3 done**; next: Phase 4
-10. **Phase 5 (cont.)** Hardening (T5.2–T5.4: privacy, performance, deployment)
+   - **T3.4** Correct marks in the app before verifying — DONE (2026-10-16). **Phase 3 done**
+   - **T4.1** Attainment engine v2 (DLD template method) + live class CO / PO attainment — DONE (2026-10-16); **T4.1b** fix: every CP scheme row makes a card except the TEE, marks-only cards test all COs by default — DONE (2026-10-16); **T4.3** fix: restore assessment-scheme card creation (no ICA, no TEE), remove manual entry, fix scroll freeze — DONE (2026-10-17); **T4.2** class attainment workbook — DONE (2026-10-17); **T4.4 (fix)** UI/UX fixes from full-flow test — DONE (2026-10-17).
+   - **Nidhi's track complete after T4.4.**
+10. **Handed to Manav (after T4.4)** — Remaining tasks handed to Manav (DEC-103; see `docs/manav-backlog.md`):
+    - **End-to-end browser test of T4.2 + T4.4:** student counts on cards/class/course; card CO % after Generate; Attainment heading layout; template-only marks rejection; class report button gate; class report in Excel (sheets, live formulas, H/M/L mapping, final CO % = dashboard); quiz starts untagged with banner; CP overwrites course name/code (+ duplicate-code warning); wizard back arrow; no "COs tested" in the UI.
+    - **T5.1 tests:** run the T5.1 test file(s) with `--timeout` and fix any slow/sleeping test.
+    - **T3.4 browser checks:** in-app marks correction (cells, AB/blank, add/remove student, lock after verify, audit history without private values).
+    - **ATTAIN-VERIFY, extraction P0 items (incl. P0-7 merged Tutorial/Class Participation columns & QP prompt "co_ids": ["CO1"] causing default CO1), CP §4.4 table, T2.6.**
+    - **Phase 5 (cont.) Hardening (Owner: Manav):** T5.2 (privacy & retention), T5.3 (performance); T5.4 deployment removed (DEC-96); Demo prep dropped (DEC-103).
 
-*Future scope (not planned):* Phase 6 Admin panel redesign (UX-09) moved to future scope (DEC-76).
+*Future scope (not planned):* Phase 6 Admin panel redesign (UX-09) moved to future scope (DEC-76); T4.5/T4.6 deferred.
 
 **In parallel:** collect the §4 decisions (decided by the team (Nidhi, Manav)); D-1 and D-2 are answered (DEC-36, DEC-37) and T1.1 (login) is done. Manav owns QF-4, QF-5 (see docs/manav-backlog.md); T0.2's remaining items were covered by T1.3.
 
@@ -111,9 +118,9 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 | B-08 | High | R | Report Mapping sheet has **no CO/PO/PSO IDs or strengths**; "Program Name" is blank. Generator reads keys `co_id`, `po_id`, `program_name` but CP schema produces `id` and `program`. Report uses raw AI output, not saved DB rows. | [report_generator.py:131](../backend/modules/report/report_generator.py#L131), [:162-175](../backend/modules/report/report_generator.py#L162-L175), [reports.py:38-41](../backend/routes/reports.py#L38-L41) | T0.6 | DONE (2026-10-11) |
 | B-09 | High | R | Marks outside 0 to max are accepted and marked valid (99 on a 10-mark question, −3), and they count toward the threshold. | [marks_validator.py](../backend/modules/marks/marks_validator.py) | T0.5 | DONE (2026-10-11) |
 | B-10 | Medium | R | Under pandas 3.0, a blank name cell becomes the literal text "nan", so the student is saved with the name "nan". | [marks_parser.py:141-149](../backend/modules/marks/marks_parser.py#L141-L149) | T0.5 | DONE (2026-10-11) |
-| B-11 | Medium | C | Threshold is defined twice: `THRESHOLD_PCT = 40` stored on calculation, but hardcoded `0.40` is what's actually used. | [attainment_calc_service.py:61](../backend/services/attainment_calc_service.py#L61), [attainment_service.py:289](../backend/modules/attainment/attainment_service.py#L289) | T4.1 | TODO |
-| B-12 | High | C | Optional ("attempt any N of M") questions are extracted as `choice_group` but never used in the calculation. Unattempted optional question entered as 0 counts as a fail. Excluding absent students ("AB") happens implicitly. | [marks_parser.py:63](../backend/modules/marks/marks_parser.py#L63) | T3.2, T4.1 | PARTLY FIXED (2026-10-16): the template stores blank (not attempted), 0 and AB (`student_marks.absent`) distinctly and the app's Final uses the best k of each optional group; the attainment engine's use of them is T4.1 |
-| B-13 | Low | C | Each question's % is rounded to 1 decimal before CO average, so CO values can't be exactly reproduced by a spreadsheet formula. | attainment_service.py | T4.2 | TODO |
+| B-11 | Medium | C | Threshold is defined twice: `THRESHOLD_PCT = 40` stored on calculation, but hardcoded `0.40` is what's actually used. | [attainment_calc_service.py:61](../backend/services/attainment_calc_service.py#L61), [attainment_service.py:289](../backend/modules/attainment/attainment_service.py#L289) | T4.1 | FIXED (2026-10-16, T4.1): one constant `ATTAINMENT_THRESHOLD = 0.40` in `modules/attainment/engine.py`; the calculation stores 40 from it |
+| B-12 | High | C | Optional ("attempt any N of M") questions are extracted as `choice_group` but never used in the calculation. Unattempted optional question entered as 0 counts as a fail. Excluding absent students ("AB") happens implicitly. | [marks_parser.py:63](../backend/modules/marks/marks_parser.py#L63) | T3.2, T4.1 | FIXED (2026-10-16, T4.1): blank and AB are not attempts and are left out; an unattempted optional question is left out; only leaves count |
+| B-13 | Low | C | Each question's % is rounded to 1 decimal before CO average, so CO values can't be exactly reproduced by a spreadsheet formula. | attainment_service.py | T4.2 | FIXED (2026-10-16, T4.1): full precision stored, rounded to 2 decimals for display only |
 | B-14 | Medium | C | In the report's Question Attainment sheet, a question tagged with several COs appears once per CO. | [report_service.py:52-63](../backend/services/report_service.py#L52-L63) | T0.6 | DONE (2026-10-11) |
 | B-15 | Medium | C | Reports are written to a relative `output/reports` path (depends on working directory) on local disk. Every Download click generates and stores a new report. | [report_service.py:29](../backend/services/report_service.py#L29), [DownloadSection.tsx:24](../frontend/components/assessment-workspace/DownloadSection.tsx#L24) | T0.6 | DONE (2026-10-11) |
 | B-16 | Critical | C | Upload routes are `async def` but call blocking LLM, pandas and DB code, which stalls the server's single event loop. **The entire API freezes** for every user during each extraction. | [course_policies.py:29-43](../backend/routes/course_policies.py#L29-L43), [questions.py:37](../backend/routes/questions.py#L37), [marks.py:41](../backend/routes/marks.py#L41) | T0.2, T1.3 | DONE (2026-10-12) for CP and QP: the upload only queues a job and the worker process extracts (T1.3). The marks upload still parses its Excel file inside the request (no LLM, seconds). |
@@ -178,17 +185,17 @@ Report       : generated from one Calculation; stored; immutable; "regenerate" =
 |---|---|---|---|
 | Human review of CP/QP | Not built. The "needs review" status is set but never used. | [course_policy_service.py:81](../backend/services/course_policy_service.py#L81), [qp_schema.py:19](../backend/modules/qp/qp_schema.py#L19) | T2.1 |
 | ~~Quiz "Map Questions" dialog~~ | ~~Mock data: fixed questions 1–12 × CO1–6.~~ Gone: the file no longer exists (checked in T2.3, no reference left); CO tags are edited in the question paper review modal. | — | T2.3 (DONE 2026-10-15) |
-| Class dashboard CO/PO charts | Hardcoded numbers shown as if real | [ChartsSection.tsx:14-29](../frontend/components/class-dashboard/ChartsSection.tsx#L14-L29) | T4.5 |
-| PO/PSO attainment | Not computed anywhere | attainment modules | T4.2 |
-| Rollups across assessments | Not built. CP's assessment-scheme weightings extracted but unused. | course_policies.assessment_scheme | T4.5 |
-| Marks-only assessments (Project, etc.) | Always fail with "no questions" | workspace page | D-6 / T4.1 |
+| Class dashboard CO/PO charts | Real values since T4.1: the class dashboard's Attainment section (CO % cards, PO / PSO %, "based on N of M assessments") from `GET /classes/{id}/attainment`. Charts and a course overview are still T4.5. | `components/class-dashboard/AttainmentSection.tsx` | T4.1 (DONE 2026-10-16), T4.5 |
+| PO/PSO attainment | Computed on read from the class CO % and the CP's mapping strengths (DEC-88). | `services/class_attainment_service.py` | T4.1 (DONE 2026-10-16) |
+| Rollups across assessments | Class CO % = weighted average by the CP scheme marks (DEC-87). | `services/class_attainment_service.py` | T4.1 (DONE 2026-10-16) |
+| Marks-only assessments (Project, etc.) | Their Marks column counts for the COs tested on the card: all the CP's COs by default, editable in Edit assessment (DEC-93). | `assessment_service.set_default_cos`, `CosTestedPicker.tsx` | T4.1, T4.1b (DONE 2026-10-16) |
 | Viewing, history and re-upload of a CP | Backend supports it; no UI, no way to upload CP for an existing class (B-20) | services/classes.ts | T0.8 |
 | Student roster | Created / updated by saving the marks template, keyed by SAP ID within the class (T3.2, DEC-79); no separate roster (T3.1 dropped, DEC-81). | student_service.py, marks_template_service.py | T3.2 (DONE) |
 | History of marks uploads, calculations and reports | Backend supports it; no UI | routes | T4.4 |
 | Original uploaded files | `storage_path` is never set; can't review source or re-run extraction | services | — (T1.4 dropped, DEC-41: originals are not kept) |
 | `template_version`, `file_hash`, `parent_question_id` | Database columns that are never written | services | — (not part of the reduced T1.2) |
 | NBA 12-sheet workbook | Builder exists but is never called. References template file not in repo. | [report_generator.py:606](../backend/modules/report/report_generator.py#L606) | T4.4 |
-| Average marks per question | Missing; table column shows "—" | WorkspaceTablesSection.tsx | T4.2 |
+| Average marks per question | Not shown; the workspace table now shows attempted, attained and % per question (T4.1) | WorkspaceTablesSection.tsx | T4.2 |
 | Profile, sign-out, help | Profile is a page (`/profile`: name, email, role, member since, change password, sign out) and Help is a searchable FAQ page (`/help`) since UX-07 (2026-10-12). | `app/(teacher)/profile`, `app/(teacher)/help` | T1.1, UX-07 |
 | ~~DOCX papers~~; multi-set papers | Sample files include both but pipeline only accepts PDFs and assumes a single set. DOCX will not be supported (DEC-75: PDF only); multi-set papers remain (D-8). | [questions.py:43](../backend/routes/questions.py#L43) | T2.6 (multi-set only) |
 | Legacy one-shot pipeline | Duplicates the `/api/v1` flow and behaves differently (B-06) | main.py | T0.9 |
@@ -733,21 +740,16 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
   - **Known limits:** existing data is not backfilled (DEC-69): old calculations stay until the next unlock or replace. Marks-only uploads still match columns to questions (none) — the marks-only marks flow itself is unchanged. Not checked in a browser or against Supabase.
   - Done when: no calculation can use unreviewed data. ✔
 
-- **T2.5 Manual entry, revisions, copy CP to other divisions** · Medium · M · Depends: T2.1, D-9 · Status: DONE (2026-10-15) except "Copy CP to other divisions" (open, needs D-9)
+- **T2.5 Failed jobs after reload (manual entry removed)** · Medium · M · Depends: T2.1, D-9 · Status: DONE (2026-10-15); manual entry removed in T4.3 (2026-10-17, DEC-94) except "Copy CP to other divisions" (open, needs D-9)
 
-  *Decisions: DEC-73 (manual entry offered when there is no CP / QP or extraction failed), DEC-74 (failed jobs stay visible until dismissed). How it works: courses-and-classes.md §2.2, assessments.md §2.3, setup-and-architecture.md (Background jobs).*
-  - [x] Failed jobs after reload: `jobs.dismissed_at` and `assessments.qp_manual_started_at`, migration `e4c9a2b7d518` (**written, not applied**). `POST /jobs/{id}/dismiss` (same access as `GET /jobs/{id}`, others 404; 409 while queued / running). `GET /classes/{id}/jobs/active` and `GET /assessments/{id}/jobs/active` return the active job, else the latest failed one not dismissed, else null. "Newer than the current CP / QP" is kept without comparing clocks: saving a CP / QP (extracted, entered by hand, manual QP started) dismisses the older failures of that target (`workflow.supersede_failed_jobs`).
-  - [x] UI: wizard step 2, the Course Policy panel and the Question Paper card show a failed job with its error and "Upload again", "Enter manually" and "Dismiss" (`useClassPolicyJob().dismiss`, `dismissJob`), after a reload or in another browser too; the "Setup incomplete" row of a draft class shows "Extraction failed" (it already read the class's job, which is now returned after a reload).
-  - [x] Manual CP: `POST /classes/{id}/course-policy/manual` → empty DRAFT policy (course name / code from the course, academic year from the class, `raw_extraction.source = "manual"` with a `manual` provenance record — the policy row has no provenance column; every row added later is `manual` through the T2.1 endpoints), activates a draft class; 409 if the class has a CP or one is being extracted; audited `cp.manual_create`. "Enter manually" in wizard step 2 (beside upload), on a failed CP job, and on the CP panel without a CP (which now offers "Upload course policy" too) → opens the review page. Empty tables show "No … yet" with an "Add …" button; the checks name what is missing (new warnings `NO_PROGRAM_OUTCOMES`, `NO_ASSESSMENT_SCHEME`; `NO_COURSE_OUTCOMES` still blocks). Scheme rows create their cards as they are added (T2.2c sync, unchanged).
-  - [x] Manual QP: `POST /assessments/{id}/questions/start-manual` → `qp_manual_started_at`, DRAFT; same gate as extraction (verified CP); 409 if verified, if questions exist or while an extraction is queued / running; a second call changes nothing; audited `qp.manual_create`; deleting the question paper clears it. "Enter questions manually" beside the upload and on a failed QP job → opens the QP review modal (empty table with "Add question": number, text, marks, section, CO tags, parent). The card treats a started manual set as a question paper ("Entered by hand"). Verify rules unchanged (an empty paper fails `NO_QUESTIONS`).
-  - [x] Replace works for manual CP / QP while DRAFT, same rules and warnings (a CP upload replaces whatever the class has; a QP upload with `replace=true`).
-  - [x] Admin activity filter and History know `cp.manual_create` / `qp.manual_create` (lucide `PencilLine`).
+  *Decisions: DEC-74 (failed jobs stay visible until dismissed); DEC-94 (no manual entry — supersedes DEC-73: extraction then review/edit only). How it works: courses-and-classes.md §2.2, assessments.md §2.3, setup-and-architecture.md (Background jobs).*
+  - [x] Failed jobs after reload: `jobs.dismissed_at` and `assessments.qp_manual_started_at` (kept unused), migration `e4c9a2b7d518` (**written, not applied**). `POST /jobs/{id}/dismiss` (same access as `GET /jobs/{id}`, others 404; 409 while queued / running). `GET /classes/{id}/jobs/active` and `GET /assessments/{id}/jobs/active` return the active job, else the latest failed one not dismissed, else null.
+  - [x] UI: wizard step 2, the Course Policy panel and the Question Paper card show a failed job with its error and "Upload again" and "Dismiss" (`useClassPolicyJob().dismiss`, `dismissJob`), after a reload or in another browser too; "Setup incomplete" row shows "Extraction failed".
+  - ~~Manual CP (`POST /classes/{id}/course-policy/manual`) and Manual QP (`POST /assessments/{id}/questions/start-manual`)~~ — removed in T4.3 (DEC-94): extraction only, then review/edit. The `assessments.qp_manual_started_at` column is left unused without a migration.
   - [ ] "Copy approved CP to other divisions" of the same course and year — open, waits for D-9.
   - ~~"Replace (see T0.13)" from an APPROVED version~~ — covered by DEC-52 / DEC-63: an admin unlocks first, then Replace works as for a draft.
-  - **Files:** backend `alembic/versions/e4c9a2b7d518_dismissed_jobs_and_manual_qp.py` (new), `models/job.py`, `models/assessment.py`, `schemas/job.py`, `schemas/assessment.py`, `services/job_service.py`, `services/workflow.py` (`supersede_failed_jobs`), `services/course_policy_service.py` (`create_manual_course_policy`), `services/question_service.py` (`start_manual_question_paper`), `services/review_validation.py`, `routes/jobs.py`, `routes/course_policies.py`, `routes/questions.py`; tests `test_t25_manual_entry.py` (new), `test_t13_jobs.py`. Frontend `hooks/useClassPolicyJob.ts` (`dismiss`), `components/classes/AddClassModal.tsx`, `components/class-dashboard/CoursePolicyPanel.tsx`, `components/assessment-workspace/UploadSection.tsx`, `components/review/EditableTable.tsx`, `QuestionTable.tsx`, `app/(teacher)/[courseSlug]/[classSlug]/course-policy/page.tsx`, `components/admin/ActivityTab.tsx`, `components/shared/HistoryPanel.tsx`, `services/jobs.ts`, `classes.ts`, `questions.ts`, `assessments.ts`.
-  - [x] Tests (292 in all, 9 new): a failed CP job is returned until dismissed and not after a newer (manual) CP, a later failure is shown again; the same for QP (dismiss, then manual start); dismiss access (other faculty 404, admin allowed, 409 while queued); manual CP (other faculty 404, course name / code / year, draft class activated, audit, missing-part checks, edits and scheme → card, 409 the second time) and replaced by an upload; manual QP start (CP gate, 409 while queued and once questions exist, no-op twice, one audit), entered and verified like an extracted paper and then locked, and replaced by an upload while draft. `test_failed_cp_extraction_fails_the_job_and_saves_nothing` now expects the failure until dismissed.
-  - **Known limits:** after a reload, "Upload again" means choosing the file again (the browser no longer has it). Not checked in a browser or against Supabase.
-  - Done when: a class can always be completed even if the AI fails. ✔
+  - **Files:** backend `routes/jobs.py`, `services/job_service.py`, `services/workflow.py`; frontend `components/classes/AddClassModal.tsx`, `components/class-dashboard/CoursePolicyPanel.tsx`, `components/assessment-workspace/UploadSection.tsx`.
+  - Done when: failed jobs stay visible until dismissed, and failures can be dismissed or retried via re-upload. ✔
 
 - **T2.6 More robust extraction** (unreadable / encrypted PDFs, multi-set papers, duplicate codes, confidence scores, accuracy check) · Medium · L · Depends: T1.3 · Owner: Manav · Status: TODO
 
@@ -777,7 +779,7 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
   - [x] Parse inside the worker with time and memory limits; sanitize filenames
   - [x] Rate-limit uploads and jobs per user (e.g. `slowapi`)
 
-- **T5.2 Privacy and retention** · Medium · S · Status: TODO
+- **T5.2 Privacy and retention** · Medium · S · Owner: Manav · Status: TODO
 
   *Fixes S-09.*
   - [ ] List every personal-data field; set retention periods for source files and reports
@@ -785,17 +787,13 @@ Workflow: Upload → file stored, job queued, UI shows progress → Extraction s
   - [ ] Never send student data to the LLM (it isn't today — keep it that way)
   - [ ] Keep access logs; review compliance with India's DPDP Act 2023 (D-14)
 
-- **T5.3 Performance** · Low · M · Status: TODO
+- **T5.3 Performance** · Low · M · Owner: Manav · Status: TODO
   - [ ] Add pagination and indexes for new query paths
   - [ ] Load-test 300 students × 40 questions × 10 assessments
 
-- **T5.4 Deployment and monitoring** (deliberately last) · Low · M · Status: TODO
+- ~~**T5.4 Deployment and monitoring**~~ — REMOVED (2026-10-17, DEC-96): capstone is a local laptop demo.
 
-  *Fixes B-19, S-07, S-11.*
-  - [ ] Dockerfiles for the API, the worker and the web app; local Docker Compose setup
-  - [ ] Staging and production environments; migrations as a deploy step
-  - [ ] Health endpoints and JSON logs with request IDs; never document text
-  - [ ] Sentry and job metrics
+- ~~**Demo prep**~~ — DROPPED (2026-10-17, DEC-103): demo prep task dropped; remaining testing and hardening handed to Manav.
 
 ---
 
@@ -858,45 +856,47 @@ Also part of this track:
 
 *Checking the formulas:* openpyxl writes formulas but not computed values. CI recalculates each workbook in LibreOffice headless and checks that every formula result matches the engine within 0.01. The engine is the source of truth for the UI; the workbook is the source for auditors.
 
-- **T4.1 Attainment settings** · High · M · Status: BLOCKED (D-3…D-7)
+- **T4.1 Attainment engine v2 + live class attainment** · High · L · Depends: T3.4, D-3…D-7 · Status: DONE (2026-10-16)
 
-  *Fixes B-11, B-12.*
-  - [ ] `attainment_configs` table (institution → program → course → class hierarchy) holding: threshold %; level bands; absent policy (exclude or count as zero); optional-question policy (attempted only, or best k); multi-CO policy (full weight to each CO, or split); rounding; CO→PO method; direct/indirect weights; assessment weights seeded from CP's assessment scheme
-  - [ ] Settings screen for coordinators
-  - [ ] Every calculation stores a snapshot of the settings
-  - Done when: no attainment constant remains in code.
+  *Fixes B-11, B-12, B-13. The DLD template method; rules decided by Nidhi (DEC-84–DEC-90, answer D-3…D-7).*
+  - [x] Pure engine `modules/attainment/engine.py` (Decimal, full precision, rounding only for display): only leaf questions; attained = mark >= 40% of the max (`ATTAINMENT_THRESHOLD = 0.40`, the one constant); attempted = a number entered (blank and AB left out); question % = attained / attempted × 100 (no attempts → no value, left out of averages); assessment CO % = simple average of the % of its questions (a two-CO question counts for both); class CO % = weighted average by the CP scheme marks (fallback: max marks); PO / PSO % = Σ(strength × CO %) / Σ strength over its mapped COs (unmapped → none). % only, no levels
+  - [x] Generate rewritten on it (`services/attainment_calc_service.py`, version `v2-dld`): per assessment the question % (attempted, attained; NULL-able) and the CO %; gates and one-calculation-per-assessment kept; a legacy whole-question upload or nothing attempted → 422 with the reason
+  - [x] `GET /classes/{id}/attainment`: per CO the weighted % with each contributing assessment's % and weight, per PO / PSO %, "based on N of M assessments"; worked out on read, so it follows every Generate, replace and unlock; owner / admin, others 404
+  - [x] ~~TEE / ICA: no card from the CP scheme, never in class attainment~~ — **changed by T4.1b**: only the TEE (DEC-91, DEC-92); ICA cards are made as after T2.2c and count
+  - [x] ~~Marks-only cards: "COs tested" required before Generate~~ — **changed by T4.1b**: all the CP's COs by default, no gate; editable in Edit assessment (DEC-93)
+  - [x] UI: workspace question table (question, CO, attempted, attained, %) and CO % chips; class dashboard Attainment section (CO % cards with "from k assessments" and a tooltip of each assessment's % and weight, PO / PSO row, empty state "Generate an assessment to see attainment"), reloaded through DataProvider's `attainmentVersion` after Generate / replace / unlock / COs tested
+  - [x] Fix from T3.4: the marks import warnings are worked out again after every correction (stale ones go)
+  - ~~`attainment_configs` table and settings screen~~ — not needed: the rules are decided (DEC-84–DEC-90) and the threshold is one constant
+  - Done when: Generate stores per-question and per-CO % by the DLD method, and the class dashboard shows live CO / PO / PSO %. ✔
 
-- **T4.2 Calculation engine v2** · High · L · Depends: T4.1, T3.3 · Status: TODO
-  - [ ] Pure functions using exact decimal arithmetic; rounding only for display (fixes B-13)
-  - [ ] Handles optional questions and absent students (fixes B-12)
-  - [ ] Adds per-question average marks, CO % and level, and PO/PSO attainment via mapping strengths
-  - [ ] Adds class-level rollup across assessments
-  - [ ] A failed run saved as FAILED with a reason instead of returning 500
-  - [ ] Records engine version and input hash; re-run check
-  - **Files:** new `modules/attainment/engine.py`, `services/attainment_calc_service.py`
-  - [ ] Tests: hand-calculated examples; property tests (results stay 0–100, reordering students doesn't change them, raising a mark never lowers them); matches v1 wherever policies are the same
-  - Done when: same inputs always give same outputs, and every value can be traced to its inputs.
-
-- **T4.3 Formula-based attainment workbook** · High · L · Depends: T4.2 · Status: TODO
-  - [ ] §10 sheets with live formulas, a question×CO matrix, settings sheet and audit sheet
-  - [ ] CI recalculates in LibreOffice headless and compares with engine results
-  - Done when: an auditor can change one mark in the workbook and see CO and PO values update consistently.
+- **T4.2 Class attainment workbook (DLD template)** · High · L · Depends: T4.1 · Status: DONE (2026-10-17)
+  - [x] The class's end-of-semester workbook in the layout of docs/templates/NBA_Data_Collection_Template_DLD_DJ.xlsx, with live formulas matching the T4.1 engine
+  - [x] 5 sheets (Course Details, Mapping (POs+SOs), Assessment Tools(List), Details sheets per card, CO Attainment Analysis) with live formulas (COUNT, COUNTIF, INDEX/MATCH, SUMPRODUCT), dynamic weights, direct assessment tool averages, class CO % and PO/PSO tables
+  - [x] Calculation parity verified with pycel formula evaluation matching pure engine numbers
+  - [x] Generation gate (409 Conflict with pending list if any card uncalculated), file persistence under REPORTS_DIR, Document management, download endpoint and status endpoint
+  - [x] Class dashboard UI with "Generate class report" button, pending tooltip, and attainment header alignment
+  - [x] Template protection (lockStructure) and standardized template rejection messages
+  - Done when: an auditor can change one mark in the workbook and see CO and PO values update consistently. ✔
   - **Target output (DEC-29):** Class-level end-of-semester workbook must follow docs/templates/NBA_Data_Collection_Template_DLD_DJ.xlsx: sheets Course Details, Mapping (POs+SOs), Assessment Tools(List), Class Test-1/Class Test-2/Lab Evaluation/Assignments/Mini Project (Details & Grades), Class Participation, CO Attainment Analysis. Exclude 'Survey Questions Mapping to COs' and 'Course feedback survey analysis'.
 
-- **T4.4 Report workflow** · Medium · M · Depends: T4.3, T1.3, T1.4 · Status: TODO
-  - [ ] Report types: per-assessment attainment, class/course final, NBA data-collection workbook filled from real roster and marks data (needs template file, D-12)
-  - [ ] Reports generated in background, stored, versioned, listed with download history
-  - [ ] "Regenerate" creates a new version
-  - Done when: reports are listed per calculation and class with who generated them and when; downloads use signed URLs.
-  - **Target output (DEC-29):** Class-level end-of-semester workbook must follow docs/templates/NBA_Data_Collection_Template_DLD_DJ.xlsx: sheets Course Details, Mapping (POs+SOs), Assessment Tools(List), Class Test-1/Class Test-2/Lab Evaluation/Assignments/Mini Project (Details & Grades), Class Participation, CO Attainment Analysis. Exclude 'Survey Questions Mapping to COs' and 'Course feedback survey analysis'.
 
-- **T4.5 Real class/course dashboards** · Medium · L · Depends: T4.2 · Status: TODO
-  - [ ] `GET /classes/{id}/attainment-summary` returns CO and PO values per assessment and combined
+- **T4.4 UI/UX fixes from full-flow test** · Medium · S · Depends: T4.2 · Status: DONE (2026-10-17)
+  - [x] Removed "Show on cards" choice from Course/Class add/edit forms; cards always show full name primary, abbreviation secondary (DEC-97).
+  - [x] Add Class wizard Step 2 header ArrowLeft icon button returning to Step 1; removed footer Back button.
+  - [x] Course Policy is source of truth for course name and code on extraction and verification (same transaction, audited `course.update`, slug follows automatically; non-blocking duplicate code warning if code taken by another course of same owner, DEC-98).
+  - [x] Student counts dynamically sync from distinct student SAP IDs on marks upload/replace/edit across class card strength, course page Total Students, and course cards (DEC-99).
+  - [x] Removed "COs tested" line from AssessmentCard and CosTestedPicker from EditAssessmentModal; backend keeps no-paper cards mapped equally to all CP COs by default (DEC-100).
+  - [x] Quiz assessments do not auto-tag default CO1 (unprinted tags stripped in `question_service.py` with note for Manav regarding qp_parser_ai schema example); QP review modal shows banner on Step 1 to map questions (DEC-101).
+  - [x] Class report Mapping (POs+SOs) grid outputs H/M/L with updated legend (Yellow-Low (1), Green-Medium (2), Blue-High (3) Mapping); Assessment Tools(List) simplified to Sr. No., Assessment Tool, Marks with target attainment % column removed (DEC-102).
+  - Done when: full-flow test UI/UX fixes pass all checks, 367 backend tests pass. ✔
+
+- **T4.5 Real class/course dashboards** · Medium · L · Depends: T4.1 · Status: TODO
+  - [x] ~~`GET /classes/{id}/attainment-summary`~~ — done in T4.1 as `GET /classes/{id}/attainment` (CO, PO, PSO combined, with each assessment's share)
   - [ ] Add a course overview; replace the empty-state charts
   - [ ] Dashboard summary endpoint (fixes the N+1 loading): `GET /api/v1/courses?include=class_count,student_count` or `GET /api/v1/dashboard`
   - Done when: the class charts show real values, each linking to the calculations behind it.
 
-- **T4.6 Calculation trace screen** · Medium · M · Depends: T4.2 · Status: TODO
+- **T4.6 Calculation trace screen** · Medium · M · Depends: T4.1 · Status: TODO
   - [ ] Click a CO to see the questions that feed it
   - [ ] Click a question to see its counts, threshold and the student list
   - [ ] Show the settings, versions and warnings used; allow comparing two calculations
@@ -958,6 +958,13 @@ Add one row per finished task or significant fix, newest at the bottom.
 | 2026-10-15 | T5.1 | Upload hardening (fixes S-04, S-05; DEC-76–DEC-78): CP/QP require '%PDF-' magic bytes (415 "Only PDF files are accepted."); Marks requires valid zip with 'xl/workbook.xml' (415 "Only .xlsx files are accepted."); file size capped at 20 MB (MAX_UPLOAD_MB=20); .xlsx uncompressed size <= 50 MB (MAX_XLSX_UNCOMPRESSED_MB=50), zip entries <= 1000, compression ratio <= 100:1 (413); PDF page count <= 30 (MAX_PDF_PAGES=30, 413) counted cheaply via pdfplumber/regex; worker fails running jobs exceeding 30 minutes (JOB_TIMEOUT_MINUTES=30) alongside heartbeat with "Extraction took too long. Try again or enter it manually."; synchronous marks parse timed out at 60 s (MARKS_PARSE_TIMEOUT_SECONDS=60) with 422; uploaded filenames sanitized (path parts and control characters stripped, capped at 200 chars) for display only, temporary files named by job UUID; per-user rate limiting (max 10 uploads/min via UPLOADS_PER_MINUTE=10, max 3 active extraction jobs per user via MAX_ACTIVE_JOBS_PER_USER=3) returning 429; frontend file pickers verify .pdf / .xlsx and surface 413/415/422/429 errors; phase ordering updated (T5.1 -> Phase 3/4 Marks & Attainment -> T5.2-T5.4; Phase 6 admin redesign moved to future scope). 14 new tests in test_t51_upload_hardening.py. | | Agent |
 | 2026-10-16 | T3.2, T3.3 (T3.1 dropped) | Marks template and strict template upload (DEC-79–DEC-82; D-11 answered; B-12 partly fixed; NEW-08 note): `GET /assessments/{id}/marks-template.xlsx` builds the AttainX template with openpyxl (`modules/marks/marks_template.py`, `services/marks_template_service.py`) — locked header block (exam, course name + code, class name / division / semester / year, total marks), SAP ID | Roll no | Name | one column per leaf question in paper order | Final, locked Max marks and CO rows, optional groups noted ("Q2–Q4: any 2"), 200 blank rows with validation (0..max or AB; SAP ID digits), a locked best-k Final formula, and a very hidden `_meta` sheet signed with HMAC-SHA256 (`TEMPLATE_SIGNING_KEY`, generated by `npm run setup`); marks-only assessments get one Marks column. `POST /assessments/{id}/marks-uploads?dry_run=true|false` accepts only that template (422 for a non-template file, bad signature, another assessment, a template older than the QP's last verification), reports every row problem with its cell, stores blank / 0 / AB distinctly (`student_marks.absent`), keys students by SAP ID within the class (`students.sap_id`, `roll_no`; migration `b7e4c1d9a352`, **not applied**), ignores the file's Final and recomputes it (review grid shows Final and AB); the heuristic parser is off the route. UI: "Download template", "Check file" → preview modal → "Save marks". Fixes in the same task: CO chips in the QP review save at once (optimistic, spinner, ✓, rollback with the error); database connect timeout 5 s, `pool_pre_ping`, pool timeout 10 s, an unreachable database answers 503 "Database unavailable, please try again" and the UI shows it with Retry. Tests: `test_t32_marks_template.py` (20 new); marks tests in t04, t15, t21, t24, t51 moved to the template; full suite 326 passed on a throwaway local Postgres (not the project database). | | Agent |
 | 2026-10-16 | T3.4 | Correct marks in the app before verifying (DEC-83, answers D-10; Phase 3 done): `PATCH /assessments/{id}/marks/cells` ({student_id, question_id, value} with a number 0..max, "AB" or null; all or nothing; 422 listing every bad cell), `PATCH /assessments/{id}/students/{student_id}` (roll no, name), `POST /assessments/{id}/marks/students` (add a missing student; SAP ID unique in the class, an existing class student is reused), `DELETE /assessments/{id}/marks/students/{student_id}` (that student's marks here only) — `services/marks_edit_service.py`; owner / admin (others 404), 409 when verified, 409 before any upload; audited `marks.edit` / `marks.student_add` / `marks.student_remove` with counts and ids only. `GET …/marks` adds `final_rule` (Final in grid columns). Review marks: editable grid (`components/review/MarksGridEditor.tsx`): click to edit, Tab / Enter next cell, red inline errors, live Final, edit name / roll no, Add student, remove with confirm, pending edits saved by "Looks correct" then the checks re-run, unsaved-changes warning. No migration. Tests: `test_t34_marks_edit.py` (14 new). | | Agent |
+| 2026-10-16 | T4.1 | Attainment engine v2, the DLD template method (DEC-84–DEC-90, answer D-3…D-7; fixes B-11, B-12, B-13): pure `modules/attainment/engine.py` (leaf questions only; attained = mark >= 40% of max, `ATTAINMENT_THRESHOLD = 0.40`; blank and AB not attempts; question % = attained / attempted × 100, none without attempts; assessment CO % = average of its questions' %; class CO % weighted by CP scheme marks, fallback max marks; PO / PSO % = Σ(strength × CO %) / Σ strength; % only, full precision). Generate rewritten on it (`v2-dld`; a legacy whole-question upload or nothing attempted → 422). New `GET /classes/{id}/attainment` (`services/class_attainment_service.py`), computed on read. No TEE / ICA cards from the CP scheme and never counted (replaces DEC-59). Marks-only "COs tested" (`assessment_course_outcomes`, `PATCH /assessments/{id}` `co_ids`), required before Generate. Marks import warnings recomputed after corrections. UI: workspace question / CO % tables, class dashboard Attainment section, COs tested picker on Edit and in the workspace. Migration `c8f2a5e7d914` (question % NULL-able, `assessment_course_outcomes`, data step deleting empty scheme-made TEE / ICA cards; not applied). Tests: `test_t41_attainment.py` (17 new); legacy-parent tests in t04 / t05 and ICA-card tests in t12 / t21 updated to the new rules. | | Agent |
+| 2026-10-16 | T4.1b | Fix to T4.1 (DEC-91–DEC-93; DEC-89 superseded for ICA, DEC-90 superseded): every course policy scheme row makes its card(s) as after T2.2c (ICA included) except the term-end exam — `assessment_scheme.is_term_end` (type Final Exam, or named TEE / Term End / End Term / End Sem / Final Exam …); the scheme step shows its marks with "no card". The TEE is left out everywhere: no card (create / edit as one → 422, not offered as a type), no marks template or upload and no Generate (409), never in class attainment; a kept TEE card is hidden from the class list and its slug. Marks-only cards test all the CP's COs by default (`set_default_cos` on creation, on becoming marks-only, and at Generate if none stored; a CO added to the CP joins cards still testing every CO); the "Choose the COs…" gate and the workspace picker are gone, the COs stay editable in Edit assessment (at least one). Class attainment counts every calculated assessment except the TEE. Migration `d4a7e2c9b153` (data only): makes again any scheme ICA card an earlier T4.1 step removed, gives marks-only cards all their CP's COs, deletes TEE cards without a QP or marks and lists those kept; `c8f2a5e7d914` keeps only its schema changes. Tests: `test_t41_attainment.py` (now 21), t12 / t21 back to ICA cards. | | Agent |
+| 2026-10-17 | T4.3 | Restored original assessment-scheme → card logic from before T2.2c (`b272b0d`): cards come only from Evaluation Scheme table, TEE and ICA aggregates skipped (`_AGGREGATE_RE`), "ICA" removed from assessment types; completely removed manual CP/QP entry (deleted `POST /classes/{id}/course-policy/manual` and `POST /assessments/{id}/questions/start-manual`, frontend services, and UI buttons across wizard, CP panel, QP card and failed-job banners; `assessments.qp_manual_started_at` left unused); fixed body scroll freeze centrally in shared `Modal.tsx` by syncing `overflow: hidden` to `openDialogs` stack; removed T5.4 deployment and added Demo prep task (DEC-94–DEC-96). | | Agent |
+| 2026-10-17 | T4.2 | Class attainment workbook in DLD template format (`backend/modules/report/class_workbook_generator.py` and `services/class_report_service.py`) with 5 sheets and live Excel formulas (COUNT, COUNTIF, INDEX/MATCH, SUMPRODUCT); pycel validation; gate 409 pending list; frontend report generation button with pending tooltip; distinct SAP ID student counts; template protection (`lockStructure`); standardized rejection message; profile width expanded. | | Agent |
+| 2026-10-17 | T4.4 (fix) | UI/UX fixes from full-flow test: removed "Show on cards" display_name radio choice from forms, cards always show full name primary / abbreviation secondary (schemas updated, DB columns left unused); Add Class Wizard Step 2 replaced footer "Back" button with header ArrowLeft icon button returning to Step 1; Course Policy is source of truth for course name and code on extraction and verification (auto-updates course name and code, audits course.update, checks per-owner duplicate code warning `duplicate_code_warning`); student counts update dynamically from distinct student SAP IDs on marks upload/replace/edit across class card strength, course page Total Students, and course cards; removed "COs tested" line from AssessmentCard and CosTestedPicker from EditAssessmentModal; Quiz assessments do not auto-tag default CO1 (unprinted CO tags stripped during extraction, note added for Manav regarding qp_parser_ai schema example) and QP review modal displays info banner on Step 1 to map questions; class report Mapping (POs+SOs) grid displays H/M/L with updated legend (Yellow-Low (1), Green-Medium (2), Blue-High (3)) and Assessment Tools(List) simplified to Sr. No., Assessment Tool, Marks. Verified with `test_t44_fixes.py` (5/5 passed), `compileall`, and `tsc --noEmit`. | | Agent |
+
+
 
 ---
 

@@ -5,8 +5,6 @@ export interface ClassEntry {
   /** Full name */
   class_name: string;
   abbreviation: string;
-  /** Which of the two names is shown — use classLabel() from lib/displayName */
-  display_name: "full" | "abbreviation";
   /** Readable URL segment (backend `slug`); only for building links — see lib/routes.ts */
   class_slug: string;
   division: string;
