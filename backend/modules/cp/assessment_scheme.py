@@ -61,7 +61,7 @@ _TYPE_RULES: list[tuple[str, str]] = [
     (r"tutorial", "Tutorial"),
     (r"research|review\s*paper|term\s*paper", "Research"),
     (r"\btee\b|\bese\b|term[\s-]*end|end[\s-]*(?:sem|term)|semester[\s-]*end|final|university\s*exam", "Final Exam"),
-    (r"test|mid[\s-]*(?:term|sem)|\bexam", "Mid-Term"),
+    (r"test|mid[\s-]*(?:term|sem)|\bexam|\bct\s*-?\s*\d*\b", "Mid-Term"),
 ]
 
 # Rows that total up other components rather than being an assessment.

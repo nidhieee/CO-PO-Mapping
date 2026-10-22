@@ -14,7 +14,8 @@ Pure functions, no database and no LLM:
   * compare_sets(primary, other) — the other set against the primary
     (question numbers matched by normalize_question_id): structure
     differences (errors: a question in one set only, different marks,
-    different optional groups) and CO tag differences (warnings).
+    different optional groups) and CO tag differences (notes: each student
+    is scored with their own set's COs, M2.5b / DEC-112).
   * next_free_label(used) — the next letter not used yet (B, C …).
 
 Only A–H count as set letters, and a marker must be on a line of its own
@@ -88,15 +89,24 @@ def split_sets(text: str) -> list[tuple[Optional[str], str]]:
     return out
 
 
-def sets_note(qp_sets: Optional[list]) -> Optional[str]:
-    """"Sets: A, B (same structure; Set A's COs used)." when the paper has
-    more than one set (the template's row 6, the report's Course Details)."""
+def set_labels(qp_sets: Optional[list]) -> list[str]:
+    """The labels, the primary first; [] for one paper."""
     sets = [s for s in qp_sets or [] if isinstance(s, dict) and s.get("label")]
     if len(sets) < 2:
-        return None
+        return []
     primary = next((s["label"] for s in sets if s.get("primary")), sets[0]["label"])
-    labels = [primary] + [s["label"] for s in sets if s["label"] != primary]
-    return f"Sets: {', '.join(labels)} (same structure; Set {primary}'s COs used)."
+    return [primary] + [s["label"] for s in sets if s["label"] != primary]
+
+
+def sets_note(qp_sets: Optional[list]) -> Optional[str]:
+    """"Sets: A, B — …" when the paper has more than one set (the template's
+    row 6, the report's Course Details). Each student is scored with their
+    own set's COs (M2.5b, DEC-112)."""
+    labels = set_labels(qp_sets)
+    if not labels:
+        return None
+    return (f"Sets: {', '.join(labels)} (same structure). Write each student's set in the Set column; "
+            f"each student is scored with their own set's COs.")
 
 
 def next_free_label(used: Iterable[str]) -> str:
@@ -153,12 +163,13 @@ def compare_sets(primary: dict, other: dict) -> dict:
     (the scorable questions), "groups": [{"members": [top-level number],
     "choose_count"}]}; `other`: {"label", "questions": [{question_no, marks,
     co_codes, choice_group}]} as extracted. Returns {"errors": [str],
-    "warnings": [str], "rows": [...]} — the rows for the Compare panel."""
+    "notes": [str], "rows": [...]} — the rows for the Compare panel. A CO
+    difference is a note, not a problem (M2.5b)."""
     a, b = primary["label"], other["label"]
     a_rows = {_key(q["question_no"]): q for q in primary["questions"]}
     b_rows = {_key(q["question_no"]): q for q in leaves_of(other.get("questions") or [])}
     errors: list[str] = []
-    warnings: list[str] = []
+    notes: list[str] = []
     rows = []
     order = list(a_rows) + [k for k in b_rows if k not in a_rows]
     for key in order:
@@ -186,9 +197,10 @@ def compare_sets(primary: dict, other: dict) -> dict:
                 row["structure_mismatch"] = True
             ca, cb = _co_numbers(qa.get("co_codes")), _co_numbers(qb.get("co_codes"))
             if cb and ca != cb:
-                warnings.append(
-                    f"Set {b} tags {qa['question_no']} {', '.join(qb.get('co_codes') or [])}; Set {a} tags it "
-                    f"{', '.join(qa.get('co_codes') or []) or 'no CO'}. Set {a}'s tags are used for every student."
+                notes.append(
+                    f"Set {b} tags {qa['question_no']} {', '.join(qb.get('co_codes') or [])} "
+                    f"(Set {a}: {', '.join(qa.get('co_codes') or []) or 'no CO'}). "
+                    f"Each student is scored with their own set's COs."
                 )
                 row["co_mismatch"] = True
         rows.append(row)
@@ -207,4 +219,4 @@ def compare_sets(primary: dict, other: dict) -> dict:
         errors.append(
             f"Set {b}: the optional questions are {text(b_groups)}; Set {a} has {text(a_groups)}."
         )
-    return {"errors": errors, "warnings": warnings, "rows": rows}
+    return {"errors": errors, "notes": notes, "rows": rows}

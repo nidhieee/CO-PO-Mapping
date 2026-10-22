@@ -1,19 +1,24 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, ChevronRight, FileText, Loader2, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, FileText, Info, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/shared/Button";
 import { Modal } from "@/components/shared/Modal";
 import { ApiError } from "@/services/apiClient";
 import type { QuestionSetCell, QuestionSetsRead } from "@/services/questions";
-import { cn } from "@/lib/utils";
+import type { OutcomeRead } from "@/services/coursePolicies";
+import { byOutcomeCode, cn } from "@/lib/utils";
 import { formatMarks } from "./questionPaper";
 
 interface QuestionSetsPanelProps {
   data: QuestionSetsRead;
-  /** Verified: no removing */
+  /** The class's course policy COs: the only COs a set may tag */
+  cos?: OutcomeRead[];
+  /** Verified: no removing, no CO edits */
   readOnly?: boolean;
   onRemove: (label: string) => Promise<void>;
+  /** Saves one question's COs in a non-primary set (M2.5b) */
+  onSetTags?: (label: string, questionNo: string, codes: string[]) => Promise<void>;
 }
 
 type MergedRow = {
@@ -28,10 +33,12 @@ type MergedRow = {
  * the paper you edit below; others can be removed while it is not verified)
  * and a read-only comparison, one row per question number: marks and COs per
  * set; a structure difference is red (it blocks verifying), a CO difference
- * amber (Set A's COs are used for every student).
+ * amber — information only: each student is scored with their own set's COs
+ * (M2.5b), so another set's COs are clickable chips while not verified.
  */
-export function QuestionSetsPanel({ data, readOnly = false, onRemove }: QuestionSetsPanelProps) {
-  const [open, setOpen] = useState(() => data.comparisons.some((c) => c.errors.length > 0 || c.warnings.length > 0));
+export function QuestionSetsPanel({ data, cos = [], readOnly = false, onRemove, onSetTags }: QuestionSetsPanelProps) {
+  const [open, setOpen] = useState(() => data.comparisons.some((c) => c.errors.length > 0 || c.notes.length > 0));
+  const [savingTag, setSavingTag] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,7 +59,23 @@ export function QuestionSetsPanel({ data, readOnly = false, onRemove }: Question
   }
   const rows = [...merged.values()];
   const errorCount = data.comparisons.reduce((n, c) => n + c.errors.length, 0);
-  const warningCount = data.comparisons.reduce((n, c) => n + c.warnings.length, 0);
+  const noteCount = data.comparisons.reduce((n, c) => n + c.notes.length, 0);
+  const notes = data.comparisons.flatMap((c) => c.notes);
+  const codes = [...cos].sort(byOutcomeCode).map((co) => co.code);
+
+  const toggleTag = async (label: string, questionNo: string, current: string[], code: string) => {
+    if (!onSetTags) return;
+    const next = current.includes(code) ? current.filter((c) => c !== code) : [...current, code];
+    setSavingTag(`${label}:${questionNo}`);
+    setError(null);
+    try {
+      await onSetTags(label, questionNo, next);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save the set's COs.");
+    } finally {
+      setSavingTag(null);
+    }
+  };
 
   const remove = async (label: string) => {
     setRemoving(true);
@@ -108,7 +131,7 @@ export function QuestionSetsPanel({ data, readOnly = false, onRemove }: Question
           {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
           Compare sets
           {errorCount > 0 && <span className="text-red-700">· {errorCount} difference{errorCount === 1 ? "" : "s"}</span>}
-          {warningCount > 0 && <span className="text-amber-700">· {warningCount} CO difference{warningCount === 1 ? "" : "s"}</span>}
+          {noteCount > 0 && <span className="text-amber-700">· {noteCount} CO difference{noteCount === 1 ? "" : "s"}</span>}
         </button>
       </div>
 
@@ -117,9 +140,20 @@ export function QuestionSetsPanel({ data, readOnly = false, onRemove }: Question
       {open && (
         <div className="border-t border-border/30 px-4 py-3 space-y-2">
           <p className="text-xs text-muted-foreground">
-            Set {primary} is the paper used for marks, the template and attainment. The other sets must have the same
-            questions, marks and optional questions; their COs may differ (Set {primary}&apos;s are used for every student).
+            Set {primary} is the paper you edit below. The other sets must have the same questions, marks and optional
+            questions; their COs may differ — each student is scored with their own set&apos;s COs
+            {!readOnly && onSetTags ? ", so check them here (click a CO to tag or untag it)" : ""}.
           </p>
+          {notes.length > 0 && (
+            <ul className="space-y-0.5 text-xs text-slate-600" aria-label="CO differences">
+              {notes.map((note) => (
+                <li key={note} className="flex items-start gap-1.5">
+                  <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-primary" />
+                  {note}
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="overflow-x-auto rounded-lg border border-border/40">
             <table className="text-sm border-collapse w-full">
               <thead>
@@ -163,7 +197,32 @@ export function QuestionSetsPanel({ data, readOnly = false, onRemove }: Question
                             structural ? "bg-red-50 text-red-700" : coDiff ? "bg-amber-50 text-amber-800 font-semibold" : "text-slate-600"
                           )}
                         >
-                          {cell ? cell.co_codes.join(", ") || "—" : "not in this set"}
+                          {!cell ? (
+                            "not in this set"
+                          ) : label !== primary && !readOnly && onSetTags && codes.length > 0 ? (
+                            <span className="flex flex-wrap gap-1">
+                              {codes.map((code) => {
+                                const on = cell.co_codes.includes(code);
+                                return (
+                                  <button
+                                    key={code}
+                                    type="button"
+                                    aria-pressed={on}
+                                    disabled={savingTag !== null}
+                                    onClick={() => void toggleTag(label, row.question_no, cell.co_codes, code)}
+                                    className={cn(
+                                      "rounded-full border px-1.5 py-0.5 font-mono text-[11px] transition-colors cursor-pointer disabled:cursor-wait",
+                                      on ? "border-primary bg-primary text-white" : "border-border/60 bg-white text-slate-500 hover:border-primary"
+                                    )}
+                                  >
+                                    {code}
+                                  </button>
+                                );
+                              })}
+                            </span>
+                          ) : (
+                            cell.co_codes.join(", ") || "—"
+                          )}
                         </td>,
                       ];
                     })}

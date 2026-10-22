@@ -132,6 +132,9 @@ class Question(Base, UUIDPKMixin, CreatedAtMixin):
     )
     display_order = Column(Integer, nullable=True)
     raw_data = Column(JSONB, nullable=True)
+    # Bloom's levels printed beside the question, e.g. [1, 3] (M3.3, DEC-111);
+    # NULL when none was printed
+    bloom_levels = Column(JSONB, nullable=True)
     # Where this row came from (T1.2), see services/provenance.py. Stored
     # only; never returned by the API.
     provenance = Column(JSONB, nullable=True)

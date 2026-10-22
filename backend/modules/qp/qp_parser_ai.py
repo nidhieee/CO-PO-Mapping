@@ -51,14 +51,13 @@ def build_qp_prompt(raw_text: str, validated_cos: list[dict] | None = None) -> s
     layout variation an LLM handles better than an ever-growing pattern list.
     """
 
+    # Neutral example (M3.2): no CO in it, so an untagged question is not
+    # defaulted to the example's CO. Only scorable items: the headings come
+    # from the deterministic post-pass (qp_text_rules), not the model, which
+    # keeps the output (and the time) short.
     schema_example = {
         "questions": [
-            {
-                "question_no": "Q1",
-                "text": "Explain the software development lifecycle.",
-                "marks": 5,
-                "co_ids": ["CO1"]
-            }
+            {"question_no": "Q1(a)", "text": "Explain the software development lifecycle.", "marks": 5, "co_ids": []},
         ]
     }
 
@@ -70,16 +69,16 @@ def build_qp_prompt(raw_text: str, validated_cos: list[dict] | None = None) -> s
     return f"""
 You are an AI system that extracts individual questions from an academic Question Paper document.
 
-Your task is to identify every question (and numbered sub-question, if sub-questions carry their own separate marks) in the document, along with its marks and any Course Outcome (CO) tag that is explicitly written next to it.
+Your task is to list every scorable question or sub-question of the paper (each item that carries its own marks), with its marks and any Course Outcome (CO) tag written next to it. Do not list headings that only group sub-parts.
 
 Field definitions:
-- question_no: the question's own identifier exactly as written in the source (e.g. "Q1", "2", "3(a)", "4(a)(ii)"). Preserve the source's own numbering style - do not invent a different numbering convention.
-- text: the full text of the question itself, excluding marks and CO tag annotations.
-- marks: the marks allocated to this specific question/sub-question, as a number (e.g. 5, 2.5, 0.5). If no marks value can be found for a question anywhere in the document, use null - do NOT guess or default to a placeholder number.
-- section: the section label for the question if the paper explicitly has sections such as "Section A" or "Section B". If the paper does not explicitly indicate sections, use null.
-- is_compulsory: true if the source explicitly states the question is compulsory, false if the source explicitly states it is optional, and null if the source does not make that distinction.
-- choice_group: a label identifying questions that belong to the same internal-choice group, such as "attempt any 2 of Q3-Q6". If no internal-choice group is indicated, use null. If choice groups exist, tag every question in that group with the same choice_group label exactly as written or clearly normalized from the source text.
-- co_ids: a list of Course Outcome identifiers (e.g. ["CO1"], ["CO2","CO3"]) EXACTLY AS WRITTEN next to or near this question in the source text.
+- question_no: the item's number exactly as printed, in the form "Q1", "Q1(a)", "Q1(a)(i)" (a paper printing "Q1.) a.) i)" gives "Q1(a)(i)"). Keep every level; never skip or merge one.
+- text: the item's own text, excluding marks and CO / BL tags.
+- marks: the marks printed for this item, as a number (e.g. 5, 2.5, 0.5). If no marks can be found, use null - do NOT guess.
+- section: the section label if the paper has explicit sections such as "Section A"; otherwise null.
+- is_compulsory: true if the paper says the question is compulsory, false if it is optional (in an "attempt any N" choice), otherwise null.
+- choice_group: the same label on every question of an internal-choice group (e.g. "attempt any 2 of Q2-Q4"); otherwise null.
+- co_ids: the Course Outcome ids EXACTLY AS WRITTEN next to this item (e.g. ["CO-1"]).
 
 CRITICAL RULE ON co_ids - READ CAREFULLY:
 Only include a CO id in co_ids if it is LITERALLY WRITTEN in the document text at or near that question (e.g. "CO1", "CO-2", "[CO3]", "CO 1, CO 2").
@@ -90,21 +89,12 @@ If a question has no CO tag written anywhere near it in the source, its co_ids M
 Valid CO ids for this class (approved by CP): {valid_co_context if validated_cos else 'Not provided'}
 
 Other rules:
-1. Extract every scorable question item in the document, in the order they appear. Do not emit parent labels, headings, or container labels as separate questions when their sub-parts are the actual scorable items.
+1. Return every item that carries marks, in the order they appear, including the last sub-part of each group. Do not return a heading (e.g. "Q1" or "Q1(a)") whose marks are carried by its sub-parts.
 2. Different notations may represent marks (e.g. "[5]", "(5 Marks)", "Marks: 5", "5M") or CO tags (e.g. "CO1", "CO-1", "(CO1)", "CO 1") - recognize the semantic meaning regardless of exact formatting/punctuation.
 3. If a question has multiple CO tags written together (e.g. "CO1, CO2"), include all of them in its co_ids list.
-4. If the paper has explicit sections, determine the section for each question from the source text. If the paper does not explicitly indicate sections, use null.
-5. If the paper contains an "attempt any N of M" or similar internal-choice instruction, identify the group and assign the same choice_group label to every question in that group.
-6. RULE ON QUESTION HIERARCHY AND MARKS — READ CAREFULLY:
-Some questions are split into sub-parts (e.g. Q1(a) has sub-parts Q1(a)(i), Q1(a)(ii)). For any such group, decide which level to emit using this exact procedure:
-   a. If ONLY the parent level (e.g. Q1(a)) has a marks value written in the source, and its sub-parts (Q1(a)(i), Q1(a)(ii), ...) do NOT have their own individual marks anywhere — emit ONLY the parent as a single question. Do not emit the sub-parts as separate entries.
-   b. If ONLY the sub-parts (e.g. Q1(a)(i), Q1(a)(ii)) have marks written next to each of them individually, and the parent (Q1(a)) itself has no marks of its own (it may just be a grouping label or a shared instruction line like "each carries 0.5 marks") — emit ONLY the sub-parts as separate questions. Do not emit the parent (Q1(a)) as its own entry.
-   c. If BOTH the parent AND its sub-parts have their own explicit marks written in the source — emit ONLY the deepest (most specific/innermost) level that has marks. For example, if Q1(a) has marks AND Q1(a)(i)/Q1(a)(ii) also each have their own marks, emit only Q1(a)(i) and Q1(a)(ii), not Q1(a).
-   d. Never emit two entries for the same content at two different levels of the same hierarchy. Every distinct piece of question text and its marks should appear exactly once in the output, at whichever single level (parent OR sub-part) actually carries the real, scorable marks value for that content.
-   e. When a parent label and its sub-parts both appear in the source, treat the parent as a heading or grouping label unless it explicitly carries the scorable marks for the content itself. If the parent carries only a shared instruction line or a general statement and the sub-parts have their own marks, choose the sub-parts and omit the parent entirely.
-   f. A parent question that merely introduces a set of sub-questions must not be emitted as a separate question entry if the sub-parts are the actual scorable items. The output must contain one entry per scorable question item, not one entry per heading plus one per sub-question.
-   g. This is especially important for cases like Q1(a) and Q1(a)(i), Q1(a)(ii), ...: do not emit both the parent heading and the sub-parts for the same question group, because that would double-count the marks in totals.
-This applies per question-group independently — one Q1 group might resolve at the parent level while a Q2 group in the same paper resolves at the sub-part level, depending on how that specific group's marks are written in the source.
+4. If the paper has explicit sections, determine the section for each question from the source text; otherwise null.
+5. If the paper says "attempt any N of M" or similar, give every question of that choice the same choice_group label.
+6. Keep the output compact: only the fields shown, no extra fields, no prose.
 7. Do not extract instructions, headers, course metadata, or any content that is not itself a question.
 8. Do not include markdown, explanations, or summaries.
 9. Return exactly one JSON object matching this shape (values below are illustrative only):

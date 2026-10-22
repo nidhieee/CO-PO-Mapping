@@ -238,6 +238,8 @@ class SchemeItemCreate(BaseModel):
     type: Optional[str] = Field(None, max_length=50)
     weightage: str = Field("", max_length=255)
     rules: str = Field("", max_length=2000)
+    # The group heading of the scheme table ("Class Tests", "Term-work"), M3.4
+    group: str = Field("", max_length=100)
 
 
 class SchemeItemUpdate(BaseModel):
@@ -245,5 +247,6 @@ class SchemeItemUpdate(BaseModel):
     type: Optional[str] = Field(None, max_length=50)
     weightage: Optional[str] = Field(None, max_length=255)
     rules: Optional[str] = Field(None, max_length=2000)
+    group: Optional[str] = Field(None, max_length=100)
 
     _not_null = field_validator("assessment_type")(reject_null)

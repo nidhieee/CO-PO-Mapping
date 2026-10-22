@@ -101,6 +101,8 @@ function issueStep(issue: ValidationIssue): StepId {
       return "details";
     case "CO_WITHOUT_PO":
     case "STRENGTH_OUT_OF_RANGE":
+    case "MAPPING_LEGEND_REVERSED":
+    case "MAPPING_LEGEND_MISSING":
       return "mapping";
   }
   switch (issue.ref?.kind) {
@@ -435,6 +437,7 @@ export default function CoursePolicyReviewPage({
         assessment_type: String(item.assessment_type ?? ""),
         type: effectiveType,
         weightage: String(item.weightage ?? ""),
+        group: String(item.group ?? ""),
         rules: String(item.rules ?? ""),
       },
       extra: [marksText],
@@ -630,6 +633,8 @@ export default function CoursePolicyReviewPage({
                     widthClass: "w-44",
                   },
                   { key: "weightage", label: "Marks (as written)", placeholder: "20 Marks", widthClass: "w-40" },
+                  // The group heading of the scheme table ("Class Tests", "Term-work"), M3.4
+                  { key: "group", label: "Group", placeholder: "Term-work", widthClass: "w-36" },
                   { key: "rules", label: "Rules", multiline: true },
                 ]}
                 extraColumns={["Marks"]}

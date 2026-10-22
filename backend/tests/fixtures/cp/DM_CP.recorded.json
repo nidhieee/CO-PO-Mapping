@@ -1,0 +1,868 @@
+{
+  "name": "DM_CP",
+  "model": "qwen2.5:7b",
+  "filename": "CP_Discrete Mathematocs_III_ BTech MBA Tech _AY 2025-26.pdf",
+  "recorded_at": "2026-10-22T18:14:34+00:00",
+  "extracted": {
+    "raw_text": "Course Policy \n \nDiscrete Mathematics \n \n \nMukesh Patel School of Technology Management & Engineering \nSchool of Technology Management and Engineering \nCourse Policy Document \n \nCourse Name - (Code): Discrete Mathematics (DM) – (702BS0C047) \nProgram and Semester: B Tech All Program (except \nEXTC, Data Science, Civil, Mechatronics, Mechanical, \nand CSE(DS) 311 (VT)] ,  MBA Tech All Program \n(except Mechanical, Data Science) \nPre-requisite Course: Knowledge of Basic \nconcepts in Number theory and Algebra. \nAcademic Year: 2025-26 \nCredit Details: \n \n \nL \nT \nP \nC \nH \n2 \n1 \n0 \n3 \n3 \nName of Course Faculty: Dr. Prakash Bhagat  \nProgram: B Tech (CS CE), Shirpur Campus \nContact Details: Prakash.bhagat@nmims.edu \nOffice Hours: [Office Hours] \nFaculty associated with the course: - \n1. Prof. Shruthi Subhash \n2. Dr. Shabnam Ansari \n3. Prof. Cynthia Dias  \n4.Prof. Sachin Verma \n5. Meghana K \n6.Sameer E \n7. Dr. Prashant Kumar \n8. Dr. Toral Shah \n9. Prof. Amrita Banerjee \n10. Dr. Neelam Gupta \n11. Dr. Ajay Kumar \n12. Dr Dibakar Dey \n \n Pre-Course Activity:  \nUsing GenAI, explore the following: \n1.   Knowledge: \no Study the fundamentals of set, relation, function, abstract algebra, graph and other \ntopics of DM. \no History of different topics of DM? \n2. Application: \no Identify how DM is applied in real-world scenarios. \no Explore its use in various fields such as engineering, physics, economics, and more. \n \nCourse link: https://portal.svkm.ac.in/usermgmt/login \n \n1. Introduction to the Course \n1.1 Importance of the Course \n1.1.1 Domain Relevance:  \n\nCourse Policy \n \nDiscrete Mathematics \n \n \nDiscrete Mathematics is a branch of mathematics that deals with discrete structures, as \nopposed to continuous ones. It involves mathematical structures that are fundamentally \ndiscrete rather than continuous. \ni. \nDiscrete Structures: These are objects that can be counted individually, such as \nintegers, graphs, and statements in logic. \nii. \nLogic: A fundamental part of discrete mathematics, logic deals with reasoning \nand inference. Propositional logic and predicate logic are important branches. \niii. \nSet Theory: Sets are collections of distinct objects. Set theory provides the \nfoundation for much of discrete mathematics. \niv. \nRelations and Functions: Relations describe how elements from different sets are \nrelated, while functions describe relationships between elements of the same set. \nv. \nCombinatorics: This branch deals with counting, arrangements, and combinations \nof objects. It includes topics liked the pigeonhole principle. \nvi. \nGraph Theory: Graphs are structures used to model pairwise relations between \nobjects. Graph theory is essential in computer science and network analysis. \n \n1.1.2 Industry Relevance:  \nDiscrete mathematics finds wide application across various industries due to its practical \nimplications in solving complex problems efficiently. Here are some key areas where discrete \nmathematics plays a crucial role: \n1. Computer Science and Software Engineering: \no Algorithm Design and Analysis: Discrete mathematics provides tools and techniques to \nanalyse the efficiency and complexity of algorithms. This is critical for optimizing \nperformance in software development. \no Graph Theory: Used in network optimization, routing algorithms, and social network \nanalysis. \no Cryptography: Number theory (especially modular arithmetic) and combinatorics are \nessential for designing secure cryptographic algorithms and protocols. \n2. Operations Research and Optimization: \no Combinatorial Optimization: Techniques from discrete mathematics are used to solve \noptimization problems where solutions must be chosen from a finite set of options. \nApplications include scheduling, resource allocation, and logistics. \no Game Theory: Discrete mathematics is fundamental to analyzing strategic decision-\nmaking in economics, politics, and business. \n3. Telecommunications and Networking: \no Network Flow and Routing: Graph theory and combinatorial optimization are used to \noptimize data flow, routing paths, and network reliability. \no Error-Correcting Codes: Number theory and combinatorics are applied in designing \nefficient error-detection and error-correction codes used in telecommunications. \n4. Finance and Economics: \n\nCourse Policy \n \nDiscrete Mathematics \n \n \no Portfolio Optimization: Discrete mathematics is used to optimize investment portfolios, \nbalancing risk and return. \no Market Analysis: Graph theory and network analysis techniques are applied to understand \nmarket dynamics and relationships between financial entities. \n5. Manufacturing and Supply Chain Management: \no Inventory Control: Discrete mathematics helps in optimizing inventory levels, \nminimizing costs, and ensuring efficient supply chain management. \no Production Scheduling: Techniques from discrete mathematics are used to schedule \nproduction processes, minimizing idle time and maximizing throughput. \n6. Biomedical and Health Sciences: \no Genomics: Discrete mathematics is used in sequence alignment, phylogenetic tree \nconstruction, and analysis of biological networks. \no Epidemiology: Graph theory and network analysis are applied to model and analyze \ndisease transmission and population dynamics. \nOverall, discrete mathematics provides essential tools for modeling, analyzing, and solving real-world \nproblems in various industries, making it a crucial area of study and application in modern technology-\ndriven economies. \n \n1.2 Objectives of the Course: \nThe principal objective of the course is to train the students in the construction and understanding of \nmathematical proofs and common mathematical arguments. It will instil sound knowledge of different \ntopics of discrete mathematics which students will readily apply in the subsequent courses of their \nprogramme. \n \n2. Course Outcomes (CO), Mapping with Program Outcomes (PO), and Program \nSpecific Outcomes (PSO) \n2.1 Course Outcomes \n2.1.1 CO1:  Understand fundamental concepts of discrete mathematics, including set theory, \nrelations, functions, logic, and proof techniques. (K2). \n2.1.2 CO2: Apply mathematical logic, predicate calculus, and proof techniques, including \nmathematical induction, to establish the validity of statements and theorems. (K3). \n2.1.3 CO3: Analyze problems involving combinatorics, recurrence relations, generating functions, \nand the pigeonhole principle to model discrete structures. (K4). \n2.1.4 CO4: Interpret graphs and trees, including their properties, coloring, connectivity, and \nspanning trees, and apply algorithms like Kruskal’s and Prim’s to solve network-related \nproblems. (K3, K4) \n2.1.5 CO5: Formulate concepts from abstract algebra, including groups, rings, and fields, to \nconstruct mathematical models and solve real-world problems. (K5) \n \n2.2 Program Outcomes(PO) the course contributed to: \n1. PO1: Engineering Knowledge: Apply knowledge of mathematics, natural science, computing, \nengineering fundamentals and an engineering specialization to develop to the solution of complex \nengineering problems. \n2. PO2: Problem Analysis: Identify, formulate, review research literature and analyze complex \nengineering problems reaching substantiated conclusions with consideration for sustainable \ndevelopment. \n\nCourse Policy \n \nDiscrete Mathematics \n \n \n3. PO3: Design/Development of Solutions: Design creative solutions for complex engineering \nproblems and design/develop systems/components/processes to meet identified needs with \nconsideration for the public health and safety, whole-life cost, net zero carbon, culture, society and \nenvironment as required. \n4. PO4: Conduct Investigations of Complex Problems: Conduct investigations of complex engineering \nproblems using research-based knowledge including design of experiments, modelling, analysis & \ninterpretation of data to provide valid conclusion. \n5. PO5: Engineering Tool Usage: Create, select and apply appropriate techniques, resources and \nmodern engineering & IT tools, including prediction and modelling recognizing their limitations to \nsolve complex engineering problems. \n6. PO6: The Engineer and The World: Analyze and evaluate societal and environmental aspects while \nsolving complex engineering problems for its impact on sustainability with reference to economy, \nhealth, safety, legal framework, culture and environment. \n7. PO7: Ethics: Apply ethical principles and commit to professional ethics, human values, diversity \nand inclusion; adhere to national & international laws. \n8. PO8: Individual and Collaborative Team work: Function effectively as an individual, and as a \nmember or leader in diverse/multi-disciplinary teams. \n9. PO9: Communication: Communicate effectively and inclusively within the engineering community \nand society at large, such as being able to comprehend and write effective reports and design \ndocumentation, make effective presentations considering cultural, language, and learning \ndifferences \n10. PO10: Project Management and Finance: Apply knowledge and understanding of engineering \nmanagement principles and economic decision-making and apply these to one’s own work, as a \nmember and leader in a team, and to manage projects and in multidisciplinary environments. \n11. PO11: Life-Long Learning: Recognize the need for, and have the preparation and ability for \ni)Independent and life-long learning ii) Adaptability to new and emerging technologies and iii) Critical \nthinking in the broadest context of technological change. \n \n \nCO-PO Mapping \nSemester \nNo: \nIII \n  \n  \n  \n  \n  \n  \n  \n  \n  \n  \n  \n  \nCourse \nTitle: \n Discrete Mathematics \nCourse Code:  \n702BS0C047  \nCourse \nOutcome \nNo. \nPO1 PO2 PO3 PO4 PO5 PO6 PO7 PO8 PO9 PO10 PO11 PSO1 PSO2 \nCO-1 \n3 \n2 \n \n \n \n \n \n \n \n \n \n \n \nCO-2 \n3 \n2 \n \n \n \n \n \n \n \n \n \n \n \nCO-3 \n3 \n3 \n \n \n \n \n \n \n \n \n \n \n \nCO-4 \n3 \n3 \n \n \n \n \n \n \n \n \n \n \n \nCO-5 \n3 \n3 \n \n \n \n \n \n \n \n \n \n \n \n \nMapping Levels: 3: high, 2: medium, 1: low \n\nCourse Policy \n \nDiscrete Mathematics \n \n \n \n \n11.1 \nStudent Outcomes (SO) (For ABET accredited Programs): \n11.1.1 SO-1: Analyze a complex computing problem and to apply principles of computing and \nother relevant disciplines to identify solutions. \n11.1.2 SO-2: Design, implement, and evaluate a computing-based solution to meet a given set \nof computing requirements in the context of the program’s discipline. \n11.1.3 SO-3: Communicate effectively in a variety of professional contexts. \n11.1.4 SO-4: Recognize professional responsibilities and make informed judgments in \ncomputing practice based on legal and ethical principles. \n11.1.5 SO-5: Function effectively as a member or leader of a team engaged in activities \nappropriate to the program’s discipline. \n11.1.6 SO-6: Identify and analyze user needs and to take them into account in the selection, \ncreation, integration, evaluation, and administration of computing-based systems. \n \n \n12. Teaching-learning methodology  \n12.1 \n Instruction Plan \nLecture \nNo. \nTopic \nTeaching \nMethod \nBlooms \nLevel \nResources \nCOs \nmapped \nAssessment \nand \nEvaluation \nUnit 1: Set Theory, Relations and Functions \n \n1 \nIntroduction to basics of \nset theory, Operations \non sets, Venn diagram. \nPPT, \nWhiteboard,  \nFormula \nSheet, \nProblems \nSheet  \nUnderstand \nT1 Chapter-2 \npp 121 to 141 \nT2 Chapter-1 \npp 1 to 13 \nCO1 \nTutorial \nSubmission, \nClass Test-1 \nand TEE \n2 \n Principle of Inclusion-\nExclusion. \nApply \nT1 Chapter-2 \npp 132 to 142 \nCO1 \n3 \nRelations, types of \nrelations \nUnderstand \nT1 Chapter-7 \npp 459 to 502  \nT2 Chapter-4 \npp 122 to 168 \n \nCO1 \n4 \nEquivalence relation, \npartition of sets \nUnderstand/ \nApply \nCO1 \n5 \ntypes of functions \nUnderstand \nT1 Chapter-2 \npp 142 to 157  \nCO1 \n\nCourse Policy \n \nDiscrete Mathematics \n \n \n6 \nComposition, inverse \nof function \nUnderstand \nT2 Chapter-5 \npp 180 to 189 \n \nCO1 \nUnit 2: Logic \n7 \nBasics of \npropositional logic. \nPredicates and \nQuantifiers. \nPPT, \nWhiteboard,  \nFormula \nSheet, \nProblems \nSheet \nUnderstand \nT1 Chapter-1 \npp 1 to 72  \nT2 Chapter-2 \npp 51 to 61 \nCO2 \nTutorial \nSubmission, \nClass Test-1, \nClass Test-2 \nand TEE \n8 \nPropositions, truth \ntables. Laws of logic \nUnderstand \nCO2 \n9 \nSatisfiability, \ntautology, validity of \narguments \nApply \nCO2 \n10 \nDisjunctive and \nconjunctive normal \nforms.  \nApply \nCO2 \n11 \nProof techniques. \nApply \nT1 Chapter-1 \npp 73 to 82  \nT2 Chapter-2 \npp 62 to 68 \nCO2 \n12 \nIntroduction to \nMathematical \nInduction. \nUnderstand/ \nApply \nT1 Chapter-4 \npp 273 to 289  \nT2 Chapter-2 \npp 68 to 74 \nCO2 \nUnit 3: Combinatorics \n13 \nPigeonhole principle \nPPT, \nWhiteboard,  \nFormula \nSheet, \nProblems \nSheet \nUnderstand/ \nApply \nT1 Chapter-5 \npp 347 to 353  \nT2 Chapter-3 \npp 101 to 103 \nCO3 \nTutorial \nSubmission, \nClass Test-2 \nand TEE \n(Term End \nExamination) \n14 \nHomogeneous \nrecurrence relations \nUnderstand \n \n  \nT2 Chapter-3 \npp 113 to 117 \nR2 Chapter-16 \npp16.1 to 16.34 \nCO3 \n15 \nNon-homogeneous \nrecurrence relations \nApply \nCO3 \n16 \nGenerating functions \nApply \nCO3 \nUnit 4: Graphs and Trees \n\nCourse Policy \n \nDiscrete Mathematics \n \n \n18 \nGraphs and their \nproperties \n \nPPT, \nWhiteboard,  \nFormula \nSheet, \nProblems \nSheet  \nUnderstand \nT1 Chapter-8 \npp 527 to 614  \nT2 Chapter-8 \npp 305 to 342 \n \nCO3 \nTutorial \nSubmission,  \nClass Test-2 \nand TEE \n19 \nDegree, Connectivity, \nPath, Cycle \nUnderstand \nCO3 \n20 \nEulerian, Hamiltonian \ngraphs and applications \nUnderstand/ \nApply \nCO4 \n21 \nPlanar graphs, Graph \nColoring \nUnderstand/ \nApply \nCO4 \n22 \nTrees, Rooted trees \n \nUnderstand \nT1 Chapter-9 \npp 623 to 680  \nT2 Chapter-7 \npp 270 to 304 \n \nCO3 \n23 \nSpanning tree and \nminimum spanning tree \nUnderstand \nCO3 \n24 \nKruskal's algorithms for \nminimal spanning trees. \nApply \nCO4 \n25 \nPrim's algorithms for \nminimal spanning trees. \nApply \nCO4 \nUnit 5: Abstract algebra \n26 \nIntroduction to groups \nPPT, \nWhiteboard,  \nFormula \nSheet, \nProblems \nSheet \nUnderstand \n \n \n \n \n \n \n \nT1 Chapter-11 \npp 723 to 752  \n \nT2 Chapter-9 \npp 344 to 370 \n \nCO3 \nTutorial \nSubmission, \nClass Test-2 \nand TEE \n27 \nFinite and Infinite \ngroups \nCO4 \n28 \nSubgroups and Cyclic \ngroups \nCO3 \n29 \nGroup homomorphism \nand Isomorphism \nCO4 \n30 \nRings \nT1 Chapter-11 \npp 753 to 759  \n \nT2 Chapter-9 \npp 377 to 384 \nCO3 \n33 \nFields \nCO4 \n\nCourse Policy \n \nDiscrete Mathematics \n \n \n \n \nAssessment and Evaluation Scheme  \n \nInternal Continuous Assessment (ICA) (50 Marks) \n  \nClass Tests (20 Marks) \nTerm-work (30 Marks) \nAssessment \nComponent \nClass \nTest-1 \nClass Test-\n2 \nTutorial \nClass \nParticipation \nPresentation \nbased on \nApplication \nMarks  \n10 \n10 \n10 \n10 \n10 \n \n  \nInternal Continuous Assessment (ICA) – 50 marks \n \nAssessment of ICA comprises of the following components. \n \n1. Class test 1 and 2  \n \nTwo class tests will be conducted as per the academic calendar, each carrying 10 marks. \n \n  \n2. Tutorial performance evaluation (10 marks) \nContinuous assessment of tutorial submission will be conducted. There are 10 to 12 tutorial \nassignments, at the end of the course, total marks will be out of 10. Discussion of your work \nwith your peers is allowed. However, each student is expected to submit his/her original work. \nSubmissions which are very similar will invite a penalty. Assessment of the tutorial problems \nwill be carried out based on parameters like timely completion of problems, originality in the \nwork, involvement of the student, regularity, discipline etc. during the session. One-week \nduration will be given for submission of tutorial from the day of conduction. Late submissions \nwill not be accepted. \n  \n3. Presentation based on Application (10 marks) - Faculty will make group of 2-3 students. \na. Students will identify a topic relevant to the course. \nb. Get the topic approved from the faculty. \n\nCourse Policy \n \nDiscrete Mathematics \n \n \nc. Assessment will be based on the presentation and techniques used to solve the problem, \nreference from where the data is taken, originality and uniqueness of the solution. \n \n4. Class Participation (10 marks)- The faculty will ask some questions in class/tutorial session \nbased on the content being taught. The question could be asked to a chosen student or a student \ngroup (which is formed at the beginning of the semester). One mark can be given to the correct \nanswer. The idea is to encourage students to pay attention in class and actively participate. \nThese marks will be added in ICA class participation component. \nTerm End Examination (TEE) – (100 marks scaled down to 50) \nTEE conducted at the end of the semester will be for 100 marks (3-hour duration). Marks \nobtained scaled down to 50. There will be 7 questions (each question will be 20 marks). Q1 will \nbe compulsory and any 4 from the remaining to be solved.  \n \n12.2 \n Course Passing Criteria \n12.2.1 ICA (50 marks) – No minimum marks \n12.2.2 TEE (100 marks scaled to 50) – 40% required for passing \n12.2.3 (ICA + TEE) (100 marks) - 40% required for passing \n \n12.3 \n Assessments and Mapping to Course Outcomes \n \nInternal Continuous Assessment (ICA) \nTerm End \nExamination \n(TEE) \nCourse \nOutcomes \nClass Test \n1 \nClass Test \n2 \nTutorials \nClass \nParticipation \nPresentation \nTEE \nCO-1 \nY \n \nY \nY \nY \nY \nCO-2 \nY  \nY \nY \nY \nY \nY \nCO-3 \n  \n Y \nY \nY \nY \nY \nCO-4 \n  \nY  \nY \nY \nY  \nY \nCO-5 \n \n \nY \nY \nY \nY \n \n \n13. Tutorial details \nThe following 12 Tutorial exercises will form the submission for Tutorial coursework. Each Tutorial \nexercise will contain 10 to 15 problems.  \n \n\nCourse Policy \n \nDiscrete Mathematics \n \n \nWeek No.# \nTutorial exercises / activity \nMapped \nCO \n1&2 \nSets: \nApply basic operations of sets and reinforce the concepts of Venn \ndiagram, power sets, inclusion-exclusion principle to enhance the \nlearning by solving problems which are thoughtfully designed \nbased on the topics covered. \nEx. In a class of 200 students who appeared certain examinations, \n35 students failed in MHT-CET, 40 in AIEEE and 40 in IIT \nentrance, 20 failed in MHT-CET and AIEEE, 17 in AIEEE and \nIIT entrance, 15 in MHT-CET and IIT entrance and 5 failed in all \nthree examinations. Find how many students \ni. did not fail in any examination. \nii. failed in AIEEE or IIT entrance. \nCO1 \n3 \nRelations: \nPractice of problem solving to understand the types of relations \nmore effectively. \nEx. Let R be a relation on the set of integers Z, defined by aRb \niff a divides b. Determine whether R is reflexive, symmetric, \nantisymmetric, transitive. \nCO1 \n4 \nFunctions: \nPractice of problem solving to understand the types of functions, \ncomposition, inverse more effectively. \nEx. A function \n\nf :  \n2\nR\nR\n\n\n is defined by f (x) =\n2\nx\nx \n. \nDetermine whether it is (i) injective (ii) surjective (iii) bijective. \nCO1 \n5 \nPropositional Logic: \nProblem solving practice to understand the propositional logic, \nvalidity, satisfiability of logical arguments effectively. \nEx. Test the validity of the following argument: All toasters are \nitems made of gold. All items made of gold are time-travel \ndevices. Therefore, all toasters are time-travel devices. \nCO2 \n6 \nProof Techniques and Mathematical Induction: \nProblem solving practice to understand the different proof \ntechniques and basics of Mathematical induction. \nEx. Prove using method of contrapositive, \n2 is an irrational \nnumber. \nCO2 \n7 \nPigeonhole Principle: \nProblem solving practice to understand the Pigeon hole principle \nmore effectively. \nEx. Show that among any n+1 natural numbers, one can find 2 \nnumbers whose difference is divisible by n. \nCO3 \n8 \nRecurrence relations and Generating functions:  \nProblem solving practice to understand the homogeneous and \nnon-homogeneous recurrence relations and Generating functions \nmore effectively. \nEx. Determine the sequence whose recurrence relation is given \nby \n1\n2\n3\n2\nn\nn\nn\na\na\na\n\n\n\n\nwith initial conditions \n1\n2\n5,\n3\na\na\n\n\n. \nCO3 \n\nCourse Policy \n \nDiscrete Mathematics \n \n \n9 \nGraph Theory: \nProblem solving practice to understand the standard graphs, \ndegree sequence, bipartite graphs. \nEx. Determine whether cycle graph C10 is bipartite. If yes, find \nits bipartition. \nCO3 \n10 \nConnectivity, Eulerian and Hamiltonian Graphs: \nProblem solving practice to understand the path, walk, \nconnectivity, Eulerian and Hamiltonian graphs. \nEx. Determine whether Peterson graph is both Eulerian and \nHamiltonian. \nCO4 \n11 \nTrees and MST: \nProblem solving practice to understand trees, binary trees, \nspanning tree, and minimum spanning tree. \nEx. Find MST in the given graph using Prim’s algorithm. \nCO4 \n12 \nGroups and Subgroups: \nProblem solving practice to understand groupoid, semigroup, \nmonoid, group, cyclic group, subgroup. \nEx. Examine whether set of congruence classes Z10 under \n‘multiplication modulo 10’ is a group. \nCO4 \n13 \nRings and Fields:  \nHome assignments with two to three unique questions will be \nassigned based on rings, fields and evaluation will be done based \non the viva voce to be conducted on the assignment. \nCO4 \n14 &15 \nStudents will present their work on real world application based \non the syllabus. \n \n \n \n14. Lab Plan  \nThis course does not have any Lab. \n15. Course Material  \nReferences and Tutorials Questionaire shall be uploaded on LMS by faculty every week. \n16. GenAI Usage \n16.1 \nPre-class Activity: \no Study the fundamentals of basic notations and definitions used in DM. \no Understand their significance. \no Identify how topics of DM been applied in real-world scenarios. \no Explore its use in various fields of engineering.  \n \n16.2 \n In-Class Activity: \n1. Use GenAI to find examples of Logic, Recurrence relations and Graphs. \n\nCourse Policy \n \nDiscrete Mathematics \n \n \n2. Use GenAI to find examples of Set, relation and functions in respective engineering field and \npresent analysis/findings with the methods applied in theory.   \n16.3 \n Assignments \nGenAI is not to be used for doing Assignments given by faculty. \n16.4 \n Challenging Problems \nGenAI is permitted to be used. Students need to cite the references used. \n \n17. Academic Integrity Statement  \nOriginal work expected from students for all of the assigned assessment work. Copying in any form not \nacceptable and will invite strict disciplinary action. Affect evaluation of corresponding component \nproportionately in such cases. Use plagiarism detection software to check plagiarism wherever applicable. \nAcademic integrity expected from students in all components of course assessment. \n \n* - Only Teaching Method in the Instruction Plan for the course may vary for different \nfaculty teaching the course, rest of the Course Policy Document will not change.",
+    "pages": [
+      "Course Policy \n \nDiscrete Mathematics \n \n \nMukesh Patel School of Technology Management & Engineering \nSchool of Technology Management and Engineering \nCourse Policy Document \n \nCourse Name - (Code): Discrete Mathematics (DM) – (702BS0C047) \nProgram and Semester: B Tech All Program (except \nEXTC, Data Science, Civil, Mechatronics, Mechanical, \nand CSE(DS) 311 (VT)] ,  MBA Tech All Program \n(except Mechanical, Data Science) \nPre-requisite Course: Knowledge of Basic \nconcepts in Number theory and Algebra. \nAcademic Year: 2025-26 \nCredit Details: \n \n \nL \nT \nP \nC \nH \n2 \n1 \n0 \n3 \n3 \nName of Course Faculty: Dr. Prakash Bhagat  \nProgram: B Tech (CS CE), Shirpur Campus \nContact Details: Prakash.bhagat@nmims.edu \nOffice Hours: [Office Hours] \nFaculty associated with the course: - \n1. Prof. Shruthi Subhash \n2. Dr. Shabnam Ansari \n3. Prof. Cynthia Dias  \n4.Prof. Sachin Verma \n5. Meghana K \n6.Sameer E \n7. Dr. Prashant Kumar \n8. Dr. Toral Shah \n9. Prof. Amrita Banerjee \n10. Dr. Neelam Gupta \n11. Dr. Ajay Kumar \n12. Dr Dibakar Dey \n \n Pre-Course Activity:  \nUsing GenAI, explore the following: \n1.   Knowledge: \no Study the fundamentals of set, relation, function, abstract algebra, graph and other \ntopics of DM. \no History of different topics of DM? \n2. Application: \no Identify how DM is applied in real-world scenarios. \no Explore its use in various fields such as engineering, physics, economics, and more. \n \nCourse link: https://portal.svkm.ac.in/usermgmt/login \n \n1. Introduction to the Course \n1.1 Importance of the Course \n1.1.1 Domain Relevance:  \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \nDiscrete Mathematics is a branch of mathematics that deals with discrete structures, as \nopposed to continuous ones. It involves mathematical structures that are fundamentally \ndiscrete rather than continuous. \ni. \nDiscrete Structures: These are objects that can be counted individually, such as \nintegers, graphs, and statements in logic. \nii. \nLogic: A fundamental part of discrete mathematics, logic deals with reasoning \nand inference. Propositional logic and predicate logic are important branches. \niii. \nSet Theory: Sets are collections of distinct objects. Set theory provides the \nfoundation for much of discrete mathematics. \niv. \nRelations and Functions: Relations describe how elements from different sets are \nrelated, while functions describe relationships between elements of the same set. \nv. \nCombinatorics: This branch deals with counting, arrangements, and combinations \nof objects. It includes topics liked the pigeonhole principle. \nvi. \nGraph Theory: Graphs are structures used to model pairwise relations between \nobjects. Graph theory is essential in computer science and network analysis. \n \n1.1.2 Industry Relevance:  \nDiscrete mathematics finds wide application across various industries due to its practical \nimplications in solving complex problems efficiently. Here are some key areas where discrete \nmathematics plays a crucial role: \n1. Computer Science and Software Engineering: \no Algorithm Design and Analysis: Discrete mathematics provides tools and techniques to \nanalyse the efficiency and complexity of algorithms. This is critical for optimizing \nperformance in software development. \no Graph Theory: Used in network optimization, routing algorithms, and social network \nanalysis. \no Cryptography: Number theory (especially modular arithmetic) and combinatorics are \nessential for designing secure cryptographic algorithms and protocols. \n2. Operations Research and Optimization: \no Combinatorial Optimization: Techniques from discrete mathematics are used to solve \noptimization problems where solutions must be chosen from a finite set of options. \nApplications include scheduling, resource allocation, and logistics. \no Game Theory: Discrete mathematics is fundamental to analyzing strategic decision-\nmaking in economics, politics, and business. \n3. Telecommunications and Networking: \no Network Flow and Routing: Graph theory and combinatorial optimization are used to \noptimize data flow, routing paths, and network reliability. \no Error-Correcting Codes: Number theory and combinatorics are applied in designing \nefficient error-detection and error-correction codes used in telecommunications. \n4. Finance and Economics: \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \no Portfolio Optimization: Discrete mathematics is used to optimize investment portfolios, \nbalancing risk and return. \no Market Analysis: Graph theory and network analysis techniques are applied to understand \nmarket dynamics and relationships between financial entities. \n5. Manufacturing and Supply Chain Management: \no Inventory Control: Discrete mathematics helps in optimizing inventory levels, \nminimizing costs, and ensuring efficient supply chain management. \no Production Scheduling: Techniques from discrete mathematics are used to schedule \nproduction processes, minimizing idle time and maximizing throughput. \n6. Biomedical and Health Sciences: \no Genomics: Discrete mathematics is used in sequence alignment, phylogenetic tree \nconstruction, and analysis of biological networks. \no Epidemiology: Graph theory and network analysis are applied to model and analyze \ndisease transmission and population dynamics. \nOverall, discrete mathematics provides essential tools for modeling, analyzing, and solving real-world \nproblems in various industries, making it a crucial area of study and application in modern technology-\ndriven economies. \n \n1.2 Objectives of the Course: \nThe principal objective of the course is to train the students in the construction and understanding of \nmathematical proofs and common mathematical arguments. It will instil sound knowledge of different \ntopics of discrete mathematics which students will readily apply in the subsequent courses of their \nprogramme. \n \n2. Course Outcomes (CO), Mapping with Program Outcomes (PO), and Program \nSpecific Outcomes (PSO) \n2.1 Course Outcomes \n2.1.1 CO1:  Understand fundamental concepts of discrete mathematics, including set theory, \nrelations, functions, logic, and proof techniques. (K2). \n2.1.2 CO2: Apply mathematical logic, predicate calculus, and proof techniques, including \nmathematical induction, to establish the validity of statements and theorems. (K3). \n2.1.3 CO3: Analyze problems involving combinatorics, recurrence relations, generating functions, \nand the pigeonhole principle to model discrete structures. (K4). \n2.1.4 CO4: Interpret graphs and trees, including their properties, coloring, connectivity, and \nspanning trees, and apply algorithms like Kruskal’s and Prim’s to solve network-related \nproblems. (K3, K4) \n2.1.5 CO5: Formulate concepts from abstract algebra, including groups, rings, and fields, to \nconstruct mathematical models and solve real-world problems. (K5) \n \n2.2 Program Outcomes(PO) the course contributed to: \n1. PO1: Engineering Knowledge: Apply knowledge of mathematics, natural science, computing, \nengineering fundamentals and an engineering specialization to develop to the solution of complex \nengineering problems. \n2. PO2: Problem Analysis: Identify, formulate, review research literature and analyze complex \nengineering problems reaching substantiated conclusions with consideration for sustainable \ndevelopment. \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \n3. PO3: Design/Development of Solutions: Design creative solutions for complex engineering \nproblems and design/develop systems/components/processes to meet identified needs with \nconsideration for the public health and safety, whole-life cost, net zero carbon, culture, society and \nenvironment as required. \n4. PO4: Conduct Investigations of Complex Problems: Conduct investigations of complex engineering \nproblems using research-based knowledge including design of experiments, modelling, analysis & \ninterpretation of data to provide valid conclusion. \n5. PO5: Engineering Tool Usage: Create, select and apply appropriate techniques, resources and \nmodern engineering & IT tools, including prediction and modelling recognizing their limitations to \nsolve complex engineering problems. \n6. PO6: The Engineer and The World: Analyze and evaluate societal and environmental aspects while \nsolving complex engineering problems for its impact on sustainability with reference to economy, \nhealth, safety, legal framework, culture and environment. \n7. PO7: Ethics: Apply ethical principles and commit to professional ethics, human values, diversity \nand inclusion; adhere to national & international laws. \n8. PO8: Individual and Collaborative Team work: Function effectively as an individual, and as a \nmember or leader in diverse/multi-disciplinary teams. \n9. PO9: Communication: Communicate effectively and inclusively within the engineering community \nand society at large, such as being able to comprehend and write effective reports and design \ndocumentation, make effective presentations considering cultural, language, and learning \ndifferences \n10. PO10: Project Management and Finance: Apply knowledge and understanding of engineering \nmanagement principles and economic decision-making and apply these to one’s own work, as a \nmember and leader in a team, and to manage projects and in multidisciplinary environments. \n11. PO11: Life-Long Learning: Recognize the need for, and have the preparation and ability for \ni)Independent and life-long learning ii) Adaptability to new and emerging technologies and iii) Critical \nthinking in the broadest context of technological change. \n \n \nCO-PO Mapping \nSemester \nNo: \nIII \n  \n  \n  \n  \n  \n  \n  \n  \n  \n  \n  \n  \nCourse \nTitle: \n Discrete Mathematics \nCourse Code:  \n702BS0C047  \nCourse \nOutcome \nNo. \nPO1 PO2 PO3 PO4 PO5 PO6 PO7 PO8 PO9 PO10 PO11 PSO1 PSO2 \nCO-1 \n3 \n2 \n \n \n \n \n \n \n \n \n \n \n \nCO-2 \n3 \n2 \n \n \n \n \n \n \n \n \n \n \n \nCO-3 \n3 \n3 \n \n \n \n \n \n \n \n \n \n \n \nCO-4 \n3 \n3 \n \n \n \n \n \n \n \n \n \n \n \nCO-5 \n3 \n3 \n \n \n \n \n \n \n \n \n \n \n \n \nMapping Levels: 3: high, 2: medium, 1: low \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \n \n \n11.1 \nStudent Outcomes (SO) (For ABET accredited Programs): \n11.1.1 SO-1: Analyze a complex computing problem and to apply principles of computing and \nother relevant disciplines to identify solutions. \n11.1.2 SO-2: Design, implement, and evaluate a computing-based solution to meet a given set \nof computing requirements in the context of the program’s discipline. \n11.1.3 SO-3: Communicate effectively in a variety of professional contexts. \n11.1.4 SO-4: Recognize professional responsibilities and make informed judgments in \ncomputing practice based on legal and ethical principles. \n11.1.5 SO-5: Function effectively as a member or leader of a team engaged in activities \nappropriate to the program’s discipline. \n11.1.6 SO-6: Identify and analyze user needs and to take them into account in the selection, \ncreation, integration, evaluation, and administration of computing-based systems. \n \n \n12. Teaching-learning methodology  \n12.1 \n Instruction Plan \nLecture \nNo. \nTopic \nTeaching \nMethod \nBlooms \nLevel \nResources \nCOs \nmapped \nAssessment \nand \nEvaluation \nUnit 1: Set Theory, Relations and Functions \n \n1 \nIntroduction to basics of \nset theory, Operations \non sets, Venn diagram. \nPPT, \nWhiteboard,  \nFormula \nSheet, \nProblems \nSheet  \nUnderstand \nT1 Chapter-2 \npp 121 to 141 \nT2 Chapter-1 \npp 1 to 13 \nCO1 \nTutorial \nSubmission, \nClass Test-1 \nand TEE \n2 \n Principle of Inclusion-\nExclusion. \nApply \nT1 Chapter-2 \npp 132 to 142 \nCO1 \n3 \nRelations, types of \nrelations \nUnderstand \nT1 Chapter-7 \npp 459 to 502  \nT2 Chapter-4 \npp 122 to 168 \n \nCO1 \n4 \nEquivalence relation, \npartition of sets \nUnderstand/ \nApply \nCO1 \n5 \ntypes of functions \nUnderstand \nT1 Chapter-2 \npp 142 to 157  \nCO1 \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \n6 \nComposition, inverse \nof function \nUnderstand \nT2 Chapter-5 \npp 180 to 189 \n \nCO1 \nUnit 2: Logic \n7 \nBasics of \npropositional logic. \nPredicates and \nQuantifiers. \nPPT, \nWhiteboard,  \nFormula \nSheet, \nProblems \nSheet \nUnderstand \nT1 Chapter-1 \npp 1 to 72  \nT2 Chapter-2 \npp 51 to 61 \nCO2 \nTutorial \nSubmission, \nClass Test-1, \nClass Test-2 \nand TEE \n8 \nPropositions, truth \ntables. Laws of logic \nUnderstand \nCO2 \n9 \nSatisfiability, \ntautology, validity of \narguments \nApply \nCO2 \n10 \nDisjunctive and \nconjunctive normal \nforms.  \nApply \nCO2 \n11 \nProof techniques. \nApply \nT1 Chapter-1 \npp 73 to 82  \nT2 Chapter-2 \npp 62 to 68 \nCO2 \n12 \nIntroduction to \nMathematical \nInduction. \nUnderstand/ \nApply \nT1 Chapter-4 \npp 273 to 289  \nT2 Chapter-2 \npp 68 to 74 \nCO2 \nUnit 3: Combinatorics \n13 \nPigeonhole principle \nPPT, \nWhiteboard,  \nFormula \nSheet, \nProblems \nSheet \nUnderstand/ \nApply \nT1 Chapter-5 \npp 347 to 353  \nT2 Chapter-3 \npp 101 to 103 \nCO3 \nTutorial \nSubmission, \nClass Test-2 \nand TEE \n(Term End \nExamination) \n14 \nHomogeneous \nrecurrence relations \nUnderstand \n \n  \nT2 Chapter-3 \npp 113 to 117 \nR2 Chapter-16 \npp16.1 to 16.34 \nCO3 \n15 \nNon-homogeneous \nrecurrence relations \nApply \nCO3 \n16 \nGenerating functions \nApply \nCO3 \nUnit 4: Graphs and Trees \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \n18 \nGraphs and their \nproperties \n \nPPT, \nWhiteboard,  \nFormula \nSheet, \nProblems \nSheet  \nUnderstand \nT1 Chapter-8 \npp 527 to 614  \nT2 Chapter-8 \npp 305 to 342 \n \nCO3 \nTutorial \nSubmission,  \nClass Test-2 \nand TEE \n19 \nDegree, Connectivity, \nPath, Cycle \nUnderstand \nCO3 \n20 \nEulerian, Hamiltonian \ngraphs and applications \nUnderstand/ \nApply \nCO4 \n21 \nPlanar graphs, Graph \nColoring \nUnderstand/ \nApply \nCO4 \n22 \nTrees, Rooted trees \n \nUnderstand \nT1 Chapter-9 \npp 623 to 680  \nT2 Chapter-7 \npp 270 to 304 \n \nCO3 \n23 \nSpanning tree and \nminimum spanning tree \nUnderstand \nCO3 \n24 \nKruskal's algorithms for \nminimal spanning trees. \nApply \nCO4 \n25 \nPrim's algorithms for \nminimal spanning trees. \nApply \nCO4 \nUnit 5: Abstract algebra \n26 \nIntroduction to groups \nPPT, \nWhiteboard,  \nFormula \nSheet, \nProblems \nSheet \nUnderstand \n \n \n \n \n \n \n \nT1 Chapter-11 \npp 723 to 752  \n \nT2 Chapter-9 \npp 344 to 370 \n \nCO3 \nTutorial \nSubmission, \nClass Test-2 \nand TEE \n27 \nFinite and Infinite \ngroups \nCO4 \n28 \nSubgroups and Cyclic \ngroups \nCO3 \n29 \nGroup homomorphism \nand Isomorphism \nCO4 \n30 \nRings \nT1 Chapter-11 \npp 753 to 759  \n \nT2 Chapter-9 \npp 377 to 384 \nCO3 \n33 \nFields \nCO4 \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \n \n \nAssessment and Evaluation Scheme  \n \nInternal Continuous Assessment (ICA) (50 Marks) \n  \nClass Tests (20 Marks) \nTerm-work (30 Marks) \nAssessment \nComponent \nClass \nTest-1 \nClass Test-\n2 \nTutorial \nClass \nParticipation \nPresentation \nbased on \nApplication \nMarks  \n10 \n10 \n10 \n10 \n10 \n \n  \nInternal Continuous Assessment (ICA) – 50 marks \n \nAssessment of ICA comprises of the following components. \n \n1. Class test 1 and 2  \n \nTwo class tests will be conducted as per the academic calendar, each carrying 10 marks. \n \n  \n2. Tutorial performance evaluation (10 marks) \nContinuous assessment of tutorial submission will be conducted. There are 10 to 12 tutorial \nassignments, at the end of the course, total marks will be out of 10. Discussion of your work \nwith your peers is allowed. However, each student is expected to submit his/her original work. \nSubmissions which are very similar will invite a penalty. Assessment of the tutorial problems \nwill be carried out based on parameters like timely completion of problems, originality in the \nwork, involvement of the student, regularity, discipline etc. during the session. One-week \nduration will be given for submission of tutorial from the day of conduction. Late submissions \nwill not be accepted. \n  \n3. Presentation based on Application (10 marks) - Faculty will make group of 2-3 students. \na. Students will identify a topic relevant to the course. \nb. Get the topic approved from the faculty. \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \nc. Assessment will be based on the presentation and techniques used to solve the problem, \nreference from where the data is taken, originality and uniqueness of the solution. \n \n4. Class Participation (10 marks)- The faculty will ask some questions in class/tutorial session \nbased on the content being taught. The question could be asked to a chosen student or a student \ngroup (which is formed at the beginning of the semester). One mark can be given to the correct \nanswer. The idea is to encourage students to pay attention in class and actively participate. \nThese marks will be added in ICA class participation component. \nTerm End Examination (TEE) – (100 marks scaled down to 50) \nTEE conducted at the end of the semester will be for 100 marks (3-hour duration). Marks \nobtained scaled down to 50. There will be 7 questions (each question will be 20 marks). Q1 will \nbe compulsory and any 4 from the remaining to be solved.  \n \n12.2 \n Course Passing Criteria \n12.2.1 ICA (50 marks) – No minimum marks \n12.2.2 TEE (100 marks scaled to 50) – 40% required for passing \n12.2.3 (ICA + TEE) (100 marks) - 40% required for passing \n \n12.3 \n Assessments and Mapping to Course Outcomes \n \nInternal Continuous Assessment (ICA) \nTerm End \nExamination \n(TEE) \nCourse \nOutcomes \nClass Test \n1 \nClass Test \n2 \nTutorials \nClass \nParticipation \nPresentation \nTEE \nCO-1 \nY \n \nY \nY \nY \nY \nCO-2 \nY  \nY \nY \nY \nY \nY \nCO-3 \n  \n Y \nY \nY \nY \nY \nCO-4 \n  \nY  \nY \nY \nY  \nY \nCO-5 \n \n \nY \nY \nY \nY \n \n \n13. Tutorial details \nThe following 12 Tutorial exercises will form the submission for Tutorial coursework. Each Tutorial \nexercise will contain 10 to 15 problems.  \n \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \nWeek No.# \nTutorial exercises / activity \nMapped \nCO \n1&2 \nSets: \nApply basic operations of sets and reinforce the concepts of Venn \ndiagram, power sets, inclusion-exclusion principle to enhance the \nlearning by solving problems which are thoughtfully designed \nbased on the topics covered. \nEx. In a class of 200 students who appeared certain examinations, \n35 students failed in MHT-CET, 40 in AIEEE and 40 in IIT \nentrance, 20 failed in MHT-CET and AIEEE, 17 in AIEEE and \nIIT entrance, 15 in MHT-CET and IIT entrance and 5 failed in all \nthree examinations. Find how many students \ni. did not fail in any examination. \nii. failed in AIEEE or IIT entrance. \nCO1 \n3 \nRelations: \nPractice of problem solving to understand the types of relations \nmore effectively. \nEx. Let R be a relation on the set of integers Z, defined by aRb \niff a divides b. Determine whether R is reflexive, symmetric, \nantisymmetric, transitive. \nCO1 \n4 \nFunctions: \nPractice of problem solving to understand the types of functions, \ncomposition, inverse more effectively. \nEx. A function \n\nf :  \n2\nR\nR\n\n\n is defined by f (x) =\n2\nx\nx \n. \nDetermine whether it is (i) injective (ii) surjective (iii) bijective. \nCO1 \n5 \nPropositional Logic: \nProblem solving practice to understand the propositional logic, \nvalidity, satisfiability of logical arguments effectively. \nEx. Test the validity of the following argument: All toasters are \nitems made of gold. All items made of gold are time-travel \ndevices. Therefore, all toasters are time-travel devices. \nCO2 \n6 \nProof Techniques and Mathematical Induction: \nProblem solving practice to understand the different proof \ntechniques and basics of Mathematical induction. \nEx. Prove using method of contrapositive, \n2 is an irrational \nnumber. \nCO2 \n7 \nPigeonhole Principle: \nProblem solving practice to understand the Pigeon hole principle \nmore effectively. \nEx. Show that among any n+1 natural numbers, one can find 2 \nnumbers whose difference is divisible by n. \nCO3 \n8 \nRecurrence relations and Generating functions:  \nProblem solving practice to understand the homogeneous and \nnon-homogeneous recurrence relations and Generating functions \nmore effectively. \nEx. Determine the sequence whose recurrence relation is given \nby \n1\n2\n3\n2\nn\nn\nn\na\na\na\n\n\n\n\nwith initial conditions \n1\n2\n5,\n3\na\na\n\n\n. \nCO3 \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \n9 \nGraph Theory: \nProblem solving practice to understand the standard graphs, \ndegree sequence, bipartite graphs. \nEx. Determine whether cycle graph C10 is bipartite. If yes, find \nits bipartition. \nCO3 \n10 \nConnectivity, Eulerian and Hamiltonian Graphs: \nProblem solving practice to understand the path, walk, \nconnectivity, Eulerian and Hamiltonian graphs. \nEx. Determine whether Peterson graph is both Eulerian and \nHamiltonian. \nCO4 \n11 \nTrees and MST: \nProblem solving practice to understand trees, binary trees, \nspanning tree, and minimum spanning tree. \nEx. Find MST in the given graph using Prim’s algorithm. \nCO4 \n12 \nGroups and Subgroups: \nProblem solving practice to understand groupoid, semigroup, \nmonoid, group, cyclic group, subgroup. \nEx. Examine whether set of congruence classes Z10 under \n‘multiplication modulo 10’ is a group. \nCO4 \n13 \nRings and Fields:  \nHome assignments with two to three unique questions will be \nassigned based on rings, fields and evaluation will be done based \non the viva voce to be conducted on the assignment. \nCO4 \n14 &15 \nStudents will present their work on real world application based \non the syllabus. \n \n \n \n14. Lab Plan  \nThis course does not have any Lab. \n15. Course Material  \nReferences and Tutorials Questionaire shall be uploaded on LMS by faculty every week. \n16. GenAI Usage \n16.1 \nPre-class Activity: \no Study the fundamentals of basic notations and definitions used in DM. \no Understand their significance. \no Identify how topics of DM been applied in real-world scenarios. \no Explore its use in various fields of engineering.  \n \n16.2 \n In-Class Activity: \n1. Use GenAI to find examples of Logic, Recurrence relations and Graphs. \n",
+      "Course Policy \n \nDiscrete Mathematics \n \n \n2. Use GenAI to find examples of Set, relation and functions in respective engineering field and \npresent analysis/findings with the methods applied in theory.   \n16.3 \n Assignments \nGenAI is not to be used for doing Assignments given by faculty. \n16.4 \n Challenging Problems \nGenAI is permitted to be used. Students need to cite the references used. \n \n17. Academic Integrity Statement  \nOriginal work expected from students for all of the assigned assessment work. Copying in any form not \nacceptable and will invite strict disciplinary action. Affect evaluation of corresponding component \nproportionately in such cases. Use plagiarism detection software to check plagiarism wherever applicable. \nAcademic integrity expected from students in all components of course assessment. \n \n* - Only Teaching Method in the Instruction Plan for the course may vary for different \nfaculty teaching the course, rest of the Course Policy Document will not change. \n"
+    ],
+    "tables": [
+      {
+        "page": 1,
+        "tables": [
+          [
+            [
+              "Program and Semester: B Tech All Program (except\nEXTC, Data Science, Civil, Mechatronics, Mechanical,\nand CSE(DS) 311 (VT)] , MBA Tech All Program\n(except Mechanical, Data Science)",
+              "Pre-requisite Course: Knowledge of Basic\nconcepts in Number theory and Algebra."
+            ],
+            [
+              "Academic Year: 2025-26",
+              "Credit Details: L T P C H\n2 1 0 3 3"
+            ],
+            [
+              "Name of Course Faculty: Dr. Prakash Bhagat\nProgram: B Tech (CS CE), Shirpur Campus\nContact Details: Prakash.bhagat@nmims.edu\nOffice Hours: [Office Hours]",
+              "Faculty associated with the course: -\n1. Prof. Shruthi Subhash\n2. Dr. Shabnam Ansari\n3. Prof. Cynthia Dias\n4.Prof. Sachin Verma\n5. Meghana K\n6.Sameer E\n7. Dr. Prashant Kumar\n8. Dr. Toral Shah\n9. Prof. Amrita Banerjee\n10. Dr. Neelam Gupta\n11. Dr. Ajay Kumar\n12. Dr Dibakar Dey"
+            ],
+            [
+              "Pre-Course Activity:\nUsing GenAI, explore the following:\n1. Knowledge:\no Study the fundamentals of set, relation, function, abstract algebra, graph and other\ntopics of DM.\no History of different topics of DM?\n2. Application:\no Identify how DM is applied in real-world scenarios.\no Explore its use in various fields such as engineering, physics, economics, and more.",
+              null
+            ],
+            [
+              "Course link: https://portal.svkm.ac.in/usermgmt/login",
+              null
+            ]
+          ],
+          [
+            [
+              "L",
+              "T",
+              "P",
+              "C",
+              "H"
+            ],
+            [
+              "2",
+              "1",
+              "0",
+              "3",
+              "3"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 3,
+        "tables": [
+          [
+            [
+              "1. PO1: Engineering Knowledge: Apply knowledge of mathematics, natural science, computing,"
+            ],
+            [
+              "engineering fundamentals and an engineering specialization to develop to the solution of complex"
+            ],
+            [
+              "engineering problems."
+            ],
+            [
+              "2. PO2: Problem Analysis: Identify, formulate, review research literature and analyze complex"
+            ],
+            [
+              "engineering problems reaching substantiated conclusions with consideration for sustainable"
+            ],
+            [
+              "development."
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 4,
+        "tables": [
+          [
+            [
+              "3. PO3: Design/Development of Solutions: Design creative solutions for complex engineering"
+            ],
+            [
+              "problems and design/develop systems/components/processes to meet identified needs with"
+            ],
+            [
+              "consideration for the public health and safety, whole-life cost, net zero carbon, culture, society and"
+            ],
+            [
+              "environment as required."
+            ],
+            [
+              "4. PO4: Conduct Investigations of Complex Problems: Conduct investigations of complex engineering"
+            ],
+            [
+              "problems using research-based knowledge including design of experiments, modelling, analysis &"
+            ],
+            [
+              "interpretation of data to provide valid conclusion."
+            ],
+            [
+              "5. PO5: Engineering Tool Usage: Create, select and apply appropriate techniques, resources and"
+            ],
+            [
+              "modern engineering & IT tools, including prediction and modelling recognizing their limitations to"
+            ],
+            [
+              "solve complex engineering problems."
+            ],
+            [
+              "6. PO6: The Engineer and The World: Analyze and evaluate societal and environmental aspects while"
+            ],
+            [
+              "solving complex engineering problems for its impact on sustainability with reference to economy,"
+            ],
+            [
+              "health, safety, legal framework, culture and environment."
+            ],
+            [
+              "7. PO7: Ethics: Apply ethical principles and commit to professional ethics, human values, diversity"
+            ],
+            [
+              "and inclusion; adhere to national & international laws."
+            ],
+            [
+              "8. PO8: Individual and Collaborative Team work: Function effectively as an individual, and as a"
+            ],
+            [
+              "member or leader in diverse/multi-disciplinary teams."
+            ],
+            [
+              "9. PO9: Communication: Communicate effectively and inclusively within the engineering community"
+            ],
+            [
+              "and society at large, such as being able to comprehend and write effective reports and design"
+            ],
+            [
+              "documentation, make effective presentations considering cultural, language, and learning"
+            ],
+            [
+              "differences"
+            ],
+            [
+              "10. PO10: Project Management and Finance: Apply knowledge and understanding of engineering"
+            ],
+            [
+              "management principles and economic decision-making and apply these to one’s own work, as a"
+            ],
+            [
+              "member and leader in a team, and to manage projects and in multidisciplinary environments."
+            ],
+            [
+              "11. PO11: Life-Long Learning: Recognize the need for, and have the preparation and ability for"
+            ]
+          ],
+          [
+            [
+              "Semester\nNo:",
+              "III",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            [
+              "Course\nTitle:",
+              "Discrete Mathematics",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              "Course Code:",
+              null,
+              null,
+              "702BS0C047",
+              null
+            ],
+            [
+              "Course\nOutcome\nNo.",
+              "PO1",
+              "PO2",
+              "PO3",
+              "PO4",
+              "PO5",
+              "PO6",
+              "PO7",
+              "PO8",
+              "PO9",
+              "PO10",
+              "PO11",
+              "PSO1",
+              "PSO2"
+            ],
+            [
+              "CO-1",
+              "3",
+              "2",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            [
+              "CO-2",
+              "3",
+              "2",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            [
+              "CO-3",
+              "3",
+              "3",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            [
+              "CO-4",
+              "3",
+              "3",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            [
+              "CO-5",
+              "3",
+              "3",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ]
+          ],
+          [
+            [
+              "Semester"
+            ],
+            [
+              "No:"
+            ]
+          ],
+          [
+            [
+              "Course"
+            ],
+            [
+              "Title:"
+            ]
+          ],
+          [
+            [
+              "Course"
+            ],
+            [
+              "Outcome"
+            ],
+            [
+              "No."
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 5,
+        "tables": [
+          [
+            [
+              "Lecture\nNo.",
+              "Topic",
+              "Teaching\nMethod",
+              "Blooms\nLevel",
+              "Resources",
+              "COs\nmapped",
+              "Assessment\nand\nEvaluation"
+            ],
+            [
+              "Unit 1: Set Theory, Relations and Functions",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              "1",
+              "Introduction to basics of\nset theory, Operations\non sets, Venn diagram.",
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              "2",
+              "Principle of Inclusion-\nExclusion.",
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              "3",
+              "Relations, types of\nrelations",
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              "4",
+              "Equivalence relation,\npartition of sets",
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              "5",
+              "types of functions",
+              null,
+              null,
+              null,
+              null,
+              null
+            ]
+          ],
+          [
+            [
+              "Understand",
+              "T1 Chapter-2\npp 121 to 141\nT2 Chapter-1\npp 1 to 13",
+              "CO1"
+            ],
+            [
+              null,
+              "T1 Chapter-2\npp 132 to 142",
+              "CO1"
+            ],
+            [
+              "Understand",
+              "T1 Chapter-7\npp 459 to 502\nT2 Chapter-4\npp 122 to 168",
+              "CO1"
+            ],
+            [
+              "Understand/\nApply",
+              null,
+              "CO1"
+            ],
+            [
+              "Understand",
+              "T1 Chapter-2\npp 142 to 157",
+              "CO1"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 6,
+        "tables": [
+          [
+            [
+              "7",
+              "Basics of\npropositional logic.\nPredicates and\nQuantifiers."
+            ],
+            [
+              "8",
+              "Propositions, truth\ntables. Laws of logic"
+            ],
+            [
+              "9",
+              "Satisfiability,\ntautology, validity of\narguments"
+            ],
+            [
+              "10",
+              "Disjunctive and\nconjunctive normal\nforms."
+            ],
+            [
+              "11",
+              "Proof techniques."
+            ],
+            [
+              "12",
+              "Introduction to\nMathematical\nInduction."
+            ]
+          ],
+          [
+            [
+              "Understand",
+              "T1 Chapter-1\npp 1 to 72\nT2 Chapter-2\npp 51 to 61",
+              "CO2"
+            ],
+            [
+              "Understand",
+              null,
+              "CO2"
+            ],
+            [
+              "Apply",
+              null,
+              "CO2"
+            ],
+            [
+              "Apply",
+              null,
+              "CO2"
+            ],
+            [
+              null,
+              "T1 Chapter-1\npp 73 to 82\nT2 Chapter-2\npp 62 to 68",
+              "CO2"
+            ],
+            [
+              null,
+              "T1 Chapter-4\npp 273 to 289\nT2 Chapter-2\npp 68 to 74",
+              "CO2"
+            ]
+          ],
+          [
+            [
+              "13",
+              "Pigeonhole principle"
+            ],
+            [
+              "14",
+              "Homogeneous\nrecurrence relations"
+            ],
+            [
+              "15",
+              "Non-homogeneous\nrecurrence relations"
+            ],
+            [
+              "16",
+              "Generating functions"
+            ]
+          ],
+          [
+            [
+              "Understand/\nApply",
+              "T1 Chapter-5\npp 347 to 353\nT2 Chapter-3\npp 101 to 103",
+              "CO3"
+            ],
+            [
+              "Understand",
+              "T2 Chapter-3\npp 113 to 117\nR2 Chapter-16\npp16.1 to 16.34",
+              "CO3"
+            ],
+            [
+              "Apply",
+              null,
+              "CO3"
+            ],
+            [
+              "Apply",
+              null,
+              "CO3"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 7,
+        "tables": [
+          [
+            [
+              "Understand",
+              "T1 Chapter-8\npp 527 to 614\nT2 Chapter-8\npp 305 to 342",
+              null
+            ],
+            [
+              "Understand",
+              null,
+              "CO3"
+            ],
+            [
+              "Understand/\nApply",
+              null,
+              "CO4"
+            ],
+            [
+              "Understand/\nApply",
+              null,
+              "CO4"
+            ],
+            [
+              "Understand",
+              "T1 Chapter-9\npp 623 to 680\nT2 Chapter-7\npp 270 to 304",
+              "CO3"
+            ],
+            [
+              "Understand",
+              null,
+              "CO3"
+            ],
+            [
+              "Apply",
+              null,
+              "CO4"
+            ],
+            [
+              "Apply",
+              null,
+              "CO4"
+            ]
+          ],
+          [
+            [
+              "19",
+              "Degree, Connectivity,\nPath, Cycle"
+            ],
+            [
+              "20",
+              "Eulerian, Hamiltonian\ngraphs and applications"
+            ],
+            [
+              "21",
+              "Planar graphs, Graph\nColoring"
+            ],
+            [
+              "22",
+              "Trees, Rooted trees"
+            ],
+            [
+              "23",
+              "Spanning tree and\nminimum spanning tree"
+            ],
+            [
+              "24",
+              "Kruskal's algorithms for\nminimal spanning trees."
+            ],
+            [
+              "25",
+              "Prim's algorithms for\nminimal spanning trees."
+            ]
+          ],
+          [
+            [
+              "26",
+              "Introduction to groups",
+              "PPT,\nWhiteboard,\nFormula\nSheet,\nProblems\nSheet",
+              "Understand",
+              "T1 Chapter-11\npp 723 to 752\nT2 Chapter-9\npp 344 to 370",
+              "CO3",
+              "Tutorial\nSubmission,\nClass Test-2\nand TEE"
+            ],
+            [
+              "27",
+              "Finite and Infinite\ngroups",
+              null,
+              null,
+              null,
+              "CO4",
+              null
+            ],
+            [
+              "28",
+              "Subgroups and Cyclic\ngroups",
+              null,
+              null,
+              null,
+              "CO3",
+              null
+            ],
+            [
+              "29",
+              "Group homomorphism\nand Isomorphism",
+              null,
+              null,
+              null,
+              "CO4",
+              null
+            ],
+            [
+              "30",
+              "Rings",
+              null,
+              null,
+              "T1 Chapter-11\npp 753 to 759\nT2 Chapter-9\npp 377 to 384",
+              "CO3",
+              null
+            ],
+            [
+              "33",
+              "Fields",
+              null,
+              null,
+              null,
+              "CO4",
+              null
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 8,
+        "tables": [
+          [
+            [
+              "Internal Continuous Assessment (ICA) (50 Marks)",
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              "",
+              "Class Tests (20 Marks)",
+              null,
+              "Term-work (30 Marks)",
+              null,
+              null
+            ],
+            [
+              "Assessment\nComponent",
+              "Class\nTest-1",
+              "Class Test-\n2",
+              "Tutorial",
+              "Class\nParticipation",
+              "Presentation\nbased on\nApplication"
+            ],
+            [
+              "Marks",
+              "10",
+              "10",
+              "10",
+              "10",
+              "10"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 9,
+        "tables": [
+          [
+            [
+              "",
+              "Internal Continuous Assessment (ICA)",
+              null,
+              null,
+              null,
+              null,
+              "Term End\nExamination\n(TEE)"
+            ],
+            [
+              "Course\nOutcomes",
+              "Class Test\n1",
+              "Class Test\n2",
+              "Tutorials",
+              "Class\nParticipation",
+              "Presentation",
+              "TEE"
+            ],
+            [
+              "CO-1",
+              "Y",
+              "",
+              "Y",
+              "Y",
+              "Y",
+              "Y"
+            ],
+            [
+              "CO-2",
+              "Y",
+              "Y",
+              "Y",
+              "Y",
+              "Y",
+              "Y"
+            ],
+            [
+              "CO-3",
+              "",
+              "Y",
+              "Y",
+              "Y",
+              "Y",
+              "Y"
+            ],
+            [
+              "CO-4",
+              "",
+              "Y",
+              "Y",
+              "Y",
+              "Y",
+              "Y"
+            ],
+            [
+              "CO-5",
+              "",
+              "",
+              "Y",
+              "Y",
+              "Y",
+              "Y"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 10,
+        "tables": [
+          [
+            [
+              "Week No.#",
+              "Tutorial exercises / activity",
+              "Mapped\nCO"
+            ],
+            [
+              "1&2",
+              "Sets:\nApply basic operations of sets and reinforce the concepts of Venn\ndiagram, power sets, inclusion-exclusion principle to enhance the\nlearning by solving problems which are thoughtfully designed\nbased on the topics covered.\nEx. In a class of 200 students who appeared certain examinations,\n35 students failed in MHT-CET, 40 in AIEEE and 40 in IIT\nentrance, 20 failed in MHT-CET and AIEEE, 17 in AIEEE and\nIIT entrance, 15 in MHT-CET and IIT entrance and 5 failed in all\nthree examinations. Find how many students\ni. did not fail in any examination.\nii. failed in AIEEE or IIT entrance.",
+              "CO1"
+            ],
+            [
+              "3",
+              "Relations:\nPractice of problem solving to understand the types of relations\nmore effectively.\nEx. Let R be a relation on the set of integers Z, defined by aRb\niff a divides b. Determine whether R is reflexive, symmetric,\nantisymmetric, transitive.",
+              "CO1"
+            ],
+            [
+              "4",
+              "Functions:\nPractice of problem solving to understand the types of functions,\ncomposition, inverse more effectively.\nx\nEx. A function f : R   2   R is defined by f (x) = .\nx  2\nDetermine whether it is (i) injective (ii) surjective (iii) bijective.",
+              "CO1"
+            ],
+            [
+              "5",
+              "Propositional Logic:\nProblem solving practice to understand the propositional logic,\nvalidity, satisfiability of logical arguments effectively.\nEx. Test the validity of the following argument: All toasters are\nitems made of gold. All items made of gold are time-travel\ndevices. Therefore, all toasters are time-travel devices.",
+              "CO2"
+            ],
+            [
+              "6",
+              "Proof Techniques and Mathematical Induction:\nProblem solving practice to understand the different proof\ntechniques and basics of Mathematical induction.\nEx. Prove using method of contrapositive, 2 is an irrational\nnumber.",
+              "CO2"
+            ],
+            [
+              "7",
+              "Pigeonhole Principle:\nProblem solving practice to understand the Pigeon hole principle\nmore effectively.\nEx. Show that among any n+1 natural numbers, one can find 2\nnumbers whose difference is divisible by n.",
+              "CO3"
+            ],
+            [
+              "8",
+              "Recurrence relations and Generating functions:\nProblem solving practice to understand the homogeneous and\nnon-homogeneous recurrence relations and Generating functions\nmore effectively.\nEx. Determine the sequence whose recurrence relation is given\nby a 3a 2a with initial conditions a 5, a 3.\nn n1 n2 1 2",
+              "CO3"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 11,
+        "tables": [
+          [
+            [
+              "9",
+              "Graph Theory:\nProblem solving practice to understand the standard graphs,\ndegree sequence, bipartite graphs.\nEx. Determine whether cycle graph C is bipartite. If yes, find\n10\nits bipartition.",
+              "CO3"
+            ],
+            [
+              "10",
+              "Connectivity, Eulerian and Hamiltonian Graphs:\nProblem solving practice to understand the path, walk,\nconnectivity, Eulerian and Hamiltonian graphs.\nEx. Determine whether Peterson graph is both Eulerian and\nHamiltonian.",
+              "CO4"
+            ],
+            [
+              "11",
+              "Trees and MST:\nProblem solving practice to understand trees, binary trees,\nspanning tree, and minimum spanning tree.\nEx. Find MST in the given graph using Prim’s algorithm.",
+              "CO4"
+            ],
+            [
+              "12",
+              "Groups and Subgroups:\nProblem solving practice to understand groupoid, semigroup,\nmonoid, group, cyclic group, subgroup.\nEx. Examine whether set of congruence classes Z under\n10\n‘multiplication modulo 10’ is a group.",
+              "CO4"
+            ],
+            [
+              "13",
+              "Rings and Fields:\nHome assignments with two to three unique questions will be\nassigned based on rings, fields and evaluation will be done based\non the viva voce to be conducted on the assignment.",
+              "CO4"
+            ],
+            [
+              "14 &15",
+              "Students will present their work on real world application based\non the syllabus.",
+              ""
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  "answers": [
+    {
+      "step": "Course details",
+      "answer": "{\n  \"metadata\": {\n    \"course_name\": \"Discrete Mathematics\",\n    \"course_abbreviation\": \"\",\n    \"course_code\": \"702BS0C047\",\n    \"department\": \"Mukesh Patel School of Technology Management & Engineering\",\n    \"program\": \"B Tech All Program (except EXTC, Data Science, Civil, Mechatronics, Mechanical, and CSE(DS) 311 (VT)], MBA Tech All Program (except Mechanical, Data Science)\",\n    \"semester\": \"\",\n    \"credits\": \"3\",\n    \"academic_year\": \"2025-26\",\n    \"regulation\": \"\"\n  }\n}"
+    },
+    {
+      "step": "Course outcomes",
+      "answer": "{\n  \"course_outcomes\": [\n    {\n      \"id\": \"CO1\",\n      \"description\": \"Understand fundamental concepts of discrete mathematics, including set theory, relations, functions, logic, and proof techniques. (K2).\"\n    },\n    {\n      \"id\": \"CO2\",\n      \"description\": \"Apply mathematical logic, predicate calculus, and proof techniques, including mathematical induction, to establish the validity of statements and theorems. (K3).\"\n    },\n    {\n      \"id\": \"CO3\",\n      \"description\": \"Analyze problems involving combinatorics, recurrence relations, generating functions, and the pigeonhole principle to model discrete structures. (K4).\"\n    },\n    {\n      \"id\": \"CO4\",\n      \"description\": \"Interpret graphs and trees, including their properties, coloring, connectivity, and spanning trees, and apply algorithms like Kruskal’s and Prim’s to solve network-related problems. (K3, K4)\"\n    },\n    {\n      \"id\": \"CO5\",\n      \"description\": \"Formulate concepts from abstract algebra, including groups, rings, and fields, to construct mathematical models and solve real-world problems. (K5)\"\n    }\n  ]\n}"
+    }
+  ]
+}

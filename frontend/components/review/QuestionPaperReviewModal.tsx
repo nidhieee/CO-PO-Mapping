@@ -509,8 +509,12 @@ export function QuestionPaperReviewModal({
               {sets && sets.sets.length > 1 && (
                 <QuestionSetsPanel
                   data={sets}
+                  cos={cos}
                   readOnly={isVerified}
                   onRemove={(label) => savedNow("questions", () => questionsApi.deleteQuestionSet(assessmentId, label))}
+                  onSetTags={(label, questionNo, codes) =>
+                    savedNow("questions", () => questionsApi.setQuestionSetCoTags(assessmentId, label, questionNo, codes))
+                  }
                 />
               )}
               <QuestionTable

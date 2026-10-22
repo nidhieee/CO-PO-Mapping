@@ -6,7 +6,8 @@ template with LIVE Excel formulas (no hard-coded calculation results).
 Sheets generated:
   1. Course Details: program, course, semester, academic year, instructor.
   2. Mapping (POs+SOs): PO/PSO lists, CO list, CO x PO/PSO grid (H/M/L -> 3/2/1), legend.
-  3. Assessment Tools(List): Sr. No., assessment tool, marks from scheme.
+  3. Assessment Tools(List): Sr. No., assessment tool, category (the scheme
+     table's group, M3.4), marks from scheme.
   4. One "<Assessment>(Details & Grades)" sheet per assessment card:
      - Question table (Sr. No., question text, marks, CO flags)
      - Grades table (SAP ID, Name, question columns, Total =SUM)
@@ -64,9 +65,13 @@ from modules.report.report_generator import (
     TABLE_HEADER_FONT,
     THRESHOLD_REF,
     _write_settings_sheet,
+    attempt_units,
+    set_co_rows,
     workings_sheet,
     write_attainment_blocks,
     write_attempt_block,
+    write_set_co_table,
+    write_set_tag_grid,
 )
 from services.file_utils import normalize_strength
 
@@ -369,7 +374,8 @@ def _write_mapping_sheet(
 def _write_assessment_tools_list(wb: Workbook, *, scheme: list[dict]):
     ws = wb.create_sheet(title="Assessment Tools(List)")
 
-    headers = ["Sr. No.", "Assessment Tool", "Marks"]
+    # Category: the scheme table's group heading ("Class Tests", "Term-work"; M3.4)
+    headers = ["Sr. No.", "Assessment Tool", "Category", "Marks"]
     for col_idx, h in enumerate(headers, 1):
         _cell(ws, 1, col_idx, h, font=LABEL_FONT, fill=LABEL_FILL)
 
@@ -377,11 +383,13 @@ def _write_assessment_tools_list(wb: Workbook, *, scheme: list[dict]):
         row = i + 1
         _cell(ws, row, 1, i, font=NORMAL_FONT, fill=VALUE_FILL)
         _cell(ws, row, 2, item.get("tool", ""), font=NORMAL_FONT, fill=VALUE_FILL, align=LEFT_ALIGN)
-        _cell(ws, row, 3, item.get("marks", ""), font=NORMAL_FONT, fill=VALUE_FILL, align=LEFT_ALIGN)
+        _cell(ws, row, 3, item.get("category", ""), font=NORMAL_FONT, fill=VALUE_FILL, align=LEFT_ALIGN)
+        _cell(ws, row, 4, item.get("marks", ""), font=NORMAL_FONT, fill=VALUE_FILL, align=LEFT_ALIGN)
 
     ws.column_dimensions["A"].width = 8
     ws.column_dimensions["B"].width = 36
-    ws.column_dimensions["C"].width = 24
+    ws.column_dimensions["C"].width = 18
+    ws.column_dimensions["D"].width = 24
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -460,23 +468,29 @@ def _write_assessment_details_grades(
     spacer_row = row
     row += 1
 
-    # Grades section
+    # Grades section; several sets (M2.5b): a Set column after the name
+    sets = list(assessment.get("sets") or [])
+    has_sets = len(sets) > 1
+    qc = 4 if has_sets else 3   # the first question column
     n_q = len(questions)
     total_grade_cols = n_q + 1  # questions + Total column
     grades_header_row = row
-    ws.merge_cells(start_row=grades_header_row, start_column=3, end_row=grades_header_row, end_column=2 + total_grade_cols)
-    _cell(ws, grades_header_row, 3, "Grades", font=LABEL_FONT, fill=LABEL_FILL)
+    ws.merge_cells(start_row=grades_header_row, start_column=qc, end_row=grades_header_row,
+                   end_column=qc - 1 + total_grade_cols)
+    _cell(ws, grades_header_row, qc, "Grades", font=LABEL_FONT, fill=LABEL_FILL)
     row += 1
 
     id_header_row = row
     _cell(ws, id_header_row, 1, "SAP ID", font=LABEL_FONT, fill=LABEL_FILL)
     _cell(ws, id_header_row, 2, "Name of Student", font=LABEL_FONT, fill=LABEL_FILL)
+    if has_sets:
+        _cell(ws, id_header_row, 3, "Set", font=LABEL_FONT, fill=LABEL_FILL)
     q_col_letters: list[str] = []
     for j, q in enumerate(questions):
-        col_idx = 3 + j
+        col_idx = qc + j
         _cell(ws, id_header_row, col_idx, q.get("label", f"Q{j+1}"), font=LABEL_FONT, fill=LABEL_FILL)
         q_col_letters.append(get_column_letter(col_idx))
-    total_col_idx = 3 + n_q
+    total_col_idx = qc + n_q
     total_col_letter = get_column_letter(total_col_idx)
     _cell(ws, id_header_row, total_col_idx, "Total", font=LABEL_FONT, fill=LABEL_FILL)
     row += 1
@@ -485,7 +499,7 @@ def _write_assessment_details_grades(
     _cell(ws, max_marks_row, 1, "", font=LABEL_FONT, fill=LABEL_FILL)
     _cell(ws, max_marks_row, 2, "Max Marks", font=LABEL_FONT, fill=LABEL_FILL)
     for j, q in enumerate(questions):
-        _cell(ws, max_marks_row, 3 + j, float(q.get("max_marks", 0)), font=NORMAL_FONT, fill=LABEL_FILL)
+        _cell(ws, max_marks_row, qc + j, float(q.get("max_marks", 0)), font=NORMAL_FONT, fill=LABEL_FILL)
     first_q_col = q_col_letters[0]
     last_q_col = q_col_letters[-1]
     _cell(
@@ -504,9 +518,11 @@ def _write_assessment_details_grades(
         r = data_start_row + s_i
         _cell(ws, r, 1, student.get("sap_id", ""), font=NORMAL_FONT, fill=VALUE_FILL)
         _cell(ws, r, 2, student.get("name", ""), font=NORMAL_FONT, fill=VALUE_FILL, align=LEFT_ALIGN)
+        if has_sets:
+            _cell(ws, r, 3, student.get("set_label") or "", font=NORMAL_FONT, fill=VALUE_FILL)
         marks_dict = student.get("marks", {})
         for j, q in enumerate(questions):
-            col_idx = 3 + j
+            col_idx = qc + j
             # Lookup by question label or id
             val = marks_dict.get(q.get("label"))
             if val is None:
@@ -533,7 +549,7 @@ def _write_assessment_details_grades(
         _cell(ws, data_start_row, 1, "", font=NORMAL_FONT, fill=VALUE_FILL)
         _cell(ws, data_start_row, 2, "", font=NORMAL_FONT, fill=VALUE_FILL)
         for j in range(total_grade_cols):
-            _cell(ws, data_start_row, 3 + j, "", font=NORMAL_FONT, fill=VALUE_FILL)
+            _cell(ws, data_start_row, qc + j, "", font=NORMAL_FONT, fill=VALUE_FILL)
         data_end_row = data_start_row
 
     # The attempt rule (M2.3c) on the hidden Workings sheet (M2.4): a block
@@ -541,17 +557,47 @@ def _write_assessment_details_grades(
     if workings is None:
         workings = workings_sheet(wb)
     attempt_ranges = write_attempt_block(
-        workings, questions=questions, marks_sheet=sheet_title, mark_cols=[3 + j for j in range(n_q)],
+        workings, questions=questions, marks_sheet=sheet_title, mark_cols=[qc + j for j in range(n_q)],
         sap_col=1, first_mark_row=data_start_row, student_count=len(students),
         title=sheet_title, header_row=workings_row + 1, flag_row=workings_row + 2, first_row=workings_row + 3,
     )
     workings_next_row = workings_row + 3 + max(len(students), 1) + 1
 
+    # Several sets (M2.5b): each set's CO tags and the per-set table, to the
+    # right of the attempt columns, in this card's block
+    co_cells = None
+    if has_sets:
+        set_tags = assessment.get("set_tags") or {}
+        set_cos = [co.get("code", "") for co in cos
+                   if any(co.get("code", "") in codes for tags in set_tags.values() for codes in tags)]
+        left = 3 + len(attempt_units(questions)) + 1
+        tag_cell = write_set_tag_grid(workings, top_row=workings_row + 1, left_col=left, questions=questions,
+                                      sets=sets, set_tags=set_tags, co_codes=set_cos)
+        table_top = workings_row + 1 + len(sets) * len(set_cos) + 2
+        set_letter = "C"
+        co_cells = write_set_co_table(
+            workings, top_row=table_top, left_col=left, questions=questions, sets=sets, set_tags=set_tags,
+            tag_cell=tag_cell,
+            set_range=f"{quote_sheetname(sheet_title)}!${set_letter}${data_start_row}:${set_letter}${data_end_row}",
+            marks_ranges=[f"{quote_sheetname(sheet_title)}!${c}${data_start_row}:${c}${data_end_row}" for c in q_col_letters],
+            max_refs=[f"{quote_sheetname(sheet_title)}!${c}${max_marks_row}" for c in q_col_letters],
+            attempt_ranges=attempt_ranges,
+        )
+        rows_used = len(set_co_rows(questions, sets, set_tags))
+        workings_next_row = max(workings_next_row, table_top + 2 + rows_used + 1)
+
     # The DLD question block and CO summary (M2.3b), under the grid: one
     # column per question, formulas over this sheet's marks; the CO summary
     # shows only the COs this assessment tests
     tested = {code for q in questions for code in (q.get("co_codes") or [])}
+    if co_cells is not None:
+        tested |= set(co_cells)
     tested_cos = [co.get("code", "") for co in cos if co.get("code", "") in tested]
+    def set_average(co: str, pct_cells: list[str], pct_range: str) -> str:
+        # Several sets (M2.5b): the average of the CO's per-set rows on Workings
+        return f'=IFERROR(AVERAGE({",".join(co_cells.get(co) or [])}),"")'
+
+    co_formula = set_average if co_cells is not None else None
     block = write_attainment_blocks(
         ws,
         top_row=data_end_row + 2,
@@ -561,6 +607,7 @@ def _write_assessment_details_grades(
         marks_ranges=[f"${c}${data_start_row}:${c}${data_end_row}" for c in q_col_letters],
         max_refs=[f"${c}${max_marks_row}" for c in q_col_letters],
         attempt_ranges=attempt_ranges,
+        co_formula=co_formula,
     )
 
     ws.column_dimensions["A"].width = 16
@@ -568,7 +615,7 @@ def _write_assessment_details_grades(
     for j in range(n_q):
         ws.column_dimensions[q_col_letters[j]].width = max(10, len(questions[j].get("label", "")) + 3)
     ws.column_dimensions[total_col_letter].width = 12
-    ws.freeze_panes = ws.cell(data_start_row, 3)
+    ws.freeze_panes = ws.cell(data_start_row, qc)
 
     return {
         "assessment_id": assessment.get("id"),

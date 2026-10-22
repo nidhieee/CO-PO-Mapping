@@ -24,7 +24,9 @@ stored marks with the rules DEC-84 … DEC-107:
     -> not attempted; AB and no number anywhere -> absent, left out;
   * question % = passing / attempting x 100; a card's CO % = the average of
     the % of its questions tagged with that CO; a marks-only card is its one
-    column, for the COs the card tests;
+    column, for the COs the card tests; with several sets (DEC-112) each
+    (question, CO) counts only the students whose own set tags it, and the
+    CO % averages those;
   * class CO % = weighted by the card's course policy scheme marks (else its
     max marks, else its paper's total); the TEE and ICA totals never count;
   * PO / PSO % = sum(strength x CO %) / sum(strength).
@@ -90,6 +92,32 @@ class PlainQuestion:
     co_codes: list = field(default_factory=list)
 
 
+def numbers_of(questions: list[PlainQuestion]) -> dict:
+    return {q.id: q.number for q in questions}
+
+
+def _set_tags(assessment, scored: list[PlainQuestion]) -> Optional[dict]:
+    """{label: {question id: [codes]}} from the card's qp_sets (the primary's
+    from its questions' tags), or None for one set."""
+    from modules.marks.marks_normalizer import normalize_question_id
+
+    sets = [s for s in (assessment.qp_sets or []) if isinstance(s, dict) and s.get("label")]
+    if len(sets) < 2:
+        return None
+    key = lambda no: normalize_question_id(no) or (no or "").strip().lower()  # noqa: E731
+    by_key = {key(q.number): q.id for q in scored}
+    out = {}
+    for entry in sets:
+        if entry.get("primary"):
+            out[entry["label"]] = {q.id: list(q.co_codes) for q in scored}
+        else:
+            out[entry["label"]] = {
+                by_key[key(item.get("question_no"))]: list(item.get("co_codes") or [])
+                for item in entry.get("questions") or [] if key(item.get("question_no")) in by_key
+            }
+    return out
+
+
 def leaves_of(questions: list[PlainQuestion]) -> list[PlainQuestion]:
     parents = {q.parent_id for q in questions if q.parent_id is not None}
     return [q for q in questions if q.id not in parents]
@@ -134,6 +162,36 @@ def second_opinion_questions(questions: list[PlainQuestion], scored: list[PlainQ
         pct = Decimal(passing[q.id]) * HUNDRED / Decimal(attempting[q.id]) if attempting[q.id] else None
         out[q.id] = (attempting[q.id], passing[q.id], pct)
     return out
+
+
+def second_opinion_set_cos(questions: list[PlainQuestion], scored: list[PlainQuestion], cells: dict,
+                           student_set: dict, tags_by_set: dict) -> tuple[dict, dict]:
+    """Several sets (DEC-112), worked out again: for question q and CO c,
+    attempting / passing over the students whose own set tags q with c.
+    `student_set`: {student: label}; `tags_by_set`: {label: {question id:
+    [codes]}}. Returns ({(question id, code): (attempting, passing, %)},
+    {code: card CO %})."""
+    out: dict = {}
+    for student, row in cells.items():
+        tags = tags_by_set.get(student_set[student], {})
+        one = second_opinion_questions(questions, scored, {student: row})
+        for q in scored:
+            attempted, passed, _ = one[q.id]
+            for code in tags.get(q.id, []):
+                a, p = out.get((q.id, code), (0, 0))
+                out[(q.id, code)] = (a + attempted, p + passed)
+    # Every (question, CO) some set tags, even when no student of that set attempted it
+    for tags in tags_by_set.values():
+        for qid, codes in tags.items():
+            for code in codes:
+                out.setdefault((qid, code), (0, 0))
+    results = {k: (a, p, Decimal(p) * HUNDRED / Decimal(a) if a else None) for k, (a, p) in out.items()}
+    per_co: dict = {}
+    for (qid, code), (_, _, pct) in results.items():
+        per_co.setdefault(code, [])
+        if pct is not None:
+            per_co[code].append(pct)
+    return results, {code: sum(v) / Decimal(len(v)) for code, v in per_co.items() if v}
 
 
 def second_opinion_cos(scored: list[PlainQuestion], results: dict) -> dict:
@@ -515,8 +573,36 @@ def verify_class(db, class_id, *, build_workbooks: bool = True) -> Result:
             section.add(diff("Engine version", f"regenerate {assessment.name}",
                              second=CALCULATION_VERSION, stored=calc.calculation_version), compare=False)
         questions, scored = _plain_questions(db, assessment)
-        so = second_opinion_questions(questions, scored, _cells(db, calc.marks_upload_id))
+        cells = _cells(db, calc.marks_upload_id)
+        so = second_opinion_questions(questions, scored, cells)
         so_cos = second_opinion_cos(scored, so)
+
+        # Several sets (DEC-112): each student with their own set's CO tags
+        tags_by_set = _set_tags(assessment, scored)
+        if tags_by_set:
+            from models import StudentMarkSet
+
+            primary = next((s.get("label") for s in assessment.qp_sets if s.get("primary")), None) or "A"
+            chosen = dict(db.execute(
+                select(StudentMarkSet.student_id, StudentMarkSet.set_label)
+                .where(StudentMarkSet.marks_upload_id == calc.marks_upload_id)
+            ).all())
+            missing = [s for s in cells if s not in chosen]
+            section.add(Check("Every student has a set", second=len(cells), stored=len(cells) - len(missing),
+                              note=f"{len(missing)} student(s) without a set (scored with Set {primary})" if missing else "",
+                              status=DIFF if missing else OK), compare=False)
+            unknown = sorted({label for label in chosen.values() if label not in tags_by_set})
+            if unknown:
+                section.add(diff("Sets of the students", f"unknown set(s): {', '.join(unknown)}"), compare=False)
+            student_set = {s: chosen.get(s, primary) if chosen.get(s, primary) in tags_by_set else primary for s in cells}
+            set_results, so_cos = second_opinion_set_cos(questions, scored, cells, student_set, tags_by_set)
+            stored_q_co = {
+                (item["question_id"], item["co_code"]): item.get("percentage")
+                for item in (calc.input_snapshot or {}).get("question_co") or []
+            }
+            for (qid, code), (_, _, pct) in sorted(set_results.items(), key=lambda kv: (numbers_of(scored).get(kv[0][0], ""), kv[0][1])):
+                section.add(Check(f"{numbers_of(scored).get(qid, '?')} {code} (own set) %", second=pct,
+                                  stored=stored_q_co.get((str(qid), code))))
 
         # B-06: no parent question carries marks or counts
         parent_ids = {q.parent_id for q in questions if q.parent_id is not None}

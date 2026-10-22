@@ -1,0 +1,140 @@
+{
+  "name": "SQA_CP",
+  "pdf": "test_cp/Course Policy_SQA_SemVI_AY25-26.pdf",
+  "course": {
+    "name": "Software Quality Assurance",
+    "code": "702IT0E022"
+  },
+  "cos": [
+    {
+      "code": "CO1",
+      "text_starts": "Classify the various software quality factors"
+    },
+    {
+      "code": "CO2",
+      "text_starts": "Describe and comprehend SQA architecture"
+    },
+    {
+      "code": "CO3",
+      "text_starts": "Identify the different software defects"
+    },
+    {
+      "code": "CO4",
+      "text_starts": "Evaluate on the basis of Software quality metrics"
+    }
+  ],
+  "pos": [
+    "PO1",
+    "PO2",
+    "PO3",
+    "PO4",
+    "PO5",
+    "PO6",
+    "PO7",
+    "PO8",
+    "PO9",
+    "PO10",
+    "PO11",
+    "PO12"
+  ],
+  "psos": [
+    "PSO1"
+  ],
+  "mapping": [
+    {
+      "co": "CO1",
+      "po": "PO6",
+      "strength": 1
+    },
+    {
+      "co": "CO2",
+      "po": "PO11",
+      "strength": 1
+    },
+    {
+      "co": "CO2",
+      "po": "PSO1",
+      "strength": 3
+    },
+    {
+      "co": "CO3",
+      "po": "PO5",
+      "strength": 3
+    },
+    {
+      "co": "CO4",
+      "po": "PO3",
+      "strength": 3
+    },
+    {
+      "co": "CO4",
+      "po": "PO11",
+      "strength": 2
+    },
+    {
+      "co": "CO4",
+      "po": "PO12",
+      "strength": 3
+    }
+  ],
+  "scheme": [
+    {
+      "name": "Lab Performance (Report Submissions)",
+      "type": "Practical",
+      "marks": 10,
+      "group": null,
+      "makes_card": true
+    },
+    {
+      "name": "Class Test (Test1)",
+      "type": "Mid-Term",
+      "marks": 10,
+      "group": null,
+      "makes_card": true
+    },
+    {
+      "name": "Mini Project (Review paper writing)(Group activity max 3)",
+      "type": "Project",
+      "marks": 10,
+      "group": null,
+      "makes_card": true
+    },
+    {
+      "name": "Class Test (Test2)",
+      "type": "Mid-Term",
+      "marks": 10,
+      "group": null,
+      "makes_card": true
+    },
+    {
+      "name": "Class Participation (Group Discussion, Class Assignments)",
+      "type": "Class Participation",
+      "marks": 5,
+      "group": null,
+      "makes_card": true
+    },
+    {
+      "name": "Case Study Presentation",
+      "type": "Presentation",
+      "marks": 5,
+      "group": null,
+      "makes_card": true
+    },
+    {
+      "name": "ICA",
+      "type": null,
+      "marks": 50,
+      "group": null,
+      "makes_card": false
+    },
+    {
+      "name": "TEE",
+      "type": "Final Exam",
+      "marks": 50,
+      "group": null,
+      "makes_card": false
+    }
+  ],
+  "legend": "M- Medium mapping H- High mapping L-Low mapping",
+  "baseline_score": 97.1
+}

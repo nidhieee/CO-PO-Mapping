@@ -22,6 +22,7 @@ from schemas.question import (
     QuestionGroupUpdate,
     QuestionRead,
     QuestionMove,
+    QuestionSetCOTags,
     QuestionSetsRead,
     QuestionReorder,
     QuestionReplaceImpact,
@@ -96,13 +97,32 @@ async def upload_question_set(
     summary="The question paper's sets and how they compare",
     description=(
         "`sets`: the primary (its questions are the paper) and each other set; `comparisons`: per other "
-        "set, structure `errors` (block verifying, QP_SET_STRUCTURE), CO `warnings` (QP_SET_CO_DIFF) "
+        "set, structure `errors` (block verifying, QP_SET_STRUCTURE), CO differences as `notes` "
+        "(information: each student is scored with their own set's COs, M2.5b) "
         "and one row per question number with each set's marks and COs."
     ),
 )
 def get_question_sets(
     assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user),
 ) -> QuestionSetsRead:
+    return question_service.question_sets(db, user, assessment_id)
+
+
+@router.put(
+    "/assessments/{assessment_id}/question-sets/{label}/co-tags", response_model=QuestionSetsRead,
+    summary="Set one question's COs in another set",
+    description=(
+        "A non-primary set only (M2.5b): each student is scored with their own set's COs. `co_codes` are "
+        "codes of the class's course policy COs (else 422); 409 while the paper is verified; 404 for an unknown "
+        "set or question. Returns the sets and their comparison."
+    ),
+)
+def set_question_set_co_tags(
+    assessment_id: UUID, label: str, body: QuestionSetCOTags,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> QuestionSetsRead:
+    question_service.set_question_set_co_tags(db, user, assessment_id, label, body.question_no, body.co_codes)
+    db.commit()
     return question_service.question_sets(db, user, assessment_id)
 
 

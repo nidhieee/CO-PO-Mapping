@@ -245,8 +245,11 @@ def edit_marks_cells(
 
 @router.patch(
     "/assessments/{assessment_id}/students/{student_id}", response_model=MarksGrid,
-    summary="Correct a student's roll no or name",
-    description="Only a student in this assessment's marks (else 404). Audited as marks.edit (field names only). " + _EDIT_RULES,
+    summary="Correct a student's roll no, name or set",
+    description=(
+        "Only a student in this assessment's marks (else 404). set_label: one of the paper's sets when it has "
+        "several (422 otherwise, M2.5b). Audited as marks.edit (field names only). " + _EDIT_RULES
+    ),
 )
 def edit_marks_student(
     assessment_id: UUID, student_id: UUID, body: MarksStudentUpdate,
@@ -261,7 +264,8 @@ def edit_marks_student(
     "/assessments/{assessment_id}/marks/students", response_model=MarksGrid, status_code=status.HTTP_201_CREATED,
     summary="Add a student missing from the marks",
     description=(
-        "SAP ID (digits, 422 otherwise), roll no, name. The SAP ID is unique in the class: a student of the "
+        "SAP ID (digits, 422 otherwise), roll no, name; the set when the paper has several (M2.5b). "
+        "The SAP ID is unique in the class: a student of the "
         "class with it is reused; 409 if they are already in these marks. Every column starts blank. "
         "Audited as marks.student_add (ids only). " + _EDIT_RULES
     ),

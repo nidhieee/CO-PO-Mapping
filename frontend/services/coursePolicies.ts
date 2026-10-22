@@ -37,6 +37,8 @@ export interface SchemeItem {
   weightage: string;
   rules: string;
   type?: string | null;
+  /** The group heading above it in the scheme table ("Class Tests", "Term-work"), M3.4 */
+  group?: string | null;
   [key: string]: unknown;
 }
 

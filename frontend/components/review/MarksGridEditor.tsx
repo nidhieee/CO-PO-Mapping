@@ -76,11 +76,13 @@ export const MarksGridEditor = forwardRef<MarksGridEditorHandle, MarksGridEditor
 ) {
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [studentDrafts, setStudentDrafts] = useState<Record<string, StudentDraft>>({});
+  // Several sets (M2.5b): the set each student wrote, changed here until saved
+  const [setDrafts, setSetDrafts] = useState<Record<string, string>>({});
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
 
-  const [adding, setAdding] = useState<StudentDraft & { sap_id: string } | null>(null);
+  const [adding, setAdding] = useState<StudentDraft & { sap_id: string; set_label: string } | null>(null);
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<MarksGridStudent | null>(null);
@@ -88,6 +90,8 @@ export const MarksGridEditor = forwardRef<MarksGridEditorHandle, MarksGridEditor
   const [removeError, setRemoveError] = useState<string | null>(null);
 
   const questions = grid.questions;
+  const sets = grid.sets ?? [];
+  const hasSets = sets.length > 1;
   const shown = useMemo(() => {
     const needle = filter.trim().toLowerCase();
     if (!needle) return grid.students;
@@ -96,7 +100,8 @@ export const MarksGridEditor = forwardRef<MarksGridEditorHandle, MarksGridEditor
     );
   }, [grid.students, filter]);
 
-  const dirty = Object.keys(edits).length > 0 || Object.keys(studentDrafts).length > 0;
+  const dirty =
+    Object.keys(edits).length > 0 || Object.keys(studentDrafts).length > 0 || Object.keys(setDrafts).length > 0;
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
@@ -215,12 +220,26 @@ export const MarksGridEditor = forwardRef<MarksGridEditorHandle, MarksGridEditor
             return false;
           }
         }
+        for (const [id, label] of Object.entries(setDrafts)) {
+          try {
+            latest = await marksApi.updateMarksStudent(assessmentId, id, { set_label: label });
+            setSetDrafts((d) => {
+              const copy = { ...d };
+              delete copy[id];
+              return copy;
+            });
+          } catch (err) {
+            setSaveError(err instanceof ApiError ? err.message : "Could not save the student's set.");
+            if (latest) onSaved(latest);
+            return false;
+          }
+        }
         if (latest) onSaved(latest);
         return true;
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [edits, studentDrafts, grid, invalidCount, assessmentId, onSaved]
+    [edits, studentDrafts, setDrafts, grid, invalidCount, assessmentId, onSaved]
   );
 
   const addStudent = async () => {
@@ -236,6 +255,7 @@ export const MarksGridEditor = forwardRef<MarksGridEditorHandle, MarksGridEditor
         sap_id: adding.sap_id.trim(),
         roll_no: adding.roll_no.trim() || null,
         name: adding.name.trim(),
+        ...(hasSets ? { set_label: adding.set_label } : {}),
       });
       setAdding(null);
       onSaved(updated);
@@ -267,7 +287,7 @@ export const MarksGridEditor = forwardRef<MarksGridEditorHandle, MarksGridEditor
 
   const rule = grid.final_rule ?? null;
   const hasFinal = Boolean(rule) || grid.students.some((s) => s.final != null);
-  const colSpan = questions.length + (hasFinal ? 2 : 1) + (readOnly ? 0 : 1);
+  const colSpan = questions.length + (hasFinal ? 2 : 1) + (readOnly ? 0 : 1) + (hasSets ? 1 : 0);
   const inputClass =
     "w-full rounded-md border border-border/60 bg-white px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50";
 
@@ -284,6 +304,11 @@ export const MarksGridEditor = forwardRef<MarksGridEditorHandle, MarksGridEditor
           <thead className="sticky top-0 z-10 bg-secondary-bg text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr>
               <th className="sticky left-0 z-20 bg-secondary-bg px-3 py-2.5 min-w-56">Student</th>
+              {hasSets && (
+                <th className="px-3 py-2.5 whitespace-nowrap" title="The set (question paper) the student wrote">
+                  Set
+                </th>
+              )}
               {questions.map((q) => (
                 <th key={q.id} className="px-3 py-2.5 text-right whitespace-nowrap">
                   <span className="font-mono normal-case">{q.question_no}</span>
@@ -360,6 +385,38 @@ export const MarksGridEditor = forwardRef<MarksGridEditorHandle, MarksGridEditor
                       </div>
                     )}
                   </td>
+                  {hasSets && (
+                    <td className="px-3 py-2 align-top">
+                      {readOnly ? (
+                        <span className="font-mono text-slate-700">{s.set_label ?? "—"}</span>
+                      ) : (
+                        <select
+                          aria-label={`Set of ${s.name || s.identifier}`}
+                          value={setDrafts[s.id] ?? s.set_label ?? sets[0]}
+                          onChange={(e) => {
+                            const label = e.target.value;
+                            setSetDrafts((d) => {
+                              const copy = { ...d };
+                              if (label === (s.set_label ?? sets[0])) delete copy[s.id];
+                              else copy[s.id] = label;
+                              return copy;
+                            });
+                          }}
+                          className={cn(
+                            inputClass,
+                            "w-16 cursor-pointer font-mono",
+                            s.id in setDrafts && "border-amber-400 bg-amber-50"
+                          )}
+                        >
+                          {sets.map((label) => (
+                            <option key={label} value={label}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </td>
+                  )}
                   {questions.map((q, i) => {
                     const key = cellKey(s.id, q.id);
                     const pending = key in edits;
@@ -484,6 +541,21 @@ export const MarksGridEditor = forwardRef<MarksGridEditorHandle, MarksGridEditor
                         onChange={(e) => setAdding({ ...adding, name: e.target.value })}
                         className={cn(inputClass, "w-56")}
                       />
+                      {hasSets && (
+                        <select
+                          aria-label="Set"
+                          title="The set (question paper) the student wrote"
+                          value={adding.set_label}
+                          onChange={(e) => setAdding({ ...adding, set_label: e.target.value })}
+                          className={cn(inputClass, "w-20 cursor-pointer font-mono")}
+                        >
+                          {sets.map((label) => (
+                            <option key={label} value={label}>
+                              Set {label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                       <Button variant="primary" size="sm" onClick={() => void addStudent()} disabled={addBusy || !adding.sap_id.trim()}>
                         {addBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                         Add
@@ -505,7 +577,7 @@ export const MarksGridEditor = forwardRef<MarksGridEditorHandle, MarksGridEditor
                       className="gap-1.5 bg-white"
                       onClick={() => {
                         setAddError(null);
-                        setAdding({ sap_id: "", roll_no: "", name: "" });
+                        setAdding({ sap_id: "", roll_no: "", name: "", set_label: sets[0] ?? "" });
                       }}
                     >
                       <UserPlus className="h-4 w-4" />

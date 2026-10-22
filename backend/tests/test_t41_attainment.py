@@ -142,7 +142,7 @@ def generated(client: TestClient, db_session: Session, ws):
 
 def test_generate_stores_question_and_co_percentages(generated):
     ws, calc = generated
-    assert calc["calculation_version"] == "v3-dld" and calc["threshold"] == 40
+    assert calc["calculation_version"] == "v4-dld" and calc["threshold"] == 40
     by_q: dict = {}
     for row in calc["question_attainments"]:
         by_q.setdefault(row["question_no"], []).append(row)

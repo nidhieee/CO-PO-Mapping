@@ -20,6 +20,8 @@ export interface QuestionRead {
   co_codes: string[];
   /** The same COs by id, for editing the tags */
   co_ids: string[];
+  /** Bloom's levels printed beside it, e.g. [1, 3] (M3.3); null when none */
+  bloom_levels?: number[] | null;
 }
 
 /** "Attempt `choose_count` of these questions" (T2.1, DEC-48). */
@@ -51,6 +53,8 @@ export interface QuestionFields {
   section?: string | null;
   /** null makes it a top-level question */
   parent_question_id?: string | null;
+  /** Bloom's levels 1-6; [] or null clears them (M3.3) */
+  bloom_levels?: number[] | null;
 }
 
 /** A group's label is not sent: it is worked out from its questions (NEW-11). */
@@ -199,7 +203,8 @@ export interface QuestionSetComparison {
   label: string;
   primary_label: string;
   errors: string[];
-  warnings: string[];
+  /** CO differences: info only — each student is scored with their own set's COs (M2.5b) */
+  notes: string[];
   rows: {
     question_no: string;
     /** By set label; null = the question is not in that set */
@@ -221,6 +226,19 @@ export function uploadQuestionSet(assessmentId: string, file: File): Promise<Job
 
 export function getQuestionSets(assessmentId: string): Promise<QuestionSetsRead> {
   return apiGet<QuestionSetsRead>(`/api/v1/assessments/${assessmentId}/question-sets`);
+}
+
+/** One question's CO tags in a non-primary set (M2.5b); codes of the class's CP COs. */
+export function setQuestionSetCoTags(
+  assessmentId: string,
+  label: string,
+  questionNo: string,
+  coCodes: string[]
+): Promise<QuestionSetsRead> {
+  return apiPut<QuestionSetsRead>(
+    `/api/v1/assessments/${assessmentId}/question-sets/${encodeURIComponent(label)}/co-tags`,
+    { question_no: questionNo, co_codes: coCodes }
+  );
 }
 
 /** Removes a non-primary set while the question paper is not verified. */

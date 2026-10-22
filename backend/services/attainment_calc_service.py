@@ -24,6 +24,7 @@ full precision; rounding is for display only.
 
 import datetime
 from decimal import Decimal
+from typing import Optional
 from uuid import UUID
 
 from sqlalchemy import select
@@ -36,6 +37,7 @@ from models import (
     QuestionAttainment,
     QuestionCOMapping,
     StudentMark,
+    StudentMarkSet,
     User,
 )
 from modules.attainment import engine
@@ -118,6 +120,57 @@ def student_cells(db: Session, marks_upload_id: UUID) -> dict[UUID, dict[UUID, o
     return cells
 
 
+def primary_set_label(assessment) -> str:
+    sets = assessment.qp_sets or []
+    return next((s.get("label") for s in sets if s.get("primary")), None) or "A"
+
+
+def set_tags(assessment, questions: list[Question]) -> Optional[dict[str, dict]]:
+    """Each set's CO codes per scored question, {label: {question id: [codes]}}
+    (M2.5b): the primary's from the questions' own tags, another set's
+    matched by question number. None when the card has one set."""
+    from modules.marks.marks_normalizer import normalize_question_id
+
+    sets = [s for s in (assessment.qp_sets or []) if s.get("label")]
+    if len(sets) < 2:
+        return None
+    primary = primary_set_label(assessment)
+    out: dict[str, dict] = {primary: {
+        q.id: sorted({m.course_outcome.code for m in q.co_mappings if m.course_outcome is not None},
+                     key=lambda c: (len(c), c))
+        for q in questions
+    }}
+    by_key = {(normalize_question_id(q.question_no) or q.question_no): q.id for q in questions}
+    for entry in sets:
+        if entry.get("primary"):
+            continue
+        tags: dict = {}
+        for item in entry.get("questions") or []:
+            qid = by_key.get(normalize_question_id(item.get("question_no")) or item.get("question_no"))
+            if qid is not None:
+                tags[qid] = list(item.get("co_codes") or [])
+        out[entry["label"]] = tags
+    return out
+
+
+def student_set_labels(db: Session, marks_upload_id: UUID) -> dict[UUID, str]:
+    """Each student's set for an upload (M2.5b); empty for a one-set card."""
+    return dict(db.execute(
+        select(StudentMarkSet.student_id, StudentMarkSet.set_label)
+        .where(StudentMarkSet.marks_upload_id == marks_upload_id)
+    ).all())
+
+
+def _policy_cos(db: Session, assessment) -> list:
+    from models import CourseOutcome, CoursePolicy
+
+    policy_id = db.scalar(
+        select(CoursePolicy.id).where(CoursePolicy.class_id == assessment.class_id)
+        .order_by(CoursePolicy.created_at.desc()).limit(1)
+    )
+    return list(db.scalars(select(CourseOutcome).where(CourseOutcome.course_policy_id == policy_id))) if policy_id else []
+
+
 def _sync_marks_only_cos(db: Session, assessment, question: Question) -> None:
     """The "Marks" row is tagged with exactly the card's COs tested."""
     wanted = set(workflow.tested_co_ids(db, assessment.id))
@@ -170,6 +223,28 @@ def run_and_persist_attainment(
 
     results = engine.question_results(engine_questions, marks_by_question)
     co_percentages = engine.assessment_co_percentages(engine_questions, results)
+    # Several sets (v4, M2.5b, DEC-112): each student with their own set's CO
+    # tags; a student without a set (an upload before M2.5b) is in the primary
+    question_co: list[dict] = []
+    tags_by_set = set_tags(assessment, questions)
+    if tags_by_set is not None:
+        labels = student_set_labels(db, marks_upload_id)
+        primary = primary_set_label(assessment)
+        student_tags = [tags_by_set.get(labels.get(sid, primary), tags_by_set[primary]) for sid in cells]
+        per_co = engine.set_co_results(engine_questions, marks_by_question, student_tags)
+        co_by_code = {
+            m.course_outcome.code: m.co_id for q in questions for m in q.co_mappings if m.course_outcome is not None
+        }
+        if any(code not in co_by_code for _, code in per_co):
+            co_by_code.update({co.code: co.id for co in _policy_cos(db, assessment)})
+        by_code = engine.set_co_percentages(engine_questions, per_co)
+        co_percentages = {co_by_code[code]: pct for code, pct in by_code.items() if code in co_by_code}
+        question_co = [
+            {"question_id": str(qid), "co_id": str(co_by_code[code]), "co_code": code,
+             "attempted": r.attempted, "attained": r.attained,
+             "percentage": str(r.percentage) if r.percentage is not None else None}
+            for (qid, code), r in per_co.items() if code in co_by_code
+        ]
     if not co_percentages:
         raise CalculationFailureError(NOTHING_ATTEMPTED_MESSAGE)
 
@@ -188,6 +263,8 @@ def run_and_persist_attainment(
             "threshold": str(engine.ATTAINMENT_THRESHOLD),
             "untagged_question_ids": [str(q.id) for q in engine_questions if not q.co_ids],
             "not_attempted_question_ids": [str(r.question_id) for r in results if r.percentage is None],
+            # Several sets (M2.5b): the per-(question, CO) results over each CO's own students
+            **({"question_co": question_co} if question_co else {}),
         },
         completed_at=datetime.datetime.now(datetime.timezone.utc),
     )

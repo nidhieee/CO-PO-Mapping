@@ -95,7 +95,7 @@ class ReportContext:
     co_po_mapping: dict[str, dict[str, Any]] = field(default_factory=dict)
     co_so_mapping: dict[str, dict[str, Any]] = field(default_factory=dict)
     assessment_scheme: list[dict] = field(default_factory=list)
-    # "Sets: A, B (same structure; Set A's COs used)." when the paper has sets (M2.5)
+    # "Sets: A, B (same structure). …" when the paper has sets (M2.5 / M2.5b)
     question_paper_sets: str = ""
 
 
@@ -1006,6 +1006,84 @@ def write_attempt_block(
     return [unit_ranges[j] for j in range(len(questions))]
 
 
+def set_co_rows(questions: list[dict], sets: list[str], set_tags: dict) -> list[tuple[int, str]]:
+    """(question index, CO) pairs some set tags, in question then CO order."""
+    rows = []
+    for j in range(len(questions)):
+        codes = sorted({c for label in sets for c in (set_tags.get(label) or [[]] * len(questions))[j]},
+                       key=_outcome_key)
+        rows.extend((j, code) for code in codes)
+    return rows
+
+
+def write_set_co_table(
+    ws, *, top_row: int, left_col: int, questions: list[dict], sets: list[str], set_tags: dict,
+    tag_cell, set_range: str, marks_ranges: list[str], max_refs: list[str], attempt_ranges: list[str],
+) -> dict:
+    """Several sets (M2.5b, DEC-112): one row per (question, CO) some set
+    tags, over the students whose OWN set tags it. With the set column
+    `set_range` (Marks / Details) and each set's tag cell (1 / 0, an input):
+
+      Students passing    = Σ over sets L: tag(L, CO, q) × COUNTIFS(set = L, mark >= threshold)
+      Students attempting = Σ over sets L: tag(L, CO, q) × SUMIFS(Attempted <its question>, set = L)
+      % Attainment        = IF(attempting = 0, "", passing / attempting × 100)
+
+    `tag_cell(label, co, j)` -> the absolute reference of that tag. Returns
+    {co: [absolute % cells]} for the CO summary's averages."""
+    sheet = quote_sheetname(ws.title)
+    _cell(ws, top_row, left_col, "Per set: each student with their own set's COs", font=SECTION_FONT, border=None,
+          align=Alignment(horizontal="left"))
+    header = top_row + 1
+    for k, text in enumerate(("Question", "CO", "Students passing", "Students attempting", "% Attainment")):
+        _cell(ws, header, left_col + k, text, font=LABEL_FONT, fill=LABEL_FILL, align=WRAP_CENTER)
+    out: dict = {}
+    for i, (j, co) in enumerate(set_co_rows(questions, sets, set_tags)):
+        r = header + 1 + i
+        letter = lambda k: get_column_letter(left_col + k)  # noqa: E731
+        threshold = f'">="&ROUND({max_refs[j]}*{THRESHOLD_REF},10)'
+        passing = "+".join(
+            f'{tag_cell(label, co, j)}*COUNTIFS({set_range},"{label}",{marks_ranges[j]},{threshold})' for label in sets
+        )
+        attempting = "+".join(
+            f'{tag_cell(label, co, j)}*SUMIFS({attempt_ranges[j]},{set_range},"{label}")' for label in sets
+        )
+        _cell(ws, r, left_col, questions[j].get("label", ""), font=NORMAL_FONT)
+        _cell(ws, r, left_col + 1, co, font=NORMAL_FONT)
+        _cell(ws, r, left_col + 2, f"={passing}", font=NORMAL_FONT)
+        _cell(ws, r, left_col + 3, f"={attempting}", font=NORMAL_FONT)
+        _cell(ws, r, left_col + 4, f'=IF({letter(3)}{r}=0,"",{letter(2)}{r}/{letter(3)}{r}*100)', font=NORMAL_FONT,
+              number_format=PCT_FORMAT)
+        out.setdefault(co, []).append(f"{sheet}!${letter(4)}${r}")
+    for k in range(5):
+        width = ws.column_dimensions[get_column_letter(left_col + k)].width or 0
+        ws.column_dimensions[get_column_letter(left_col + k)].width = max(width, 12)
+    return out
+
+
+def write_set_tag_grid(ws, *, top_row: int, left_col: int, questions: list[dict], sets: list[str], set_tags: dict,
+                       co_codes: list[str]):
+    """Each set's CO tags, 1 / 0 (inputs): one row per (set, CO), the
+    questions across. Returns tag_cell(label, co, j) -> absolute reference."""
+    sheet = quote_sheetname(ws.title)
+    _cell(ws, top_row, left_col, "Set", font=LABEL_FONT, fill=LABEL_FILL)
+    _cell(ws, top_row, left_col + 1, "CO \\ Question", font=LABEL_FONT, fill=LABEL_FILL)
+    for j, q in enumerate(questions):
+        _cell(ws, top_row, left_col + 2 + j, q.get("label", ""), font=LABEL_FONT, fill=LABEL_FILL)
+    where: dict = {}
+    r = top_row
+    for label in sets:
+        tags = set_tags.get(label) or [[] for _ in questions]
+        for co in co_codes:
+            r += 1
+            _cell(ws, r, left_col, label, font=NORMAL_FONT, fill=VALUE_FILL)
+            _cell(ws, r, left_col + 1, co, font=NORMAL_FONT, fill=VALUE_FILL, align=Alignment(horizontal="left"))
+            for j in range(len(questions)):
+                _cell(ws, r, left_col + 2 + j, 1 if co in (tags[j] if j < len(tags) else []) else 0,
+                      font=NORMAL_FONT, fill=VALUE_FILL)
+                where[(label, co, j)] = f"{sheet}!${get_column_letter(left_col + 2 + j)}${r}"
+    return lambda label, co, j: where[(label, co, j)]
+
+
 def _write_settings_sheet(wb: Workbook, threshold) -> None:
     ws = wb.create_sheet(title=SETTINGS_SHEET)
     _cell(ws, 1, 1, "Attainment threshold (share of the max marks)", font=LABEL_FONT, fill=LABEL_FILL,
@@ -1018,16 +1096,25 @@ def _write_settings_sheet(wb: Workbook, threshold) -> None:
     wb.defined_names["Threshold"] = DefinedName("Threshold", attr_text=THRESHOLD_REF)
 
 
-def _write_marks_sheet(wb: Workbook, questions: list[dict], students: list[dict]) -> None:
-    """SAP ID, Roll no, Name and the question columns only: the attempt
+MARKS_SET_COL = 4  # D, when the paper has several sets (M2.5b)
+
+
+def marks_first_col(has_sets: bool) -> int:
+    """The Marks sheet's first question column: D, or E after the Set column."""
+    return MARKS_FIRST_QUESTION_COL + (1 if has_sets else 0)
+
+
+def _write_marks_sheet(wb: Workbook, questions: list[dict], students: list[dict], has_sets: bool = False) -> None:
+    """SAP ID, Roll no, Name, [Set] and the question columns only: the attempt
     rule's helper columns are on the hidden Workings sheet (M2.4)."""
     ws = wb.create_sheet(title=MARKS_SHEET)
-    for col, header in enumerate(("SAP ID", "Roll no", "Name"), start=1):
+    first = marks_first_col(has_sets)
+    for col, header in enumerate(("SAP ID", "Roll no", "Name", *(("Set",) if has_sets else ())), start=1):
         _cell(ws, 1, col, header, font=LABEL_FONT, fill=LABEL_FILL)
     _cell(ws, MARKS_MAX_ROW, 3, "Max marks", font=LABEL_FONT, fill=LABEL_FILL, align=Alignment(horizontal="left"))
     _cell(ws, MARKS_CO_ROW, 3, "CO", font=LABEL_FONT, fill=LABEL_FILL, align=Alignment(horizontal="left"))
     for j, q in enumerate(questions):
-        col = MARKS_FIRST_QUESTION_COL + j
+        col = first + j
         _cell(ws, 1, col, q.get("label", ""), font=LABEL_FONT, fill=LABEL_FILL)
         _cell(ws, MARKS_MAX_ROW, col, float(q.get("max_marks") or 0), font=NORMAL_FONT, fill=LABEL_FILL)
         _cell(ws, MARKS_CO_ROW, col, ", ".join(q.get("co_codes") or []), font=NORMAL_FONT, fill=LABEL_FILL)
@@ -1038,15 +1125,17 @@ def _write_marks_sheet(wb: Workbook, questions: list[dict], students: list[dict]
         _cell(ws, r, 1, student.get("sap_id") or "", font=NORMAL_FONT, fill=VALUE_FILL)
         _cell(ws, r, 2, student.get("roll_no") or "", font=NORMAL_FONT, fill=VALUE_FILL)
         _cell(ws, r, 3, student.get("name") or "", font=NORMAL_FONT, fill=VALUE_FILL, align=Alignment(horizontal="left"))
+        if has_sets:
+            _cell(ws, r, MARKS_SET_COL, student.get("set_label") or "", font=NORMAL_FONT, fill=VALUE_FILL)
         for j, value in enumerate(student.get("marks") or []):
             # A number, "AB" or blank, exactly as stored
             cell_value = float(value) if isinstance(value, (int, float, Decimal)) else (value or None)
-            _cell(ws, r, MARKS_FIRST_QUESTION_COL + j, cell_value, font=NORMAL_FONT, fill=VALUE_FILL)
+            _cell(ws, r, first + j, cell_value, font=NORMAL_FONT, fill=VALUE_FILL)
 
     ws.column_dimensions["A"].width = 14
     ws.column_dimensions["B"].width = 9
     ws.column_dimensions["C"].width = 28
-    ws.freeze_panes = ws.cell(MARKS_FIRST_STUDENT_ROW, MARKS_FIRST_QUESTION_COL)
+    ws.freeze_panes = ws.cell(MARKS_FIRST_STUDENT_ROW, first)
 
 
 def _write_qmap_sheet(wb: Workbook, questions: list[dict], co_codes: list[str]) -> None:
@@ -1080,7 +1169,8 @@ def _co_chart(ws, header_row: int, average_row: int, n_cos: int, anchor: str) ->
 def _write_attainment_sheet(
     ws, *, title: str, questions: list[dict], co_codes: list[str],
     last_student_row: Optional[int] = None, values: Optional[dict] = None,
-    attempt_ranges: Optional[list[str]] = None,
+    attempt_ranges: Optional[list[str]] = None, first_col: int = MARKS_FIRST_QUESTION_COL,
+    co_cells: Optional[dict] = None,
 ) -> None:
     """The question block and the CO summary (DLD layout). With
     `last_student_row` the cells are formulas over the Marks sheet, the CO
@@ -1094,7 +1184,7 @@ def _write_attainment_sheet(
 
     kwargs: dict = {}
     if last_student_row is not None:
-        letters = [get_column_letter(MARKS_FIRST_QUESTION_COL + j) for j in range(len(questions))]
+        letters = [get_column_letter(first_col + j) for j in range(len(questions))]
         kwargs["marks_ranges"] = [
             f"{MARKS_SHEET}!${c}${MARKS_FIRST_STUDENT_ROW}:${c}${last_student_row}" for c in letters
         ]
@@ -1103,6 +1193,9 @@ def _write_attainment_sheet(
         qmap_last = get_column_letter(1 + len(questions))
 
         def co_formula(co: str, pct_cells: list[str], pct_range: str) -> str:
+            if co_cells is not None:
+                # Several sets (M2.5b): the average of the CO's per-set rows on Workings
+                return f'=IFERROR(AVERAGE({",".join(co_cells.get(co) or [])}),"")'
             row = 2 + co_codes.index(co)
             if len(questions) == 1:
                 # One question (a marks-only card): its % when QMap ticks the CO. Same
@@ -1184,21 +1277,47 @@ def generate_report(
         questions = list(marks.get("questions") or [])
         co_codes = list(marks.get("co_codes") or [])
         students = list(marks.get("students") or [])
+        sets = list(marks.get("sets") or [])
+        has_sets = len(sets) > 1
+        first = marks_first_col(has_sets)
         last_student_row = MARKS_FIRST_STUDENT_ROW + max(len(students), 1) - 1
         attainment = wb.create_sheet(title=ATTAINMENT_SHEET)
-        _write_marks_sheet(wb, questions, students)
-        _write_qmap_sheet(wb, questions, co_codes)
+        _write_marks_sheet(wb, questions, students, has_sets)
+        tag_cell = None
+        if has_sets:
+            # One block per set: (set, CO) rows of 1 / 0 (M2.5b)
+            qmap = wb.create_sheet(title=QMAP_SHEET)
+            tag_cell = write_set_tag_grid(qmap, top_row=1, left_col=1, questions=questions, sets=sets,
+                                          set_tags=marks.get("set_tags") or {}, co_codes=co_codes)
+            qmap.column_dimensions["B"].width = 16
+        else:
+            _write_qmap_sheet(wb, questions, co_codes)
         _write_settings_sheet(wb, threshold)
         # The attempt rule on the hidden Workings sheet, rows aligned with Marks (M2.4)
+        workings = workings_sheet(wb)
+        mark_cols = [first + j for j in range(len(questions))]
         attempt_ranges = write_attempt_block(
-            workings_sheet(wb), questions=questions, marks_sheet=MARKS_SHEET,
-            mark_cols=[MARKS_FIRST_QUESTION_COL + j for j in range(len(questions))], sap_col=1,
+            workings, questions=questions, marks_sheet=MARKS_SHEET,
+            mark_cols=mark_cols, sap_col=1,
             first_mark_row=MARKS_FIRST_STUDENT_ROW, student_count=len(students),
             header_row=1, flag_row=MARKS_MAX_ROW, first_row=MARKS_FIRST_STUDENT_ROW,
         )
+        co_cells = None
+        if has_sets:
+            letters = [get_column_letter(c) for c in mark_cols]
+            set_letter = get_column_letter(MARKS_SET_COL)
+            co_cells = write_set_co_table(
+                workings, top_row=1, left_col=3 + len(attempt_units(questions)) + 1, questions=questions, sets=sets,
+                set_tags=marks.get("set_tags") or {}, tag_cell=tag_cell,
+                set_range=f"{MARKS_SHEET}!${set_letter}${MARKS_FIRST_STUDENT_ROW}:${set_letter}${last_student_row}",
+                marks_ranges=[f"{MARKS_SHEET}!${c}${MARKS_FIRST_STUDENT_ROW}:${c}${last_student_row}" for c in letters],
+                max_refs=[f"{MARKS_SHEET}!${c}${MARKS_MAX_ROW}" for c in letters],
+                attempt_ranges=attempt_ranges,
+            )
         _write_attainment_sheet(
             attainment, title=marks.get("assessment_name") or "Assessment", questions=questions,
             co_codes=co_codes, last_student_row=last_student_row, attempt_ranges=attempt_ranges,
+            first_col=first, co_cells=co_cells,
         )
     else:
         questions, co_codes, values = _legacy_attainment_values(co_attainment, question_attainment)

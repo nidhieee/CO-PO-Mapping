@@ -22,7 +22,7 @@ from models.course_policy import (
 )
 from models.document import Document
 from models.job import Job
-from models.marks import MarksUpload, StudentMark
+from models.marks import MarksUpload, StudentMark, StudentMarkSet
 from models.report import Report
 from models.student import Student
 from models.user import DeletedUser, User
@@ -54,5 +54,6 @@ __all__ = [
     "Report",
     "Student",
     "StudentMark",
+    "StudentMarkSet",
     "User",
 ]

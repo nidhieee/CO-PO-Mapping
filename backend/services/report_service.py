@@ -126,7 +126,9 @@ def _report_marks(db: Session, calculation) -> dict:
     questions in question-number order with their COs and top-level question, and every student of the
     calculation's marks upload with a number, "AB" or blank per question —
     the same rows the engine counted."""
-    from services.attainment_calc_service import attempt_units, scored_questions
+    from modules.qp.qp_sets import set_labels
+    from services.attainment_calc_service import attempt_units, primary_set_label, scored_questions, set_tags
+    from services.attainment_calc_service import student_set_labels
 
     questions = scored_questions(db, calculation.assessment)
     units = attempt_units(db, calculation.assessment, questions)
@@ -154,14 +156,29 @@ def _report_marks(db: Session, calculation) -> dict:
             "unit": units[q.id][0], "compulsory": not units[q.id][1],
         })
     co_codes = sorted({c for q in question_rows for c in q["co_codes"]}, key=outcome_sort_key)
+    # Several sets (M2.5b): each set's CO tags per question and each student's set
+    sets = set_labels(calculation.assessment.qp_sets)
+    tags_by_set = set_tags(calculation.assessment, questions) if sets else None
+    student_sets: dict = {}
+    if tags_by_set:
+        student_sets = student_set_labels(db, calculation.marks_upload_id)
+        co_codes = sorted({c for tags in tags_by_set.values() for codes in tags.values() for c in codes} | set(co_codes),
+                          key=outcome_sort_key)
+    primary = primary_set_label(calculation.assessment)
     return {
         "assessment_name": calculation.assessment.name,
         "questions": question_rows,
         "co_codes": co_codes,
+        "sets": sets if tags_by_set else [],
+        "set_tags": {
+            label: [sorted(tags.get(q.id) or [], key=outcome_sort_key) for q in questions]
+            for label, tags in (tags_by_set or {}).items()
+        },
         "students": [
             {
                 "sap_id": s.sap_id or s.student_identifier or "", "roll_no": s.roll_no or "", "name": s.name or "",
                 "marks": [cells[s.id].get(q.id) for q in questions],
+                **({"set_label": student_sets.get(s.id, primary)} if tags_by_set else {}),
             }
             for s in students
         ],

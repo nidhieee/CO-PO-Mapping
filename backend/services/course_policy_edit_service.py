@@ -405,6 +405,9 @@ def _scheme_item(item: dict) -> dict:
     res = {key: (item.get(key) or "") for key in SCHEME_FIELDS}
     if item.get("type"):
         res["type"] = item["type"]
+    # The scheme table's group heading (M3.4), kept only when there is one
+    if (item.get("group") or "").strip():
+        res["group"] = item["group"].strip()
     return res
 
 
@@ -522,13 +525,15 @@ def update_scheme_item(db: Session, user: User, course_policy_id: UUID, index: i
     _scheme_index(scheme, index)
     current = scheme[index]
     before, after = {}, {}
-    for key in (*SCHEME_FIELDS, "type"):
+    for key in (*SCHEME_FIELDS, "type", "group"):
         if key in fields and (fields[key] or "") != (current.get(key) or ""):
             before[key] = current.get(key)
             after[key] = fields[key] or ""
     if not after:
         return scheme
     updated_item = {**current, **after}
+    if not (updated_item.get("group") or "").strip():
+        updated_item.pop("group", None)          # a cleared group is no group (M3.4)
     scheme[index] = updated_item
     policy.assessment_scheme = scheme
 

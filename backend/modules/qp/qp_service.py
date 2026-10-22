@@ -2,6 +2,7 @@ from shared.pdf_utils import extract_pdf_text
 
 from modules.qp.qp_parser_ai import parse_qp_ai
 from modules.qp.qp_sets import detect_label, split_sets
+from modules.qp.qp_text_rules import post_process
 from modules.qp.qp_validator import validate_qp
 
 
@@ -19,7 +20,12 @@ def process_qp(
     markers and each set is extracted on its own. Returns the primary set
     (A when there is one, else the first) as `parsed_data` / `validation`,
     and every set as `sets`: [{"label" (None when unknown), "parsed_data",
-    "validation"}], primary first."""
+    "validation"}], primary first.
+
+    Each set's LLM output then goes through the deterministic rules of
+    qp_text_rules.post_process (M3.2 / M3.3): missing leaves and headings
+    from the numbering, marks / COs / BL levels from the tag lines, and the
+    choice rule (`parsed_data["choice_rule"]`, None when the paper states none)."""
     if progress:
         progress("Reading PDF")
 
@@ -37,6 +43,8 @@ def process_qp(
             validated_cos=validated_cos,
             progress=progress if i == 0 else None,
         )
+        questions, choice_rule = post_process(parsed_data.get("questions") or [], text)
+        parsed_data = {**parsed_data, "questions": questions, "choice_rule": choice_rule}
         sets.append({
             "label": label,
             "parsed_data": parsed_data,

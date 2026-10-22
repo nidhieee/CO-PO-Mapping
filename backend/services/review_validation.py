@@ -151,6 +151,20 @@ def validate_course_policy(db: Session, policy: CoursePolicy) -> dict:
             _ref("mapping", None, str(raw)),
         ))
 
+    # The mapping's legend (M3.5, DEC-114)
+    legend = (policy.raw_extraction or {}).get("mapping_legend") or {}
+    if legend.get("status") == "reversed":
+        warnings.append(_item(
+            "MAPPING_LEGEND_REVERSED",
+            "This course policy's legend says 1 = High. AttainX uses 3 = High, so the levels were flipped "
+            "— check the CO-PO mapping step.",
+            _ref("mapping", None, legend.get("text")),
+        ))
+    elif legend.get("status") == "missing":
+        warnings.append(_item(
+            "MAPPING_LEGEND_MISSING", "No mapping legend found; levels read as 3 = High.", _ref("mapping"),
+        ))
+
     for co in outcomes["course_outcome"]:
         if co.id not in cos_with_po:
             warnings.append(_item(
@@ -382,14 +396,14 @@ def validate_question_paper(db: Session, assessment: Assessment) -> dict:
                 "MARKS_NOT_HALF_STEPS", f"{q.question_no} has {_marks_text(q.max_marks)} marks, not a step of 0.5.", qref(q),
             ))
 
-    # Set A / B (M2.5): the other sets must share the primary's structure;
-    # their CO tags may differ (Set A's are used)
+    # Set A / B (M2.5): the other sets must share the primary's structure.
+    # Their CO tags may differ — each student is scored with their own set's
+    # COs (M2.5b, DEC-112) — so a CO difference is an info note in the
+    # Compare panel, not a warning
     for comparison in question_set_comparisons(assessment, questions, groups, children):
         label = comparison["label"]
         for message in comparison["errors"]:
             errors.append(_item("QP_SET_STRUCTURE", message, _ref("question_set", label, f"Set {label}")))
-        for message in comparison["warnings"]:
-            warnings.append(_item("QP_SET_CO_DIFF", message, _ref("question_set", label, f"Set {label}")))
 
     # A CO the course policy's CO x assessment table does not tick for this card (M2.4)
     entry = _co_map_entry_of(db, assessment)

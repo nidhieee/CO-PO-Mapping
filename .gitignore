@@ -45,6 +45,8 @@ test_qp/
 # Reports of scripts/verify_attainment.py (--out)
 /verify*.md
 backend/verify*.md
+# Reports of scripts/bench_qp.py
+backend/bench*.md
 # Generated reports / workbooks (any output folder; backend/output/ above too)
 output/
 # Captured question-paper text from local debugging

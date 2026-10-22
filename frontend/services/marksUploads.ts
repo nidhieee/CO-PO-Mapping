@@ -31,6 +31,8 @@ export interface MarksPreview {
   new_students: number;
   existing_students: number;
   ignored_rows: number;
+  /** Students per set on a several-set paper (M2.5b); null otherwise */
+  sets?: Record<string, number> | null;
   /** attempted: by the engine's rule (per top-level question, M2.3c); absent: AB cells */
   questions: { label: string; max_marks: number; co: string; attempted: number; absent: number }[];
   /** A no-paper card (one Marks column): the fill-in note differs (NEW-22) */
@@ -98,6 +100,8 @@ export interface MarksGrid {
   students: {
     id: string;
     identifier: string;
+    /** The set the student wrote (M2.5b); null on a one-set paper */
+    set_label?: string | null;
     name: string;
     roll_no?: string | null;
     marks: (number | "AB" | null)[];
@@ -106,6 +110,8 @@ export interface MarksGrid {
   /** How Final is worked out, in `questions` indexes (null for a pre-template upload) */
   final_rule?: MarksFinalRule | null;
   summary: { students: number; questions: number; skipped_rows: number; warnings: number };
+  /** The paper's set labels when it has several (M2.5b), the primary first */
+  sets?: string[];
 }
 
 export interface MarksFinalRule {
@@ -138,7 +144,7 @@ export function editMarksCells(assessmentId: string, cells: MarksCellEdit[]): Pr
 export function updateMarksStudent(
   assessmentId: string,
   studentId: string,
-  fields: { roll_no?: string | null; name?: string }
+  fields: { roll_no?: string | null; name?: string; set_label?: string }
 ): Promise<MarksGrid> {
   return apiPatch<MarksGrid>(`/api/v1/assessments/${assessmentId}/students/${studentId}`, fields);
 }
@@ -146,7 +152,7 @@ export function updateMarksStudent(
 /** Adds a student missing from the sheet (SAP ID unique in the class); every column starts blank. */
 export function addMarksStudent(
   assessmentId: string,
-  data: { sap_id: string; roll_no?: string | null; name: string }
+  data: { sap_id: string; roll_no?: string | null; name: string; set_label?: string }
 ): Promise<MarksGrid> {
   return apiPost<MarksGrid>(`${marks(assessmentId)}/students`, data);
 }

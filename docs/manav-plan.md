@@ -87,6 +87,15 @@ Manav owns extraction, attainment accuracy, testing and hardening. Nidhi's track
 - [x] Review: Sets bar and Compare sets panel; template note and report line
 - Done when: an A/B paper uploads without mixing sets.
 
+**M2.5b Per-student set** · DONE (2026-10-22) · DEC-112 (supersedes DEC-110's Set A rule) · migration `e2b7c5a9f413` (not applied)
+- [x] Engine v4: each student scored with their own set's CO tags; one set = v3 exactly
+- [x] `student_mark_sets`; cascades; marks template Set column (required with marks), preview counts per set
+- [x] Marks review: Set dropdown, Add student asks for the set; edit API accepts it
+- [x] QP review: another set's CO tags editable (chips); CO difference is an info note
+- [x] Both workbooks: Set column, QMap per set, COUNTIFS / SUMIFS per-set table, CO summary averages it
+- [x] verify_attainment.py: same rule, "Every student has a set"
+- Done when: a Set B student counts toward Set B's COs in the app, both workbooks and the verify script.
+
 **M2.6 Attainment numbers** · IN PROGRESS (tooling DONE 2026-10-22) · ATTAIN-VERIFY, NEW-08, B-06, NEW-24
 - [x] Tooling: `python -m scripts.verify_attainment --class <slug>` — second opinion vs stored vs dashboard vs both workbooks (pycel), B-06 / TEE / ICA / engine-version checks
 - [x] NEW-24: a missing migration is recognised through any statement error; worker errors de-duplicated with back-off
@@ -105,32 +114,54 @@ Manav owns extraction, attainment accuracy, testing and hardening. Nidhi's track
 
 Test files: `test_qp/MTT1_25_A.pdf`, `MTT1_25_B.pdf`, `test_cp/`.
 
-**M3.1 bench_qp and recorded fixtures** · TODO
-- [ ] `backend/scripts/bench_qp.py <pdf>` (timings + extracted questions)
-- [ ] Regression test on recorded LLM responses for MTT1_25_A/B (no Ollama needed)
+**M3.1 bench_qp and recorded fixtures** · TOOLING DONE (2026-10-22); recordings pending Manav's run
+- [x] `backend/scripts/bench_qp.py <pdf> --expected … [--record]` (timings per step and LLM call + accuracy vs expected)
+- [x] Expected files for MTT1_25_A/B (`backend/tests/fixtures/qp/`); confirm their `needs_check` items against the PDFs
+- [x] Regression test on recorded LLM responses (`tests/test_m31_qp_baseline.py`, no Ollama), P0-1…P0-6 as strict xfails
+- [ ] Record both papers (Manav) and fill the Baselines table below
 - Done when: the regression test runs in CI without Ollama.
 
-**M3.2 QP structure** · TODO · P0-1, P0-3, P0-4, QP-HIER
-- [ ] Remove `"co_ids": ["CO1"]` from the example in `qp_parser_ai.build_qp_prompt`
-- [ ] Keep parent headings (marks null) with their COs and `choice_group`
-- [ ] `question_no` exactly as printed ("Q1(a)(i)")
-- [ ] Every leaf returned (MT-1: 12 leaves, Q1(b)(ii) included)
+Baselines (fill after the recorded runs):
+
+| Paper | Model | Time (s) | Output tokens | Score % | Leaves | Date |
+|---|---|---|---|---|---|---|
+| MTT1_25_A | qwen2.5:7b | 257 | 1,392 | 79.1 | 11/12 | 2026-10-22 (bench, before M3.2) |
+| MTT1_25_A | qwen2.5:7b (replay of that recording) | – | – | 100.0 | 12/12 | 2026-10-22 (after M3.2/M3.3 post-pass) |
+| MTT1_25_B | qwen2.5:7b | 231 | 1,303 | 71.7 | 12/12 | 2026-10-22 (bench, before M3.2) |
+| MTT1_25_B | qwen2.5:7b (replay of that recording) | – | – | 100.0 | 12/12 | 2026-10-22 (after M3.2/M3.3 post-pass) |
+| MTT1_25_A | qwen2.5:7b | 157.5 | 1,067 | 100.0 | 12/12 | 2026-10-22 (bench, M3.2 follow-up: leaves-only prompt + post-pass) |
+| MTT1_25_B | qwen2.5:7b | 177.0 | 1,237 | 100.0 | 12/12 | 2026-10-22 (bench, M3.2 follow-up: leaves-only prompt + post-pass) |
+| DM_CP (CP) | qwen2.5:7b | 310 | – | 100.0 | – | 2026-10-22 (bench, M3.4: scheme from the table; 4 LLM calls) |
+| SQA_CP (CP) | qwen2.5:7b | 136 | – | 97.1 | – | 2026-10-22 (bench, M3.4: scheme from the table; 4 LLM calls) |
+| DM_CP (CP) | qwen2.5:7b | 124.0 | 395 | 100.0 | – | 2026-10-22 (bench, M3.5: POs and mapping by code; 2 LLM calls) |
+| SQA_CP (CP) | qwen2.5:7b | 81.8 | 231 | 97.1 | – | 2026-10-22 (bench, M3.5: POs and mapping by code; 2 LLM calls; PSO1 missing, out of scope) |
+
+**M3.2 QP structure** · DONE (tooling 2026-10-22; pending Manav's bench) · P0-1, P0-3, P0-4, QP-HIER
+- [x] Remove `"co_ids": ["CO1"]` from the example in `qp_parser_ai.build_qp_prompt`
+- [x] Keep parent headings (marks null) with their COs and `choice_group` (prompt + post-pass)
+- [x] `question_no` exactly as printed ("Q1(a)(i)")
+- [x] Every leaf returned (MT-1: 12 leaves, Q1(b)(ii) included) — the post-pass adds what the LLM misses
 - Done when: MT-1 A and B give every parent and leaf with the right numbering.
 
-**M3.3 QP choice rule, CO spellings, BL** · TODO · P0-5, P0-2, P0-6
-- [ ] Same `choice_group` on Q2–Q4 and `choose_count` (k); `is_compulsory` on Q1
-- [ ] Every printed CO tag read ("CO-1", "CO 1", "(CO1)")
-- [ ] `bloom_level` on `QuestionRecord`, saved with a migration; review pre-fills "any k" and shows BL
+**M3.3 QP choice rule, CO spellings, BL** · DONE (tooling 2026-10-22; pending Manav's bench) · P0-5, P0-2, P0-6 · migration `d9a4f7c2e815` (not applied)
+- [x] Same `choice_group` on Q2–Q4 and `choose_count` (k); `is_compulsory` on Q1; the group is created on save (DEC-111)
+- [x] Every printed CO tag read ("CO-1", "CO 1", "(CO1)") — from the tag line
+- [x] `bloom_levels` on `QuestionRecord`, saved with a migration; review shows and edits BL
 - Done when: MT-1 needs no CO, choice or BL edits in review.
 
-**M3.4 CP scheme structure** · TODO · P0-7, NEW-18
-- [ ] DM CP scheme keeps Tutorial (10) and Class Participation (10) separate, each with the right type
-- [ ] "Class tests" / "Term-work" group headings read as groups, not ignored
+**M3.4 CP scheme structure** · DONE (2026-10-22; CP bench recordings pending) · P0-7, NEW-18 → DEC-113
+- [x] DM CP scheme keeps Tutorial (10) and Class Participation (10) separate, each with the right type (`modules/cp/scheme_table.py`, the table read by code; LLM fallback)
+- [x] "Class tests" / "Term-work" group headings read as groups, not ignored (`group` on scheme rows; review Group column; workbook Category)
+- [x] CP bench `scripts/bench_cp.py`, scorer `modules/cp/cp_scoring.py`, expected files DM_CP / SQA_CP, replay test `tests/test_m34_cp_baseline.py`
+- [ ] Record both CPs with `--record` and fill the CP rows of the Baselines table (Ollama was not running)
 - Done when: the DM CP makes every card with the right type and the scheme adds up to ICA.
 
-**M3.5 Mapping accuracy** · TODO · QF-5, NEW-04, NEW-05, D-18
-- [ ] Find and fix the missing 13th MPMC mapping cell
-- [ ] Parse the legend; normalize to 3 = High; warn when missing or unusual
+**M3.5 Mapping accuracy** · DONE (2026-10-22; MPMC re-check pending) · QF-5, NEW-04, NEW-05, NEW-07, D-18 → DEC-114
+- [x] POs read from the text by code (`modules/cp/po_text.py`), the LLM PO call only as fallback (NEW-07)
+- [x] The CO-PO mapping table read by code (`modules/cp/mapping_table.py`: row offsets corrected, L / M / H and 1–3), the LLM mapping call only as fallback
+- [x] Parse the legend; normalize to 3 = High; warn when missing or reversed (`MAPPING_LEGEND_REVERSED` / `MAPPING_LEGEND_MISSING`)
+- [ ] Find and fix the missing 13th MPMC mapping cell — check on the MPMC PDF (not in test_cp/) with the table reader
+- PSO rule (keep a PSO with a definition or a mapped cell) — later
 - Done when: MPMC gives 13 cells with normalized strengths.
 
 **M3.6 Unreadable PDFs and duplicate codes** · TODO · T2.6-1, T2.6-2, T2.6-4, B-24, B-25
@@ -154,7 +185,7 @@ Re-run the benchmarks after every change; accuracy may not drop.
 - Done when: CP and QP both use the one client and `llm_health` reads from it.
 
 **M4.2 bench_cp and baseline timings** · TODO · QF-4 step 0
-- [ ] `backend/scripts/bench_cp.py <pdf>` prints the per-call table and the extracted COs / POs / mapping / scheme
+- [x] `backend/scripts/bench_cp.py <pdf>` prints the per-call table and the accuracy per category (done in M3.4)
 - Done when: baseline CP and QP times are recorded in the Done log.
 
 **M4.3 QP speed** · TODO
@@ -223,3 +254,9 @@ Re-run the benchmarks after every change; accuracy may not drop.
 | 2026-10-22 | M2.5 | Set A / B papers on one card (DEC-110, D-8 answered): detection, add / remove sets, comparison, review panel, template note; migration c3f8a1d6e924 not applied | Agent |
 | 2026-10-22 | M2.6 (tooling) | `scripts/verify_attainment.py` (end-to-end check, read-only); NEW-24 missing migration recognised, worker back-off; results on a real class pending | Agent |
 | 2026-10-22 | M2.6b | verify script: SKIPPED with reasons, cards without a calculation, partial class workbook | Agent |
+| 2026-10-22 | M2.5b | Per-student set (DEC-112): engine v4, `student_mark_sets` (migration e2b7c5a9f413, not applied), template Set column, review grid / Add student set, set CO tags editable, both workbooks per-set COUNTIFS / SUMIFS, verify script rule + set check | Agent |
+| 2026-10-22 | M3.4 | CP scheme table read by code (DEC-113; P0-7, NEW-18): scheme_table.py, groups, Category column, CP bench + scorer + replay test; bench recordings pending (Ollama not running) | Agent |
+| 2026-10-22 | M3.5 | POs and CO-PO mapping read by code (DEC-114): po_text.py, mapping_table.py, legend normalised with review warnings; DM 124 s / 100%, SQA 82 s / 97.1% | Agent |
+| 2026-10-22 | M3.1 (tooling) | QP bench, expected files, shared scorer, replay test with P0 xfails; recordings pending | Agent |
+| 2026-10-22 | M3.2 + M3.3 | Prompt (headings, no CO1 example), deterministic post-pass (numbering, tags, choice rule), BL levels + migration d9a4f7c2e815, group created from the stated rule; replay A and B 100% | Agent |
+| 2026-10-22 | M3.2 follow-up | Leaves-only QP prompt (headings from the post-pass), OLLAMA_TIMEOUT_SECONDS with honest timeout messages; bench A 157.5 s / 100%, B 177.0 s / 100% (recorded) | Agent |

@@ -228,12 +228,22 @@ def marks_grid(db: Session, user: User, assessment_id: UUID) -> dict:
         finals = final_scores(db, assessment, numbers)
         rule = final_rule(db, assessment, [q.id for q in questions])
     sheets = _sheet_validations(upload)
+    # Several sets (M2.5b): each student's set
+    from modules.qp.qp_sets import set_labels
+    from models import StudentMarkSet
+
+    labels = set_labels(assessment.qp_sets)
+    student_sets = dict(db.execute(
+        select(StudentMarkSet.student_id, StudentMarkSet.set_label).where(StudentMarkSet.marks_upload_id == upload.id)
+    ).all()) if labels else {}
     return {
         "marks_upload_id": upload.id,
+        "sets": labels,
         "questions": [{"id": q.id, "question_no": q.question_no, "max_marks": float(q.max_marks)} for q in questions],
         "students": [
             {"id": s.id, "identifier": s.sap_id or s.student_identifier, "name": s.name,
              "roll_no": s.roll_no, "marks": [cell[s.id].get(q.id) for q in questions],
+             "set_label": student_sets.get(s.id, labels[0]) if labels else None,
              "final": finals.get(s.id)}
             for s in students
         ],

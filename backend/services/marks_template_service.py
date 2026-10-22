@@ -36,11 +36,11 @@ from sqlalchemy.orm import Session
 import config
 from models import (
     Assessment, AssessmentCourseOutcome, Class, Course, CourseOutcome, CoursePolicy, Document, MarksUpload, Question,
-    Student, StudentMark, User,
+    Student, StudentMark, StudentMarkSet, User,
 )
 from modules.attainment import engine
 from modules.marks import marks_template as tpl
-from modules.qp.qp_sets import sets_note
+from modules.qp.qp_sets import set_labels, sets_note
 from services import audit, marks_review_service, workflow
 from services.assessment_service import get_assessment
 from services.errors import ConfigurationError, ConflictError, ParsingFailureError
@@ -137,6 +137,8 @@ def _paper(db: Session, assessment: Assessment) -> _Paper:
         verified_at=_verified_at(db, assessment),
         # One template for every set of the paper (M2.5): the note names them
         sets_note=sets_note(assessment.qp_sets) or "",
+        # Several sets: a Set column, each student with their own set's COs (M2.5b)
+        sets=set_labels(assessment.qp_sets),
     )
     if workflow.is_marks_only(assessment):
         if assessment.total_marks is None or Decimal(assessment.total_marks) <= 0:
@@ -306,6 +308,8 @@ def _check_identity(read: tpl.ReadTemplate, assessment: Assessment, paper: _Pape
     if (
         read.meta.get("verified_at") != paper.spec.verified_at
         or len(file_ids) != len(expected_ids) or set(file_ids) != set(expected_ids)
+        # Sets added or removed since the download: the Set column differs
+        or [x for x in (read.meta.get("sets") or "").split(",") if x] != (paper.spec.sets if paper.spec.has_sets else [])
     ):
         raise ParsingFailureError(stale, details={"code": "STALE_TEMPLATE"})
     return [file_ids.index(qid) for qid in expected_ids]
@@ -332,7 +336,7 @@ def _check_rows(read: tpl.ReadTemplate, paper: _Paper, positions: Optional[list[
     file_labels: list[str] = [""] * n
     for i, column in enumerate(spec.columns):
         file_labels[positions[i]] = column.label
-    expected = [*tpl.FIXED_HEADERS, *file_labels, tpl.FINAL_HEADER]
+    expected = [*spec.fixed_headers, *file_labels, tpl.FINAL_HEADER]
     for i, want in enumerate(expected):
         found = read.header[i] if i < len(read.header) else None
         if str(found or "").strip() != want:
@@ -372,7 +376,7 @@ def _check_rows(read: tpl.ReadTemplate, paper: _Paper, positions: Optional[list[
         values: list[Optional[float]] = []
         cells: list[tuple[Optional[Decimal], bool]] = []
         for i, (kind, value) in enumerate(kinds):
-            ref = f"{get_column_letter(tpl.FIRST_QUESTION_COL + positions[i])}{r}"
+            ref = f"{get_column_letter(spec.first_col + positions[i])}{r}"
             mx = spec.columns[i].max_marks
             if kind == "bad":
                 errors.append(_issue(ref, f"\"{value}\" is not a mark. Enter a number, AB (absent) or leave it blank."))
@@ -401,11 +405,25 @@ def _check_rows(read: tpl.ReadTemplate, paper: _Paper, positions: Optional[list[
                     f"Row {r}",
                     f"attempted {tried} of {group.label} (any {group.choose_count}); the best {group.choose_count} count.",
                 ))
+        # The student's set, required on a several-set paper (M2.5b)
+        set_label = None
+        if spec.has_sets:
+            set_label = _plain_text(row.set_label).upper() or None
+            set_ref = f"{get_column_letter(tpl.SET_COL)}{r}"
+            if set_label is None and not has_marks:
+                set_label = spec.sets[0]          # no marks at all: the primary set
+            elif set_label is None:
+                errors.append(_issue(set_ref, f"the set is missing. Write {', '.join(spec.sets)}."))
+                row_errors += 1
+            elif set_label not in spec.sets:
+                errors.append(_issue(set_ref, f"\"{set_label}\" is not a set of this paper ({', '.join(spec.sets)})."))
+                row_errors += 1
+                set_label = None
         if sap is not None and sap.isdigit():
             students.append({
                 "row": r, "sap_id": sap, "roll_no": _plain_text(row.roll) or None, "name": name,
                 "cells": cells, "final": tpl.final_score(values, spec.compulsory, spec.groups),
-                "has_errors": row_errors > 0,
+                "has_errors": row_errors > 0, "set_label": set_label,
             })
     # Attempted per column by the engine's rule (per top-level question, M2.3c / NEW-22)
     units = paper.units or [(c.label, False) for c in spec.columns]
@@ -493,6 +511,11 @@ def upload_marks_template(
         "warnings": checked["warnings"],
         "can_save": not checked["errors"] and bool(checked["students"]),
         "replaces_existing": existing_upload_count > 0,
+        # Students per set on a several-set paper (M2.5b)
+        "sets": (
+            {label: sum(1 for s in checked["students"] if s.get("set_label") == label) for label in paper.spec.sets}
+            if paper.spec.has_sets else None
+        ),
         # The fill-in note differs for a no-paper card (NEW-22)
         "marks_only": workflow.is_marks_only(assessment),
     }
@@ -580,6 +603,11 @@ def _commit(
                 student.name, changed = entry["name"], True
             updated += 1 if changed else 0
         db.flush()
+        if entry.get("set_label"):
+            db.add(StudentMarkSet(
+                marks_upload_id=marks_upload.id, student_id=student.id, assessment_id=assessment.id,
+                class_id=assessment.class_id, set_label=entry["set_label"],
+            ))
         for question, (value, is_absent) in zip(questions, entry["cells"]):
             db.add(StudentMark(
                 marks_upload_id=marks_upload.id, student_id=student.id, question_id=question.id,

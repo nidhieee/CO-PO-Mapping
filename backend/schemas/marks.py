@@ -59,6 +59,8 @@ class MarksGridStudent(BaseModel):
     # One value per question, in `questions` order; None = blank in the
     # sheet (0 inside an answered or compulsory question, M2.3c), "AB" = absent
     marks: list[Optional[Union[float, str]]]
+    # The set the student wrote (M2.5b); None on a one-set paper
+    set_label: Optional[str] = None
     # The app's Final (compulsory + best k of each optional group); None
     # when it cannot be worked out (e.g. a pre-template upload)
     final: Optional[float] = None
@@ -94,6 +96,8 @@ class MarksGrid(BaseModel):
     students: list[MarksGridStudent] = []
     final_rule: Optional[MarksFinalRule] = None
     summary: MarksGridSummary = MarksGridSummary()
+    # The paper's set labels when it has several (M2.5b), the primary first
+    sets: list[str] = []
 
 
 class MarksCellEdit(BaseModel):
@@ -107,9 +111,13 @@ class MarksCellEdit(BaseModel):
 class MarksStudentUpdate(BaseModel):
     roll_no: Optional[str] = Field(None, max_length=50)
     name: Optional[str] = Field(None, max_length=200)
+    # The set (A / B) the student wrote, on a several-set paper (M2.5b)
+    set_label: Optional[str] = Field(None, max_length=8)
 
 
 class MarksStudentCreate(BaseModel):
     sap_id: str = Field(..., min_length=1, max_length=30)
     roll_no: Optional[str] = Field(None, max_length=50)
     name: str = Field("", max_length=200)
+    # Required on a several-set paper (M2.5b)
+    set_label: Optional[str] = Field(None, max_length=8)

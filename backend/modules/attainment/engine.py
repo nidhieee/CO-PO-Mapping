@@ -14,6 +14,13 @@ only.
     compulsory -> attempted, every leaf 0; all blank / AB and the question
     is in an optional group -> not attempted, its leaves left out. The
     leaves of one top-level question therefore share one attempting count.
+  * Several sets (A / B) of one paper (v4, M2.5b, DEC-112) — the sets share
+    numbers, marks and groups; only CO tags may differ. For question q and
+    CO c the students counted are those whose OWN set tags q with c:
+    question-CO % = attained / attempted among them (the attempt rule above
+    unchanged). The card's CO % for c = the simple average of those
+    question-CO % over the questions some set tags with c (and someone
+    attempted). With one set this is exactly the per-question rule below.
   * Question % — only leaf questions count. A student attained a question
     when their mark >= ATTAINMENT_THRESHOLD x its max (a blank counted as 0
     never does). % = attained / attempted x 100; no attempts -> no value.
@@ -33,7 +40,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Hashable, Iterable, Mapping, Optional, Sequence
 
-ENGINE_VERSION = "v3-dld"
+ENGINE_VERSION = "v4-dld"
 # A student attained a question with at least 40% of its max marks
 ATTAINMENT_THRESHOLD = Decimal("0.40")
 
@@ -147,6 +154,45 @@ def attempt_marks(
             for q in leaves:
                 out[q.id].append(_dec(numbers.get(q.id, ZERO)) if attempted else None)
     return out
+
+
+def set_co_results(
+    questions: Sequence[EngineQuestion],
+    counted: Mapping[Hashable, Sequence[Optional[Decimal]]],
+    student_tags: Sequence[Mapping[Hashable, Iterable[Hashable]]],
+) -> dict[tuple[Hashable, Hashable], QuestionResult]:
+    """Per (question, CO): the result over the students whose own set tags
+    the question with that CO (v4, DEC-112). `counted`: attempt_marks'
+    output (one entry per student, in order); `student_tags[i]`: student
+    i's set's CO tags, {question id: COs}."""
+    out: dict[tuple[Hashable, Hashable], QuestionResult] = {}
+    for q in questions:
+        marks = counted.get(q.id, ())
+        cos: list = []
+        for tags in student_tags:
+            for co in tags.get(q.id, ()):
+                if co not in cos:
+                    cos.append(co)
+        for co in cos:
+            mine = [m for m, tags in zip(marks, student_tags) if co in tags.get(q.id, ())]
+            out[(q.id, co)] = question_result(q, mine)
+    return out
+
+
+def set_co_percentages(
+    questions: Sequence[EngineQuestion], results: Mapping[tuple[Hashable, Hashable], QuestionResult]
+) -> dict[Hashable, Decimal]:
+    """CO -> the simple average of its question-CO % (those with a value),
+    in the order the COs first appear."""
+    values: dict[Hashable, list[Decimal]] = {}
+    for q in questions:
+        for (qid, co), result in results.items():
+            if qid != q.id:
+                continue
+            values.setdefault(co, [])
+            if result.percentage is not None:
+                values[co].append(result.percentage)
+    return {co: sum(v) / Decimal(len(v)) for co, v in values.items() if v}
 
 
 def question_results(

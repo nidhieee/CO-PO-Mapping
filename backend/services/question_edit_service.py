@@ -60,7 +60,7 @@ from services.question_numbers import group_label, question_path, sort_questions
 from services.question_service import require_qp_unlocked, resort_display_order
 from services.errors import ConflictError, InvalidInputError, NotFoundError
 
-QUESTION_FIELDS = ("question_no", "question_text", "max_marks", "section", "parent_question_id")
+QUESTION_FIELDS = ("question_no", "question_text", "max_marks", "section", "parent_question_id", "bloom_levels")
 
 
 # ── Shared steps ────────────────────────────────────────────────────────────

@@ -29,6 +29,8 @@ class QuestionRead(BaseModel):
     co_codes: list[str] = []
     # The same COs by id, for editing the tags (T2.1)
     co_ids: list[UUID] = []
+    # Bloom's levels printed beside it, e.g. [1, 3] (M3.3); null when none
+    bloom_levels: Optional[list[int]] = None
 
 
 class QuestionReplaceImpact(BaseModel):
@@ -61,8 +63,19 @@ class QuestionUpdate(BaseModel):
     max_marks: Optional[Decimal] = Field(None, gt=0, le=1000)
     section: Optional[str] = Field(None, max_length=100)
     parent_question_id: Optional[UUID] = None
+    # Bloom's levels 1-6 (M3.3); [] or null clears them
+    bloom_levels: Optional[list[int]] = Field(None, max_length=6)
 
     _not_null = field_validator("question_no", "max_marks")(reject_null)
+
+    @field_validator("bloom_levels")
+    @classmethod
+    def _levels(cls, value: Optional[list[int]]) -> Optional[list[int]]:
+        if value is None:
+            return None
+        if any(not 1 <= level <= 6 for level in value):
+            raise ValueError("Bloom's levels are numbers from 1 to 6.")
+        return sorted(set(value)) or None
 
 
 class QuestionMove(BaseModel):
@@ -132,15 +145,24 @@ class QuestionSetSummary(BaseModel):
 
 
 class QuestionSetComparison(BaseModel):
-    """One other set against the primary: structure errors, CO warnings and
+    """One other set against the primary: structure errors, CO notes (info,
+    M2.5b: each student is scored with their own set's COs) and
     one row per question number ({question_no, cells: {label: {marks,
     co_codes} | null}, structure_mismatch, co_mismatch})."""
 
     label: str
     primary_label: str
     errors: list[str] = []
-    warnings: list[str] = []
+    notes: list[str] = []
     rows: list[dict[str, Any]] = []
+
+
+class QuestionSetCOTags(BaseModel):
+    """One question's CO tags in a non-primary set (M2.5b): codes of the
+    class's course policy COs; [] clears them."""
+
+    question_no: str = Field(..., min_length=1, max_length=50)
+    co_codes: list[str] = Field(default_factory=list, max_length=20)
 
 
 class QuestionSetsRead(BaseModel):

@@ -4,8 +4,8 @@ Set A (the primary) is the paper: its questions are the questions rows,
 used for marks, the template and attainment. Other sets are stored in
 assessments.qp_sets for comparison: a different structure (a question in
 one set only, different marks, different optional questions) blocks
-verifying (QP_SET_STRUCTURE); different CO tags are a warning
-(QP_SET_CO_DIFF). The synthetic paper (tests/fixtures): Q1 5 marks CO1,
+verifying (QP_SET_STRUCTURE); different CO tags are an info note in the
+Compare panel (M2.5b: each student is scored with their own set's COs). The synthetic paper (tests/fixtures): Q1 5 marks CO1,
 Q2 5 marks CO2, on an assessment out of 10.
 """
 
@@ -156,14 +156,18 @@ def test_add_set_needs_a_paper_and_is_404_for_other_faculty(client: TestClient, 
 # Comparing the sets
 # ══════════════════════════════════════════════════════════════════════════════
 
-def test_equal_structure_has_no_error_and_co_difference_is_a_warning(client: TestClient, db_session: Session, fake_llm, ws):  # noqa: F811
+def test_equal_structure_has_no_error_and_co_difference_is_a_note(client: TestClient, db_session: Session, fake_llm, ws):  # noqa: F811
     _ready(db_session, ws)
     _upload_set(client, fake_llm, ws.aid, {"questions": [_q("Q1", 5.0, "CO1"), _q("Q2", 5.0, "CO1")]})
     assert _issues(client, ws.aid, "QP_SET_STRUCTURE") == []
-    assert _issues(client, ws.aid, "QP_SET_CO_DIFF", "warnings") == [
-        "Set B tags Q2 CO1; Set A tags it CO2. Set A's tags are used for every student.",
+    # M2.5b: no validation warning, an info note in the Compare panel
+    report = client.get(f"{API}/assessments/{ws.aid}/questions/validate").json()
+    assert not [i for i in report["warnings"] if i["code"] == "QP_SET_CO_DIFF"]
+    comparison = _sets(client, ws.aid)["comparisons"][0]
+    assert comparison["notes"] == [
+        "Set B tags Q2 CO1 (Set A: CO2). Each student is scored with their own set's COs.",
     ]
-    row = next(r for r in _sets(client, ws.aid)["comparisons"][0]["rows"] if r["question_no"] == "Q2")
+    row = next(r for r in comparison["rows"] if r["question_no"] == "Q2")
     assert row["co_mismatch"] and not row["structure_mismatch"]
 
 
@@ -270,6 +274,11 @@ def test_template_note_lists_the_sets(client: TestClient, db_session: Session, f
     response = client.get(f"{API}/assessments/{ws.aid}/marks-template.xlsx")
     assert response.status_code == 200, response.text
     sheet = openpyxl.load_workbook(io.BytesIO(response.content))["Marks"]
-    assert sheet["A6"].value.endswith("Sets: A, B (same structure; Set A's COs used).")
-    assert [c.value for c in sheet[7]] == [c.value for c in plain[7]]     # columns unchanged
+    assert sheet["A6"].value.endswith(
+        "Sets: A, B (same structure). Write each student's set in the Set column; "
+        "each student is scored with their own set's COs."
+    )
+    # M2.5b: a Set column after the name; the question columns move one right
+    plain_cols = [c.value for c in plain[7]]
+    assert [c.value for c in sheet[7]] == plain_cols[:3] + ["Set"] + plain_cols[3:]
     assert db_session.get(Assessment, ws.assessment.id).qp_sets[1]["label"] == "B"

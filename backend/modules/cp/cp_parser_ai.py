@@ -6,6 +6,9 @@ from modules.cp.prompts.assessment_prompt import build_assessment_prompt
 from modules.cp.llm_client import generate_json
 from modules.cp.cp_schema import CoursePolicySchema
 from modules.cp.assessment_co_map import read_assessment_co_table
+from modules.cp.scheme_table import read_scheme_table
+from modules.cp.po_text import read_pos
+from modules.cp.mapping_table import read_mapping_table
 
 
 def _drop_empty(items: list) -> list:
@@ -164,8 +167,19 @@ def parse_cp_ai(extracted_data: dict, progress=None) -> dict:
 
     report("Program outcomes")
     po_candidates = extract_po_pso_candidates(raw_text)
+    # The POs read from the text by code (M3.5, DEC-114): a clean run PO1..POn
+    # (n >= 6) skips the LLM call. PSOs stay as before: the PSO regex
+    # (without the LLM call, a PSO list it is not confident about is empty)
+    text_pos = read_pos(raw_text)
 
-    if po_candidates["po_confident"] and po_candidates["pso_confident"]:
+    if text_pos:
+        po_result = {
+            "program_outcomes": text_pos,
+            "program_specific_outcomes": (
+                po_candidates["program_specific_outcomes"] if po_candidates["pso_confident"] else []
+            ),
+        }
+    elif po_candidates["po_confident"] and po_candidates["pso_confident"]:
         # Both found as a real, contiguous numbered list - no need to risk
         # an LLM call for something already reliably extracted.
         po_result = {
@@ -194,16 +208,29 @@ def parse_cp_ai(extracted_data: dict, progress=None) -> dict:
         }
 
     report("CO-PO mapping")
-    mapping_result = generate_json(
-        prompt=build_mapping_prompt(raw_text, tables),
-        schema=MAPPING_SCHEMA
-    )
+    # The mapping table read by code (M3.5, DEC-114): row offsets corrected,
+    # L / M / H and digits read with the document's legend (a reversed
+    # legend converted to 3 = High); the LLM only when no table is read
+    mapping_table = read_mapping_table(tables, raw_text)
+    if mapping_table is not None:
+        mapping_result = {"co_po_mapping": mapping_table["co_po_mapping"]}
+    else:
+        mapping_result = generate_json(
+            prompt=build_mapping_prompt(raw_text, tables),
+            schema=MAPPING_SCHEMA
+        )
 
     report("Assessment scheme")
-    assessment_result = generate_json(
-        prompt=build_assessment_prompt(raw_text),
-        schema=ASSESSMENT_SCHEMA
-    )
+    # The evaluation-scheme table, read by code (M3.4, DEC-113): one row per
+    # printed component with its group; the LLM only when no table is found
+    scheme_table = read_scheme_table(tables, raw_text)
+    if scheme_table is not None:
+        assessment_result = {"assessment_scheme": scheme_table["rows"]}
+    else:
+        assessment_result = generate_json(
+            prompt=build_assessment_prompt(raw_text),
+            schema=ASSESSMENT_SCHEMA
+        )
     # The "Assessments and Mapping to Course Outcomes" table (M2.4): read
     # deterministically from the tables already extracted, no LLM call
     assessment_co_table = read_assessment_co_table(tables)
@@ -225,7 +252,20 @@ def parse_cp_ai(extracted_data: dict, progress=None) -> dict:
         "program_outcomes": [po.model_dump() for po in validated.program_outcomes],
         "program_specific_outcomes": [pso.model_dump() for pso in validated.program_specific_outcomes],
         "co_po_mapping": validated.co_po_mapping,
-        "assessment_scheme": [a.model_dump() for a in validated.assessment_scheme],
+        # A row read from the table carries its "group" (M3.4); an LLM row has none
+        "assessment_scheme": [a.model_dump(exclude_none=True) for a in validated.assessment_scheme],
+        # Where the POs and the mapping came from (M3.5): "text" / "table" or "llm"
+        "program_outcomes_source": "text" if text_pos else ("regex" if po_candidates["po_confident"] else "llm"),
+        "mapping_source": (
+            {"source": "table", "page": mapping_table["page"]} if mapping_table is not None else {"source": "llm"}
+        ),
+        # How the mapping's levels read: {"status": "standard" | "reversed" |
+        # "missing" | "letters", "text": the legend as printed}; None from the LLM
+        "mapping_legend": mapping_table["legend"] if mapping_table is not None else None,
+        # Where the scheme came from: {"source": "table", "page"} or {"source": "llm"}
+        "assessment_scheme_source": (
+            {"source": "table", "page": scheme_table["page"]} if scheme_table is not None else {"source": "llm"}
+        ),
         # [{"component", "co_numbers", "page"}] or None
         "assessment_co_table": assessment_co_table
     }

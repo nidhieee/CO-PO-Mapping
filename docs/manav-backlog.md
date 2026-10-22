@@ -84,15 +84,15 @@ Comprehensive full-flow manual testing in the browser covering class report gene
   - 40% threshold on leaf questions (`ATTAINMENT_THRESHOLD = 0.40`).
   - Blank and AB excluded from attempts.
   - Simple average for assessment CO %, weighted average for class CO %, strength-weighted formula for PO/PSO.
-- [ ] **Extraction P0 items (P0-1…P0-6):** Resolve DM MT-1 question paper issues (`test_qp/MTT1_25_A.pdf`):
+- [x] **Extraction P0 items (P0-1…P0-6)** (M3.2 / M3.3, 2026-10-22: post-pass + prompt; replay 100% on A and B, pending Manav's bench): Resolve DM MT-1 question paper issues (`test_qp/MTT1_25_A.pdf`):
   - Retain parent headings and parent links in extraction output (P0-1).
   - Reliable CO tag extraction for formats like "CO-1" (P0-2).
   - Capture missing sub-parts like Q1(b)(ii) (P0-3).
   - Preserve nested numbering `Q1(a)(i)` (P0-4).
   - Extract question-level choice rule and `choose_count` k (P0-5).
   - Capture Bloom's level `bloom_level` (P0-6).
-- [ ] **P0-7 CP-SCHEME-COLS:** Fix evaluation scheme column merging on DM CP (`test_cp/CP_Discrete Mathematocs_III_ BTech MBA Tech _AY 2025-26.pdf`), keeping Tutorial (10) and Class Participation (10) distinct.
-- [ ] **QP Prompt Schema Example Fix:** In `backend/modules/qp/qp_parser_ai.py` lines 54-63, remove `"co_ids": ["CO1"]` from the few-shot schema prompt example so the LLM does not emulate default CO1 tagging on unprinted papers.
+- [x] **P0-7 CP-SCHEME-COLS:** (done in M3.4, 2026-10-22: the scheme table is read by code, `modules/cp/scheme_table.py`) Fix evaluation scheme column merging on DM CP (`test_cp/CP_Discrete Mathematocs_III_ BTech MBA Tech _AY 2025-26.pdf`), keeping Tutorial (10) and Class Participation (10) distinct.
+- [x] **QP Prompt Schema Example Fix** (M3.2, 2026-10-22; pending Manav's bench): In `backend/modules/qp/qp_parser_ai.py` lines 54-63, remove `"co_ids": ["CO1"]` from the few-shot schema prompt example so the LLM does not emulate default CO1 tagging on unprinted papers.
 - [ ] **Section 4.4 CO-Mapping Table:** Review CP §4.4 table extraction for marks-only components.
 - [ ] **T2.6 Robust Extraction:** Reject scanned/empty PDFs ("This PDF has no readable text. Enter it manually."), report encrypted PDFs, set A/B papers, duplicate code validation.
 - *Expected result:* High-accuracy extraction across diverse CP/QP formats; 100% calculation parity with NBA reference templates.
@@ -152,8 +152,8 @@ Scope set on 2026-10-15 (decided by Nidhi on the mentor's advice): course polici
 | ID | Task | Priority | Status | Notes |
 |---|---|---|---|---|
 | T0.2 | Non-blocking extraction; Ollama optional at startup | Critical | DONE (2026-10-12) | Covered by T0.2a (Ollama) and T1.3 (background jobs); nothing left for Manav |
-| QF-4 | Faster CP extraction (NEW-06, NEW-07) | High | TODO | Do first; keep the `progress(...)` calls (see T0.2 note) |
-| QF-5 | CO-PO mapping accuracy (NEW-04, NEW-05) | High | TODO | |
+| QF-4 | Faster CP extraction (NEW-06, NEW-07) | High | IN PROGRESS | Keep the `progress(...)` calls (see T0.2 note). M3.5 (2026-10-22): NEW-07 done — POs read from the text (`modules/cp/po_text.py`), the PO and mapping LLM calls skipped when read by code (DM 310 → 124 s, SQA 136 → 82 s) |
+| QF-5 | CO-PO mapping accuracy (NEW-04, NEW-05) | High | IN PROGRESS | M3.5 (2026-10-22): the mapping table read by code and the legend normalised (NEW-05 done); the MPMC 13th cell (NEW-04) still to check on that PDF (not in test_cp/). PSO rule (keep a PSO with a definition or a mapped cell) — later |
 | T0.11b | Merge the two llm_client.py copies (URL, model, context configurable); replace print with logging there (S-07) | Medium | TODO | Moved from T0.11. **Logging part done by QF-6 (2026-10-15)**, see below |
 | QP-HIER | QP extraction drops parent headings (and the CO printed beside them) and returns no parent links (found on DM MT-1, T2.3b) | **P0** | TODO | P0-1 above; details below |
 | T2.6 | More robust extraction — PDF only, no OCR/DOCX (DEC-75) | Medium | TODO | Items T2.6-1…6 above |
@@ -264,7 +264,7 @@ Today `process_cp` / `process_qp` return only the parsed values, so `backend/ser
 
 - [ ] `process_cp` returns, per CO / PO / PSO / mapping cell, the method used and (where known) the page and the source text (at most 500 characters)
 - [ ] `process_qp` returns the page and source text for each question
-- [ ] For the legend fix in QF-5, keep the original cell value and the legend in provenance (`original_value`)
+- [x] For the legend fix in QF-5, keep the original cell value and the legend in provenance (`original_value`) — M3.5: `original_value` = the printed cell, `source_text` quotes the legend when it was reversed
 - [ ] `services/provenance.py` then reads these instead of re-running the helpers (Nidhi's side; tell her the shape)
 - Done when: every extracted row's provenance has a page, and the PDF is read once per upload.
 

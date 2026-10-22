@@ -168,7 +168,7 @@ def test_leaves_of_one_question_share_one_attempting_count():
     assert results["Q1(a)"].attempted == results["Q1(b)"].attempted == 3
     assert results["Q4(a)"].attempted == results["Q4(b)"].attempted == 2
     assert results["Q2"].attempted == 1
-    assert engine.ENGINE_VERSION == "v3-dld"
+    assert engine.ENGINE_VERSION == "v4-dld"
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -194,7 +194,7 @@ def calculated(client: TestClient, db_session: Session, ws):
 
 def test_generate_counts_attempts_per_top_level_question(calculated):
     _, calc = calculated
-    assert calc["calculation_version"] == "v3-dld"
+    assert calc["calculation_version"] == "v4-dld"
     rows = {r["question_no"]: r for r in calc["question_attainments"]}
     assert {no: r["valid_student_count"] for no, r in rows.items()} == ATTEMPTING
     # Q1(a): Asha 0.8 (= 40% of 2) passes, Bala 0.79 and Chen's blank (0) do not

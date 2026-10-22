@@ -43,7 +43,10 @@ from services.class_attainment_service import _scheme_marks
 from services.course_policy_service import get_latest_course_policy_for_class
 from services.errors import ConflictError, NotFoundError, ReportGenerationError
 from services.question_numbers import outcome_sort_key
-from services.attainment_calc_service import attempt_units, scored_questions
+from modules.qp.qp_sets import set_labels
+from services.attainment_calc_service import (
+    attempt_units, primary_set_label, scored_questions, set_tags, student_set_labels,
+)
 
 _DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output" / "reports"
 OUTPUT_DIR = Path(os.environ.get("REPORTS_DIR", str(_DEFAULT_OUTPUT_DIR))).resolve()
@@ -228,7 +231,8 @@ def build_class_workbook(
     for item in policy.assessment_scheme or []:
         tool = item.get("assessment_type") or item.get("tool") or ""
         marks_str = item.get("weightage") or item.get("marks") or ""
-        scheme_rows.append({"tool": tool, "marks": marks_str})
+        # Category: the group heading of the scheme table (M3.4)
+        scheme_rows.append({"tool": tool, "category": item.get("group") or "", "marks": marks_str})
 
     scheme_weights = _scheme_marks(policy)
 
@@ -305,6 +309,15 @@ def build_class_workbook(
                 val = ""
             students_map[s_id]["marks"][label] = val
 
+        # Several sets (M2.5b): each set's CO tags per question and each student's set
+        labels = set_labels(asm.qp_sets) if not is_marks_only else []
+        tags_by_set = set_tags(asm, leaves) if labels else None
+        if tags_by_set:
+            chosen = student_set_labels(db, calculations[asm.id].marks_upload_id)
+            primary = primary_set_label(asm)
+            for s_id, entry in students_map.items():
+                entry["set_label"] = chosen.get(s_id, primary)
+
         students_list = list(students_map.values())
         students_list.sort(key=lambda s: (int(s["sap_id"]) if s["sap_id"].isdigit() else 999999, s["sap_id"]))
 
@@ -317,6 +330,11 @@ def build_class_workbook(
             "questions": asm_questions,
             "tested_co_codes": tested_co_codes,
             "students": students_list,
+            "sets": labels if tags_by_set else [],
+            "set_tags": {
+                label: [sorted(tags.get(leaf.id) or [], key=outcome_sort_key) for leaf in leaves]
+                for label, tags in (tags_by_set or {}).items()
+            },
         })
 
     # 5. Union of distinct students across class marks uploads

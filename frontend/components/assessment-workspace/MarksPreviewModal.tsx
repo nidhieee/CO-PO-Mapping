@@ -130,6 +130,14 @@ export function MarksPreviewModal({
             {stat(<UserPlus className="h-4 w-4 text-primary" />, "New to the class", preview.new_students)}
             {stat(<CheckCircle2 className="h-4 w-4 text-primary" />, "Already in the class", preview.existing_students)}
           </div>
+          {preview.sets && Object.keys(preview.sets).length > 1 && (
+            <p className="text-sm text-slate-700" aria-label="Students per set">
+              {Object.entries(preview.sets)
+                .map(([label, count]) => `Set ${label}: ${count} student${count === 1 ? "" : "s"}`)
+                .join(" · ")}
+              <span className="text-muted-foreground"> — each student is scored with their own set&apos;s COs.</span>
+            </p>
+          )}
 
           {preview.replaces_existing && (
             <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
