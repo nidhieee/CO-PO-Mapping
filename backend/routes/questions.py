@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from auth import current_user
@@ -21,11 +21,14 @@ from schemas.question import (
     QuestionGroupSuggestion,
     QuestionGroupUpdate,
     QuestionRead,
+    QuestionMove,
+    QuestionSetsRead,
     QuestionReorder,
     QuestionReplaceImpact,
     QuestionUpdate,
 )
 from services import assessment_service, job_service, question_service, upload_security
+from services import db_errors
 from services import question_edit_service as qp_edit
 from services.errors import DatabaseUnavailableError, ServiceError, UnsupportedFileTypeError
 from services.file_utils import read_upload_limited
@@ -39,6 +42,80 @@ def _to_question_read(question) -> QuestionRead:
     data["co_codes"] = [m.course_outcome.code for m in question.co_mappings if m.course_outcome]
     data["co_ids"] = [m.co_id for m in question.co_mappings if m.course_outcome]
     return QuestionRead(**data)
+
+
+# ── Set A / B papers (M2.5, DEC-110) ───────────────────────────────────────
+
+def _queue_question_set(db: Session, user: User, assessment_id: UUID, content: bytes, filename: str) -> UUID:
+    job = job_service.enqueue_qp_set_job(db, user, assessment_id=assessment_id, content=content, filename=filename)
+    try:
+        db.commit()
+    except Exception:
+        job_service.remove_temp_file(job.temp_file_path)
+        raise
+    return job.id
+
+
+@router.post(
+    "/assessments/{assessment_id}/question-sets", response_model=JobAccepted,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Add another set (A / B) of the question paper",
+    description=(
+        "Queues a qp_extract job in mode add_set (poll `GET /jobs/{job_id}`): the PDF's set(s) are "
+        "extracted and saved to the assessment's `qp_sets` for comparison; the questions are not "
+        "touched. The set label comes from the PDF (\"Set B\") or the file name (\"_B\"), else the next "
+        "free letter. Same checks as a question paper upload: 409 while the paper is verified or a job "
+        "is running, 409 without a question paper yet, 503 if the AI service is not running."
+    ),
+)
+async def upload_question_set(
+    assessment_id: UUID, file: UploadFile = File(...),
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> JobAccepted:
+    upload_security.check_upload_rate_limit(user.id)
+    if not (file.filename or "").lower().endswith(".pdf"):
+        raise UnsupportedFileTypeError("Only PDF files are accepted.")
+    content = await read_upload_limited(file)
+    upload_security.validate_pdf_upload(content)
+    clean_filename = upload_security.sanitize_filename(file.filename)
+    try:
+        job_id = await run_in_threadpool(_queue_question_set, db, user, assessment_id, content, clean_filename)
+    except (ServiceError, HTTPException):
+        raise
+    except DBAPIError as exc:
+        db.rollback()
+        if not db_errors.is_connection_error(exc):
+            raise
+        logger.exception("Database unavailable during a question set upload for assessment %s", assessment_id)
+        raise DatabaseUnavailableError(DATABASE_UNAVAILABLE_MESSAGE) from exc
+    return JobAccepted(job_id=job_id)
+
+
+@router.get(
+    "/assessments/{assessment_id}/question-sets", response_model=QuestionSetsRead,
+    summary="The question paper's sets and how they compare",
+    description=(
+        "`sets`: the primary (its questions are the paper) and each other set; `comparisons`: per other "
+        "set, structure `errors` (block verifying, QP_SET_STRUCTURE), CO `warnings` (QP_SET_CO_DIFF) "
+        "and one row per question number with each set's marks and COs."
+    ),
+)
+def get_question_sets(
+    assessment_id: UUID, db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> QuestionSetsRead:
+    return question_service.question_sets(db, user, assessment_id)
+
+
+@router.delete(
+    "/assessments/{assessment_id}/question-sets/{label}", status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove a set of the question paper",
+    description="A non-primary set only (422 for the primary, 404 for an unknown label); 409 while verified.",
+)
+def delete_question_set(
+    assessment_id: UUID, label: str, db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> None:
+    question_service.remove_question_set(db, user, assessment_id, label)
+    db.commit()
 
 
 @router.get(
@@ -112,10 +189,14 @@ async def upload_questions(
         )
     except (ServiceError, HTTPException):
         raise
-    except (OperationalError, DBAPIError) as exc:
-        # The database's fault, not the document's: say so (T1.2)
-        logger.exception("Database error during Question Paper upload for assessment %s", assessment_id)
+    except DBAPIError as exc:
         db.rollback()
+        # Only a connection problem is "unavailable" (NEW-23); a missing column
+        # (migration not applied) or another statement error is a server error
+        if not db_errors.is_connection_error(exc):
+            raise
+        # The database's fault, not the document's: say so (T1.2)
+        logger.exception("Database unavailable during Question Paper upload for assessment %s", assessment_id)
         raise DatabaseUnavailableError(DATABASE_UNAVAILABLE_MESSAGE) from exc
     return JobAccepted(job_id=job_id)
 
@@ -220,10 +301,33 @@ def create_question(
     return _to_question_read(question)
 
 
+@router.post(
+    "/assessments/{assessment_id}/questions/{question_id}/move", response_model=list[QuestionRead],
+    summary="Move a question up or down (swap numbers)",
+    description=(
+        "Swaps the question's number with its previous (`up`) or next (`down`) sibling's (same parent), "
+        "sub-parts renamed with it: moving Q3 up makes Q3 -> Q2 and Q2 -> Q3 (Q3(a) -> Q2(a)). Marks, "
+        "CO tags and optional groups stay with the question. 409 while the question paper is verified, "
+        "422 when there is no sibling that way. Returns the paper in question-number order (NEW-19)."
+    ),
+)
+def move_question(
+    assessment_id: UUID, question_id: UUID, body: QuestionMove,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> list[QuestionRead]:
+    qp_edit.move_question(db, user, assessment_id, question_id, body.direction)
+    db.commit()
+    return [_to_question_read(q) for q in qp_edit.list_questions(db, user, assessment_id)]
+
+
 @router.put(
     "/assessments/{assessment_id}/questions/reorder", response_model=list[QuestionRead],
-    summary="Reorder the questions",
-    description="`question_ids` lists every question of the paper exactly once, in the new order (else 422).",
+    summary="Reorder the questions (old clients)",
+    description=(
+        "`question_ids` lists every question of the paper exactly once (else 422). Questions are "
+        "always listed in question-number order (NEW-19), so this only sets the stored order; the "
+        "arrows use `POST …/questions/{id}/move`, which swaps numbers."
+    ),
 )
 def reorder_questions(
     assessment_id: UUID, body: QuestionReorder,
@@ -314,8 +418,8 @@ def list_question_groups(
     description=(
         "Top-level questions (never sub-parts) that share an extracted choice label (their own "
         "`choice_group`, or the one all their sub-parts share), at least two per suggestion, each "
-        "set once, none already in a group. Nothing is created: the teacher confirms one by "
-        "posting it as a group with its `choose_count`."
+        "set once, none already in a group, with the label a group of those questions gets. Nothing "
+        "is created: the teacher confirms one by posting it as a group with its `choose_count`."
     ),
 )
 def suggest_question_groups(
@@ -330,7 +434,8 @@ def suggest_question_groups(
     description=(
         "\"Attempt `choose_count` of these questions\". Needs at least 2 top-level questions of this "
         "paper (a sub-part -> 422) and 1 <= choose_count <= questions - 1 (else 422); 409 if a question "
-        "is already in another group."
+        "is already in another group. The label is worked out from the questions in number order "
+        "(\"Q2–Q4\" when consecutive, else \"Q2, Q4\"); a `label` sent is ignored (NEW-11)."
     ),
 )
 def create_question_group(
@@ -345,7 +450,10 @@ def create_question_group(
 @router.patch(
     "/assessments/{assessment_id}/question-groups/{group_id}", response_model=QuestionGroupRead,
     summary="Edit an optional question group",
-    description="Changes the label, choose_count and/or the member list (`question_ids` replaces it); same rules as adding.",
+    description=(
+        "Changes choose_count and/or the member list (`question_ids` replaces it); same rules as adding. "
+        "The label follows the members (a `label` sent is ignored, NEW-11)."
+    ),
 )
 def update_question_group(
     assessment_id: UUID, group_id: UUID, body: QuestionGroupUpdate,

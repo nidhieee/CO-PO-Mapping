@@ -1,5 +1,7 @@
 # Manav's backlog (backend)
 
+Order of work: `docs/manav-plan.md`.
+
 Tasks owned by Manav. IDs match docs/PLAN.md. When a task is done: tick it here, set its status in PLAN.md, add a PLAN.md Done-log row, and update the module doc it changed (How it works now + Implementation timeline). T0.2 is covered (T0.2a + T1.3), so QF-4 is next.
 
 ## Handed over by Nidhi (after T4.4)
@@ -70,7 +72,7 @@ Comprehensive full-flow manual testing in the browser covering class report gene
 ### c. T3.4 Browser Checks (In-app Marks Correction)
 - [ ] Open Review Marks modal on an unverified marks upload.
 - [ ] Edit individual cell marks (verify 0..max range checks with red inline validation).
-- [ ] Test `AB` (absent) and clearing cell (blank/unattempted); verify live Final calculation reflects choice groups.
+- [ ] Test `AB` (absent) and clearing cell (blank); verify live Final calculation reflects choice groups.
 - [ ] Add missing student (SAP ID digits, roll no, name) and remove student with confirmation.
 - [ ] Click "Looks correct"; verify pending edits persist and checks re-run.
 - [ ] Verify marking as verified locks the grid to read-only.

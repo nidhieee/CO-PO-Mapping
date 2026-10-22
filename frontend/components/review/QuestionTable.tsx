@@ -53,8 +53,8 @@ interface QuestionTableProps {
   /** Saves a saved question's CO tags at once (a chip click) and reloads the paper */
   onSaveCoTags: (id: string, coIds: string[]) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
-  /** Every question id, in the new order */
-  onReorder: (ids: string[]) => Promise<void>;
+  /** Swaps the question's number with its previous / next sibling's (NEW-19) */
+  onMove: (id: string, direction: "up" | "down") => Promise<void>;
 }
 
 const NEW_ROW = "__new__";
@@ -110,7 +110,7 @@ function draftProblem(draft: Draft): string | null {
  * delete (after a confirm) and move up / down save at once.
  */
 export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>(function QuestionTable(
-  { questions, cos, readOnly, focusId, onDirtyChange, onSaveRow, onSaveCoTags, onDelete, onReorder },
+  { questions, cos, readOnly, focusId, onDirtyChange, onSaveRow, onSaveCoTags, onDelete, onMove },
   ref
 ) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -244,23 +244,15 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
     [drafts, byId, onSaveRow]
   );
 
-  /** Swaps the question with its previous / next sibling (same parent) and saves the order. */
+  /**
+   * Swaps the question's number with its previous / next sibling's (same
+   * parent), sub-parts renamed with it; the paper is always in number order.
+   */
   const move = async (id: string, direction: -1 | 1) => {
-    const parent = byId.get(id)?.parent_question_id ?? null;
-    const siblings = ordered.filter((o) => (o.question.parent_question_id ?? null) === parent).map((o) => o.question.id);
-    const index = siblings.indexOf(id);
-    const other = siblings[index + direction];
-    if (!other) return;
-    // The two swap places; each one's sub-parts move with it
-    const position = new Map(ordered.map((o, i) => [o.question.id, i]));
-    const swapped = questions.map((q) => ({
-      ...q,
-      display_order: position.get(q.id === id ? other : q.id === other ? id : q.id) ?? 0,
-    }));
     setBusy(id);
     setErrors((e) => without(e, id));
     try {
-      await onReorder(orderQuestions(swapped).map((o) => o.question.id));
+      await onMove(id, direction === -1 ? "up" : "down");
     } catch (err) {
       setErrors((e) => ({ ...e, [id]: err instanceof ApiError ? err.message : "Could not move the question." }));
     } finally {
@@ -528,6 +520,7 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
                             onClick={() => void move(q.id, -1)}
                             disabled={busy !== null || siblingIndex <= 0}
                             aria-label={`Move ${q.question_no} up`}
+                            title={`Swap numbers with the question above`}
                             className="rounded p-1 text-slate-500 hover:bg-secondary-bg hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                           >
                             <ArrowUp className="h-3.5 w-3.5" />
@@ -537,6 +530,7 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
                             onClick={() => void move(q.id, 1)}
                             disabled={busy !== null || siblingIndex === siblings.length - 1}
                             aria-label={`Move ${q.question_no} down`}
+                            title={`Swap numbers with the question below`}
                             className="rounded p-1 text-slate-500 hover:bg-secondary-bg hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                           >
                             <ArrowDown className="h-3.5 w-3.5" />

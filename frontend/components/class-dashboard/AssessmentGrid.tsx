@@ -38,6 +38,8 @@ export interface Assessment {
   /** Marks-only assessments: the COs it tests ("COs tested", T4.1), ids and codes. */
   coIds?: string[];
   coCodes?: string[];
+  /** Where coCodes come from (NEW-21): the course policy's table, all COs, or set on the card */
+  coSource?: "table" | "all" | "card" | null;
 }
 
 export interface CreateFromPolicyOutcome {

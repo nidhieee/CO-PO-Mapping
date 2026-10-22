@@ -40,3 +40,23 @@ test_qp/
 
 # Debug LLM output dumped by the modules/cp and modules/qp test scripts
 *_ai_output.json
+# Test and tool output
+.pytest_cache/
+# Reports of scripts/verify_attainment.py (--out)
+/verify*.md
+backend/verify*.md
+# Generated reports / workbooks (any output folder; backend/output/ above too)
+output/
+# Captured question-paper text from local debugging
+qp_cap/
+cp_ai_output.json
+qp_ai_output.json
+# Real marks sheets kept next to the code
+*.marks.xlsx
+
+# Claude Code: personal settings (the shared .claude/settings.json stays tracked)
+.claude/settings.local.json
+
+# Always tracked, whatever the rules above say
+!docs/templates/*.xlsx
+!backend/tests/fixtures/**

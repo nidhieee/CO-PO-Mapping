@@ -445,7 +445,9 @@ def test_jobs_run_one_at_a_time_oldest_first(client: TestClient, db_session: Ses
     real_run_job = runner.run_job
 
     def recording_run_job(job, *args, **kwargs):
-        running = db_session.query(Job).filter(Job.status == "running").count()
+        running = db_session.query(Job).filter(
+            Job.status == "running", Job.class_id.in_([first_class.id, second_class.id])
+        ).count()
         order.append(job.id)
         assert running == 1
         return real_run_job(job, *args, **kwargs)

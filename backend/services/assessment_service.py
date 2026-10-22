@@ -26,6 +26,8 @@ from models import (
     StudentMark,
     User,
 )
+from models.course_policy import REVIEW_APPROVED
+from modules.cp.assessment_co_map import co_number, entry_for_card
 from modules.cp.assessment_scheme import NO_SCHEME_WARNING, build_assessment_components
 from services import access, audit, workflow
 from services.class_service import get_class
@@ -83,6 +85,9 @@ def _annotate_source(db: Session, class_id: UUID, assessments: list[Assessment])
 
     for rows in tested.values():
         rows.sort(key=lambda row: (len(row[1]), row[1]))
+    all_numbers = {
+        co_number(code) for code in db.scalars(select(CourseOutcome.code).where(CourseOutcome.course_policy_id == policy.id))
+    } if policy else set()
     for assessment in assessments:
         entry = info.get(str(assessment.id))
         assessment.source = "course_policy" if entry else "manual"
@@ -90,8 +95,24 @@ def _annotate_source(db: Session, class_id: UUID, assessments: list[Assessment])
         assessment.source_note = entry.get("note") if entry else None
         assessment.co_ids = [co_id for co_id, _ in tested.get(assessment.id, [])]
         assessment.co_codes = [code for _, code in tested.get(assessment.id, [])]
+        assessment.co_source = _co_source(policy, assessment, all_numbers)
         assessment.student_count = student_counts.get(assessment.id, 0)
         assessment.co_percentage = co_percentages.get(assessment.id)
+
+
+def _co_source(policy: Optional[CoursePolicy], assessment: Assessment, all_numbers: set) -> Optional[str]:
+    """Where a no-paper card's COs come from (NEW-21): "table" (the course
+    policy's assessment–CO table), "all" (every CO: no table row for it) or
+    "card" (changed on the card). None for a card with a question paper."""
+    if not workflow.is_marks_only(assessment):
+        return None
+    current = {co_number(code) for code in assessment.co_codes}
+    entry = co_map_entry(policy, assessment)
+    if entry and entry.get("co_codes") and current == {co_number(c) for c in entry["co_codes"]}:
+        return "table"
+    if current and current == all_numbers:
+        return "all"
+    return "card"
 
 
 def create_assessments_from_course_policy(
@@ -141,7 +162,7 @@ def create_assessments_from_course_policy(
         )
         db.add(assessment)
         db.flush()
-        set_default_cos(db, assessment, policy)
+        set_default_cos(db, assessment, policy, scheme_index=component.get("scheme_index"))
         scaled = component["scaled_marks"]
         info[str(assessment.id)] = {
             "scheme_index": component.get("scheme_index"),
@@ -265,9 +286,39 @@ def _refuse_term_end(name, type) -> None:
         raise InvalidInputError(TERM_END_CARD_MESSAGE, details={"field": "type"})
 
 
-def set_default_cos(db: Session, assessment: Assessment, policy: Optional[CoursePolicy] = None) -> list[UUID]:
-    """A marks-only assessment with no COs tested gets all the course
-    policy's COs (T4.1b, DEC-93). Returns the COs it tests. Flushes only."""
+def co_map_entry(policy: Optional[CoursePolicy], assessment: Assessment, scheme_index: Optional[int] = None) -> Optional[dict]:
+    """The course policy's "Assessments and Mapping to Course Outcomes" row
+    for this card (M2.4), or None: no table, or no row matches the card."""
+    if policy is None or not policy.assessment_co_map:
+        return None
+    info = ((policy.raw_extraction or {}).get(AUTO_ASSESSMENTS_KEY) or {}).get(str(assessment.id)) or {}
+    if scheme_index is None:
+        scheme_index = info.get("scheme_index")
+    return entry_for_card(policy.assessment_co_map, info.get("name") or assessment.name, scheme_index)
+
+
+def mapped_co_ids(
+    db: Session, policy: CoursePolicy, assessment: Assessment, scheme_index: Optional[int] = None,
+) -> list[UUID]:
+    """The COs a no-paper card tests by default (M2.4, DEC-108): the ones the
+    course policy's table ticks for its row; all the course policy's COs
+    when there is no table, no row for the card or no CO ticked (DEC-93)."""
+    cos = list(db.scalars(select(CourseOutcome).where(CourseOutcome.course_policy_id == policy.id)))
+    entry = co_map_entry(policy, assessment, scheme_index)
+    if entry and entry.get("co_codes"):
+        wanted = {co_number(code) for code in entry["co_codes"]}
+        ids = [co.id for co in cos if co_number(co.code) in wanted]
+        if ids:
+            return ids
+    return [co.id for co in cos]
+
+
+def set_default_cos(
+    db: Session, assessment: Assessment, policy: Optional[CoursePolicy] = None, scheme_index: Optional[int] = None,
+) -> list[UUID]:
+    """A marks-only assessment with no COs tested gets the COs the course
+    policy's table maps to it, else all the course policy's COs (T4.1b,
+    DEC-93, M2.4). Returns the COs it tests. Flushes only."""
     if not workflow.is_marks_only(assessment):
         return []
     current = workflow.tested_co_ids(db, assessment.id)
@@ -276,11 +327,57 @@ def set_default_cos(db: Session, assessment: Assessment, policy: Optional[Course
     policy = policy or _latest_policy(db, assessment.class_id)
     if policy is None:
         return []
-    co_ids = list(db.scalars(select(CourseOutcome.id).where(CourseOutcome.course_policy_id == policy.id)))
+    co_ids = mapped_co_ids(db, policy, assessment, scheme_index)
     for co_id in co_ids:
         db.add(AssessmentCourseOutcome(assessment_id=assessment.id, co_id=co_id, class_id=assessment.class_id))
     db.flush()
     return co_ids
+
+
+def _has_results(db: Session, assessment: Assessment) -> bool:
+    from models import AttainmentCalculation
+
+    return assessment.marks_review_status == REVIEW_APPROVED or db.scalar(
+        select(AttainmentCalculation.id).where(AttainmentCalculation.assessment_id == assessment.id).limit(1)
+    ) is not None
+
+
+def apply_assessment_co_map(db: Session, policy: CoursePolicy, *, write: bool = True) -> dict:
+    """Puts the class's no-paper cards on the COs the course policy's table
+    maps to them (M2.4): when the table is extracted, edited in the review,
+    or the course policy is verified. A card with verified marks or a
+    calculation is left as it is (its results were worked out for its
+    current COs) and listed in "held". `write=False` only works out the
+    lists (the review's warning). Returns {"changed": [name], "held":
+    [{"assessment_id", "name", "co_codes"}]}. Flushes only."""
+    cos = {co.id: co.code for co in db.scalars(select(CourseOutcome).where(CourseOutcome.course_policy_id == policy.id))}
+    changed: list[str] = []
+    held: list[dict] = []
+    for assessment in db.scalars(
+        select(Assessment).where(Assessment.class_id == policy.class_id).order_by(Assessment.created_at)
+    ):
+        if not workflow.is_marks_only(assessment) or workflow.is_term_end_assessment(assessment):
+            continue
+        wanted = mapped_co_ids(db, policy, assessment)
+        current = workflow.tested_co_ids(db, assessment.id)
+        if set(wanted) == set(current):
+            continue
+        codes = sorted((cos[i] for i in wanted if i in cos), key=lambda c: (co_number(c) or 0, c))
+        if _has_results(db, assessment):
+            held.append({"assessment_id": assessment.id, "name": assessment.name, "co_codes": codes})
+            continue
+        if write:
+            for row in db.scalars(
+                select(AssessmentCourseOutcome).where(AssessmentCourseOutcome.assessment_id == assessment.id)
+            ):
+                if row.co_id not in wanted:
+                    db.delete(row)
+            for co_id in wanted:
+                if co_id not in current:
+                    db.add(AssessmentCourseOutcome(assessment_id=assessment.id, co_id=co_id, class_id=assessment.class_id))
+            db.flush()
+        changed.append(assessment.name)
+    return {"changed": changed, "held": held}
 
 
 NOT_MARKS_ONLY_COS_MESSAGE = (

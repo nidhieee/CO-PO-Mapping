@@ -75,6 +75,7 @@ function mapAssessment(a: AssessmentRead): Assessment {
     sourceNote: a.source_note,
     coIds: a.co_ids ?? [],
     coCodes: a.co_codes ?? [],
+    coSource: a.co_source ?? null,
   };
 }
 

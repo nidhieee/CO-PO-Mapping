@@ -8,7 +8,7 @@ Sheet "Marks" (protected; only the student cells are editable):
 
     row 1-4   header block: Exam, Course, Class, Total marks
     row 5     optional questions ("Q2–Q4: any 2"), when the paper has any
-    row 6     how to fill it in (blank / 0 / AB)
+    row 6     how to fill it in (blank / 0 / AB; not checked on upload)
     row 7     SAP ID | Roll no | Name | one column per scorable question | Final
     row 8     Max marks
     row 9     CO
@@ -47,6 +47,14 @@ STUDENT_ROWS = 200
 FIRST_QUESTION_COL = 4  # D: after SAP ID, Roll no, Name
 FIXED_HEADERS = ("SAP ID", "Roll no", "Name")
 FINAL_HEADER = "Final"
+
+# Row 6 (M2.3c): the attempt rule. Not part of the header check, so a
+# template downloaded before it still uploads.
+FILL_IN_NOTE = (
+    "Blank inside a question the student answered counts as 0. Leave a whole optional question blank "
+    "if it was not attempted. AB = absent (whole row). Don't insert, remove or move columns. "
+    "Final is worked out for you."
+)
 
 # Column ids of a marks-only assessment's one "Marks" column
 MARKS_ONLY_COLUMN_ID = "marks"
@@ -87,6 +95,8 @@ class TemplateSpec:
     compulsory: list[int]           # column indexes not in any optional group
     groups: list[TemplateGroup] = field(default_factory=list)
     verified_at: str = ""
+    # "Sets: A, B (same structure; Set A's COs used)." (M2.5), added to row 6
+    sets_note: str = ""
 
 
 def sign(key: str, values: dict) -> str:
@@ -145,8 +155,7 @@ def build_template(spec: TemplateSpec, key: str) -> bytes:
         ws.cell(r, 1, label).font = Font(bold=True)
         ws.cell(r, 2, value)
         ws.cell(r, 1).fill = _INFO_FILL
-    ws.cell(6, 1, "Blank = not attempted · 0 = attempted, scored 0 · AB = absent. "
-                  "Don't insert, remove or move columns. Final is worked out for you.").font = Font(italic=True, color="475569")
+    ws.cell(6, 1, f"{FILL_IN_NOTE} {spec.sets_note}".strip()).font = Font(italic=True, color="475569")
 
     # Table header, Max marks and CO rows (locked)
     headers = [*FIXED_HEADERS, *(c.label for c in spec.columns), FINAL_HEADER]

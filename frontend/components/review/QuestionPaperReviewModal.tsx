@@ -21,6 +21,7 @@ import type {
   QuestionRead,
 } from "@/services/questions";
 import { QuestionTable, type QuestionTableHandle } from "./QuestionTable";
+import { QuestionSetsPanel } from "./QuestionSetsPanel";
 import { QuestionGroupsStep, type QuestionGroupsStepHandle } from "./QuestionGroupsStep";
 import { ReviewSteps, type ReviewStep } from "./ReviewSteps";
 import { UnlockConfirmModal, VerifyConfirmModal, useUnlockImpact } from "./ReviewConfirmModals";
@@ -107,6 +108,8 @@ export function QuestionPaperReviewModal({
   const [groups, setGroups] = useState<QuestionGroupRead[]>([]);
   const [suggested, setSuggested] = useState<QuestionGroupSuggestion[]>([]);
   const [cos, setCos] = useState<OutcomeRead[]>([]);
+  // Set A / B (M2.5): the paper's sets and how they compare
+  const [sets, setSets] = useState<questionsApi.QuestionSetsRead | null>(null);
   const [report, setReport] = useState<ValidationReport | null>(null);
   const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
   const [pageError, setPageError] = useState<string | null>(null);
@@ -141,14 +144,17 @@ export function QuestionPaperReviewModal({
   const refresh = useCallback(async (): Promise<ValidationReport | null> => {
     setValidating(true);
     try {
-      const [fresh, list, groupList, checks, suggestions] = await Promise.all([
+      const [fresh, list, groupList, checks, suggestions, setList] = await Promise.all([
         assessmentsApi.getAssessment(assessmentId),
         questionsApi.listQuestionsForAssessment(assessmentId),
         questionsApi.listQuestionGroups(assessmentId),
         questionsApi.validateQuestions(assessmentId),
         // Only a hint: the review works without it
         questionsApi.listQuestionGroupSuggestions(assessmentId).catch(() => []),
+        // The comparison is read-only: the review works without it too
+        questionsApi.getQuestionSets(assessmentId).catch(() => null),
       ]);
+      setSets(setList);
       setAssessment(fresh);
       setQuestions(list);
       setGroups(groupList);
@@ -500,6 +506,13 @@ export function QuestionPaperReviewModal({
                   <span>Map each question to its CO(s) — quiz papers usually don&apos;t print them.</span>
                 </div>
               )}
+              {sets && sets.sets.length > 1 && (
+                <QuestionSetsPanel
+                  data={sets}
+                  readOnly={isVerified}
+                  onRemove={(label) => savedNow("questions", () => questionsApi.deleteQuestionSet(assessmentId, label))}
+                />
+              )}
               <QuestionTable
                 ref={tableRef}
                 questions={questions}
@@ -512,7 +525,7 @@ export function QuestionPaperReviewModal({
                   savedNow("questions", () => questionsApi.setQuestionCoTags(assessmentId, id, coIds))
                 }
                 onDelete={(id) => savedNow("questions", () => questionsApi.deleteQuestion(assessmentId, id))}
-                onReorder={(ids) => savedNow("questions", () => questionsApi.reorderQuestions(assessmentId, ids))}
+                onMove={(id, direction) => savedNow("questions", () => questionsApi.moveQuestion(assessmentId, id, direction))}
               />
             </section>
             <section aria-label="Optional groups and totals" hidden={step !== "groups"}>

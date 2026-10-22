@@ -6,6 +6,7 @@ import { Card } from "@/components/shared/Card";
 import { Button } from "@/components/shared/Button";
 import { Skeleton } from "@/components/shared/Skeleton";
 import { useData } from "@/components/providers/DataProvider";
+import { byOutcomeCode } from "@/lib/utils";
 import { ApiError } from "@/services/apiClient";
 import {
   formatPercent,
@@ -231,7 +232,8 @@ export function AttainmentSection({ classId }: { classId: string }) {
             <div className="space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">PO / PSO</p>
               <div className="flex flex-wrap gap-2">
-                {[...data.program_outcomes, ...data.program_specific_outcomes].map((o) => (
+                {/* By number: PO1, PO2 … PO10, then PSO1 … (NEW-17) */}
+                {[...[...data.program_outcomes].sort(byOutcomeCode), ...[...data.program_specific_outcomes].sort(byOutcomeCode)].map((o) => (
                   <OutcomeChip key={o.id} outcome={o} />
                 ))}
               </div>

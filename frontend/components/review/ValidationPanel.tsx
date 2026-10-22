@@ -31,7 +31,8 @@ export function ValidationPanel({ report, loading, onSelect }: ValidationPanelPr
         ].filter(Boolean).join(" · ");
 
   const item = (issue: ValidationIssue, kind: "error" | "warning", index: number) => (
-    <li key={`${kind}-${issue.code}-${issue.ref?.id ?? index}`}>
+    // The index keeps the key unique: several issues can share code and ref (NEW-14)
+    <li key={`${kind}-${issue.code}-${issue.ref?.id ?? "none"}-${index}`}>
       <button
         type="button"
         onClick={() => onSelect(issue)}

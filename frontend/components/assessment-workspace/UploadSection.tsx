@@ -8,6 +8,7 @@ import { Button } from "@/components/shared/Button";
 import { Modal } from "@/components/shared/Modal";
 import { Input } from "@/components/shared/Input";
 import { ExtractionFailure, JobProgress } from "@/components/shared/ExtractionStatus";
+import { AddQuestionSet } from "@/components/assessment-workspace/AddQuestionSet";
 import {
   FileUp,
   FileDown,
@@ -144,7 +145,8 @@ export function UploadSection({
     let ignore = false;
     getActiveJobForAssessment(assessmentId)
       .then((active) => {
-        if (ignore || !active) return;
+        // An "Add another set" job is followed by AddQuestionSet (M2.5)
+        if (ignore || !active || active.mode === "add_set") return;
         primeJob(active);
         setQpTracked({ id: active.id, replace: active.replace });
       })
@@ -200,7 +202,7 @@ export function UploadSection({
       // Already being extracted (started in another tab): follow that one
       if (err instanceof ApiError && err.status === 409) {
         const active = await getActiveJobForAssessment(assessmentId).catch(() => null);
-        if (active) {
+        if (active && active.mode !== "add_set") {
           primeJob(active);
           setQpTracked({ id: active.id, replace: active.replace });
           return;
@@ -667,6 +669,10 @@ export function UploadSection({
                         <ClipboardCheck className="h-4 w-4" />
                         Review question paper
                       </Button>
+                      {/* Set A / B (M2.5): another set of this paper, for comparison */}
+                      {savedQuestions.length > 0 && (
+                        <AddQuestionSet assessmentId={assessmentId} disabled={replacingQp} />
+                      )}
                     </>
                   )}
                 </div>

@@ -60,6 +60,8 @@ export interface AssessmentRead {
   /** Marks-only assessments: the COs it tests, chosen on the card (T4.1); needed before Generate */
   co_ids: string[];
   co_codes: string[];
+  /** No-paper cards: "table" (the course policy's assessment–CO table), "all" (no row: every CO) or "card" (set on the card) */
+  co_source?: "table" | "all" | "card" | null;
   student_count?: number;
   co_percentage?: number | null;
 }

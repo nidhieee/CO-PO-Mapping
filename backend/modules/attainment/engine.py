@@ -5,10 +5,18 @@ services/class_attainment_service.py) loads the rows and stores what these
 return. Every value is a Decimal at full precision; rounding is for display
 only.
 
+  * Attempts (v3, M2.3c, `attempt_marks`) — decided per student and per
+    TOP-LEVEL question (Q1, Q2 …), not per leaf. A student with AB and
+    no number anywhere (every cell AB, or AB and blanks) is absent and left
+    out of everything. Otherwise, for each
+    top-level question: any leaf has a number -> attempted, its blank (or
+    AB) leaves count as 0; all leaves blank / AB and the question is
+    compulsory -> attempted, every leaf 0; all blank / AB and the question
+    is in an optional group -> not attempted, its leaves left out. The
+    leaves of one top-level question therefore share one attempting count.
   * Question % — only leaf questions count. A student attained a question
-    when their mark >= ATTAINMENT_THRESHOLD x its max. Attempted = a number
-    was entered: blank (not attempted) and AB (absent) are left out.
-    % = attained / attempted x 100; no attempts -> no value (None).
+    when their mark >= ATTAINMENT_THRESHOLD x its max (a blank counted as 0
+    never does). % = attained / attempted x 100; no attempts -> no value.
   * Assessment CO % — the simple average of the question % of every
     question tagged with that CO (a question with two COs counts for both);
     questions without a value are left out; no value at all -> no CO %.
@@ -25,11 +33,14 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Hashable, Iterable, Mapping, Optional, Sequence
 
-ENGINE_VERSION = "v2-dld"
+ENGINE_VERSION = "v3-dld"
 # A student attained a question with at least 40% of its max marks
 ATTAINMENT_THRESHOLD = Decimal("0.40")
 
 HUNDRED = Decimal(100)
+ZERO = Decimal(0)
+# A cell of `attempt_marks`' input marked absent (AB); None = blank
+ABSENT = "AB"
 
 
 @dataclass(frozen=True)
@@ -37,6 +48,10 @@ class EngineQuestion:
     id: Hashable
     max_marks: Decimal
     co_ids: tuple = ()
+    # The top-level question this leaf belongs to (None: the leaf itself)
+    # and whether that question is in an optional group
+    unit: Hashable = None
+    optional: bool = False
 
 
 @dataclass(frozen=True)
@@ -73,7 +88,8 @@ def threshold_marks(max_marks) -> Decimal:
 
 
 def question_result(question: EngineQuestion, marks: Iterable[Optional[Decimal]]) -> QuestionResult:
-    """`marks`: one entry per student; None = blank or AB (not counted)."""
+    """`marks`: one entry per student, from `attempt_marks`; None = not
+    attempted (not counted)."""
     limit = threshold_marks(question.max_marks)
     attempted = attained = 0
     for mark in marks:
@@ -87,6 +103,50 @@ def question_result(question: EngineQuestion, marks: Iterable[Optional[Decimal]]
         question_id=question.id, max_marks=_dec(question.max_marks), threshold_marks=limit,
         attempted=attempted, attained=attained, percentage=percentage,
     )
+
+
+def _is_number(cell) -> bool:
+    return cell is not None and cell != ABSENT
+
+
+def is_absent(cells: Iterable) -> bool:
+    """AB and no number in any cell (every cell AB, or AB and blanks): the
+    student was absent."""
+    cells = list(cells)
+    return any(c == ABSENT for c in cells) and not any(_is_number(c) for c in cells)
+
+
+def partly_absent(cells: Iterable) -> bool:
+    """AB in some cells of a student with numbers elsewhere: worth a warning
+    (those AB cells then count as blank)."""
+    cells = list(cells)
+    return any(c == ABSENT for c in cells) and any(_is_number(c) for c in cells)
+
+
+def attempt_marks(
+    questions: Sequence[EngineQuestion], students: Iterable[Mapping[Hashable, object]]
+) -> dict[Hashable, list[Optional[Decimal]]]:
+    """The attempt rule (v3). `students`: per student, {question id: a
+    number, None (blank) or ABSENT}; a missing cell is blank. Returns
+    question id -> one entry per student for `question_results`: the mark
+    counted (a blank in an attempted question is 0), or None when the
+    student did not attempt it (absent, or a fully blank optional question)."""
+    units: dict[Hashable, list[EngineQuestion]] = {}
+    for q in questions:
+        units.setdefault(q.id if q.unit is None else q.unit, []).append(q)
+    out: dict[Hashable, list[Optional[Decimal]]] = {q.id: [] for q in questions}
+    for cells in students:
+        row = {q.id: cells.get(q.id) for q in questions}
+        if is_absent(row.values()):
+            for q in questions:
+                out[q.id].append(None)
+            continue
+        for leaves in units.values():
+            numbers = {q.id: row[q.id] for q in leaves if _is_number(row[q.id])}
+            attempted = bool(numbers) or not any(q.optional for q in leaves)
+            for q in leaves:
+                out[q.id].append(_dec(numbers.get(q.id, ZERO)) if attempted else None)
+    return out
 
 
 def question_results(

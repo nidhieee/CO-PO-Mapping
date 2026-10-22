@@ -4,6 +4,7 @@ import { use, useEffect, useState } from "react";
 import { useData } from "@/components/providers/DataProvider";
 import { classLabel, courseLabel } from "@/lib/displayName";
 import { classPath, coursePath, coursePolicyReviewPath } from "@/lib/routes";
+import { compareQuestionNo } from "@/lib/utils";
 import { useRouteRecords } from "@/hooks/useRouteRecords";
 import { NotFoundState } from "@/components/shared/NotFoundState";
 import { HistoryPanel } from "@/components/shared/HistoryPanel";
@@ -474,7 +475,8 @@ export default function AssessmentWorkspacePage({
       });
     }
     return [...rows.values()]
-      .sort((a, b) => a.order - b.order || a.question.localeCompare(b.question))
+      // Question-number order (NEW-19), whatever order the paper was saved in
+      .sort((a, b) => compareQuestionNo(a.question, b.question) || a.order - b.order)
       .map((row) => ({
         question: row.question,
         cos: row.cos,
@@ -682,6 +684,8 @@ export default function AssessmentWorkspacePage({
           <MarksOnlyAssessmentTemplate
             assessmentId={assessment.id}
             assessmentName={assessment.name}
+            coCodes={assessment.coCodes ?? []}
+            coSource={assessment.coSource ?? null}
             coursePolicyId={coursePolicyId}
             latestMarksUpload={latestMarksUpload}
             marksSummary={marksSummary}

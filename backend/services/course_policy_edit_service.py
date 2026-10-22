@@ -46,9 +46,11 @@ from models import (
     QuestionCOMapping,
     User,
 )
+from modules.cp.assessment_co_map import co_number, component_key, rematch
 from modules.cp.assessment_scheme import _AGGREGATE_RE, _parse_marks, _tidy_name, is_term_end, map_assessment_type
 from services import audit, provenance, review_validation, workflow
-from services.assessment_service import AUTO_ASSESSMENTS_KEY, set_default_cos
+from services.question_numbers import question_sort_key
+from services.assessment_service import AUTO_ASSESSMENTS_KEY, apply_assessment_co_map, set_default_cos
 from services.course_policy_service import get_course_policy, require_unlocked
 from services.errors import ConflictError, InvalidInputError, NotFoundError
 
@@ -284,8 +286,9 @@ def outcome_usage(db: Session, kind: str, policy: CoursePolicy, row) -> dict:
             .join(QuestionCOMapping, QuestionCOMapping.question_id == Question.id)
             .join(Assessment, Assessment.id == Question.assessment_id)
             .where(QuestionCOMapping.co_id == row.id)
-            .order_by(Assessment.name, Question.display_order, Question.question_no)
         ).all()
+        # By assessment, then question number (NEW-19)
+        tags = sorted(tags, key=lambda t: (t[3] or "", question_sort_key(t[1]), t[1] or ""))
         usage["questions"] = [
             {"id": q_id, "question_no": q_no, "assessment_id": a_id, "assessment_name": a_name}
             for q_id, q_no, a_id, a_name in tags
@@ -500,6 +503,7 @@ def add_scheme_item(db: Session, user: User, course_policy_id: UUID, data: dict)
             class_id=policy.class_id,
             summary=f"Created assessment {assessment.name} from course policy",
         )
+    _follow_scheme(db, policy)
     _record_edit(
         db, user, policy, before=None, after={"item": "assessment_scheme", "index": new_index, **item},
         summary=f"Added {item['assessment_type'] or 'an item'} to the assessment scheme",
@@ -573,6 +577,7 @@ def update_scheme_item(db: Session, user: User, course_policy_id: UUID, index: i
     raw[AUTO_ASSESSMENTS_KEY] = auto_info
     policy.raw_extraction = raw
 
+    _follow_scheme(db, policy)
     _record_edit(
         db, user, policy,
         before={"item": "assessment_scheme", "index": index, **before},
@@ -628,11 +633,84 @@ def delete_scheme_item(db: Session, user: User, course_policy_id: UUID, index: i
     raw[AUTO_ASSESSMENTS_KEY] = auto_info
     policy.raw_extraction = raw
 
+    _follow_scheme(db, policy)
     _record_edit(
         db, user, policy, before={"item": "assessment_scheme", "index": index, **_scheme_item(removed)}, after=None,
         summary=f"Removed {removed.get('assessment_type') or 'an item'} from the assessment scheme",
     )
     return scheme
+
+
+# ── COs tested by each assessment (the CO x assessment table, M2.4) ─────────
+
+def _follow_scheme(db: Session, policy: CoursePolicy) -> None:
+    """After a scheme edit (rows added, renamed, removed): the table's rows
+    are matched to the scheme as it is now, and the no-paper cards follow."""
+    if policy.assessment_co_map is not None:
+        policy.assessment_co_map = rematch(policy.assessment_co_map, policy.assessment_scheme)
+        db.flush()
+    apply_assessment_co_map(db, policy)
+
+
+def set_assessment_co_map(db: Session, user: User, course_policy_id: UUID, entries: list[dict]) -> CoursePolicy:
+    """Replaces the whole CO x assessment table (M2.4). Each entry: the
+    component as written, its scheme row and card, the COs it tests (codes
+    of this course policy's COs, else 422). A changed row becomes 'manual'
+    (provenance keeps the extracted value); a new one is 'manual' too.
+    Locked when verified (409); owner or admin (else 404). One cp.edit
+    entry with the CO codes only; the no-paper cards follow."""
+    policy = _editable_policy(db, user, course_policy_id)
+    by_number = {}
+    for co in policy.course_outcomes:
+        n = co_number(co.code)
+        if n is not None:
+            by_number.setdefault(n, co.code)
+    old_entries = list(policy.assessment_co_map or [])
+    old_by_key = {(component_key(e.get("component")), e.get("card")): e for e in old_entries}
+
+    new_entries: list[dict] = []
+    for raw_entry in entries:
+        component = (raw_entry.get("component") or "").strip()
+        if not component:
+            raise InvalidInputError("Every row needs the assessment's name.", details={"field": "component"})
+        codes: list[str] = []
+        for code in raw_entry.get("co_codes") or []:
+            n = co_number(code)
+            if n is None or n not in by_number:
+                raise InvalidInputError(f"{code} is not a CO of this course policy.", details={"field": "co_codes"})
+            if by_number[n] not in codes:
+                codes.append(by_number[n])
+        codes.sort(key=lambda c: (co_number(c) or 0, c))
+        old = old_by_key.get((component_key(component), raw_entry.get("card")))
+        if old is not None and sorted(old.get("co_codes") or []) == sorted(codes):
+            prov = old.get("provenance")
+        elif old is not None:
+            prov = provenance.after_edit(old.get("provenance"), list(old.get("co_codes") or []), user)
+        else:
+            prov = provenance.for_new_row(user)
+        new_entries.append({
+            "component": component, "scheme_index": raw_entry.get("scheme_index"), "card": raw_entry.get("card"),
+            "co_codes": codes, "provenance": prov,
+        })
+    new_entries = rematch(new_entries, policy.assessment_scheme) or []
+
+    summary_of = lambda items: {(e.get("card") or e.get("component")): list(e.get("co_codes") or []) for e in items}  # noqa: E731
+    before, after = summary_of(old_entries), summary_of(new_entries)
+    if policy.assessment_co_map is not None and before == after:
+        return policy
+    policy.assessment_co_map = new_entries
+    db.flush()
+    applied = apply_assessment_co_map(db, policy)
+    _record_edit(
+        db, user, policy,
+        before={"item": "assessment_co_map", "co_codes": before if old_entries else None},
+        after={
+            "item": "assessment_co_map", "co_codes": after,
+            **({"cards_cos_updated": applied["changed"]} if applied["changed"] else {}),
+        },
+        summary=f"Set the COs tested by each assessment ({len(new_entries)} row{'' if len(new_entries) == 1 else 's'})",
+    )
+    return get_course_policy(db, user, course_policy_id)
 
 
 # ── Validation ──────────────────────────────────────────────────────────────

@@ -31,7 +31,10 @@ export interface MarksPreview {
   new_students: number;
   existing_students: number;
   ignored_rows: number;
+  /** attempted: by the engine's rule (per top-level question, M2.3c); absent: AB cells */
   questions: { label: string; max_marks: number; co: string; attempted: number; absent: number }[];
+  /** A no-paper card (one Marks column): the fill-in note differs (NEW-22) */
+  marks_only?: boolean;
   errors: MarksIssue[];
   warnings: MarksIssue[];
   /** No errors and at least one student */
@@ -90,7 +93,8 @@ export interface MarksGrid {
   marks_upload_id: string | null;
   questions: { id: string; question_no: string; max_marks: number }[];
   /** `marks` has one value per question, in `questions` order; null = blank
-   * (not attempted), "AB" = absent. `final` = compulsory + best k per optional group. */
+   * (counted as 0 inside an answered or compulsory question, M2.3c), "AB" = absent.
+   * `final` = compulsory + best k per optional group. */
   students: {
     id: string;
     identifier: string;
@@ -112,7 +116,7 @@ export interface MarksFinalRule {
 export type MarksGridStudent = MarksGrid["students"][number];
 export type MarkValue = number | "AB" | null;
 
-/** One corrected cell (T3.4): a number 0..max, "AB" (absent) or null (blank = not attempted). */
+/** One corrected cell (T3.4): a number 0..max, "AB" (absent) or null (blank). */
 export interface MarksCellEdit {
   student_id: string;
   question_id: string;

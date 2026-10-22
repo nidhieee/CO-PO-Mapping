@@ -5,6 +5,7 @@ from modules.cp.prompts.mapping_prompt import build_mapping_prompt
 from modules.cp.prompts.assessment_prompt import build_assessment_prompt
 from modules.cp.llm_client import generate_json
 from modules.cp.cp_schema import CoursePolicySchema
+from modules.cp.assessment_co_map import read_assessment_co_table
 
 
 def _drop_empty(items: list) -> list:
@@ -203,6 +204,9 @@ def parse_cp_ai(extracted_data: dict, progress=None) -> dict:
         prompt=build_assessment_prompt(raw_text),
         schema=ASSESSMENT_SCHEMA
     )
+    # The "Assessments and Mapping to Course Outcomes" table (M2.4): read
+    # deterministically from the tables already extracted, no LLM call
+    assessment_co_table = read_assessment_co_table(tables)
 
     merged = {
         "metadata": metadata_result.get("metadata", {}),
@@ -221,5 +225,7 @@ def parse_cp_ai(extracted_data: dict, progress=None) -> dict:
         "program_outcomes": [po.model_dump() for po in validated.program_outcomes],
         "program_specific_outcomes": [pso.model_dump() for pso in validated.program_specific_outcomes],
         "co_po_mapping": validated.co_po_mapping,
-        "assessment_scheme": [a.model_dump() for a in validated.assessment_scheme]
+        "assessment_scheme": [a.model_dump() for a in validated.assessment_scheme],
+        # [{"component", "co_numbers", "page"}] or None
+        "assessment_co_table": assessment_co_table
     }

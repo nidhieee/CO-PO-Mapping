@@ -46,8 +46,9 @@ from models import (
     User,
 )
 from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
+from modules.cp.assessment_co_map import build_assessment_co_map
 from modules.cp.assessment_scheme import (
-    TERM_END_TYPE, _parse_marks, build_assessment_components, is_term_end, map_assessment_type,
+    TERM_END_TYPE, _parse_marks, build_assessment_components, is_aggregate, is_term_end, map_assessment_type,
 )
 from modules.cp.cp_service import process_cp
 from services import access, assessment_service, audit, llm_health, provenance, review_validation
@@ -463,6 +464,13 @@ def persist_course_policy(
             else:
                 unmapped_targets.append(f"{co_code} -> {target_code}")
 
+    # The "Assessments and Mapping to Course Outcomes" table (M2.4): its rows
+    # matched to the scheme's cards before the cards are made, so each
+    # no-paper card starts with the COs the table ticks for it
+    policy.assessment_co_map = build_assessment_co_map(
+        cp_parsed.get("assessment_co_table"), policy.assessment_scheme, list(co_by_code),
+    )
+
     klass.setup_status = "active"
     db.flush()
     # Earlier failed extractions of this class are history now (T2.5)
@@ -576,10 +584,19 @@ def get_course_policy(db: Session, user: User, course_policy_id: UUID) -> Course
     policy.version = 1
     policy.is_active = True
     policy.assessment_scheme_rows = scheme_rows(policy.assessment_scheme)
+    policy.assessment_cards = scheme_cards(policy.assessment_scheme)
     policy.academic_year_updated = getattr(policy, "academic_year_updated", None) or (policy.raw_extraction or {}).get("academic_year_updated")
     policy.duplicate_code_warning = getattr(policy, "duplicate_code_warning", None) or (policy.raw_extraction or {}).get("duplicate_code_warning")
     policy.assessment_warning = getattr(policy, "assessment_warning", None) or (policy.raw_extraction or {}).get("assessment_warning")
     return policy
+
+
+def scheme_cards(scheme) -> list[dict]:
+    """The cards the assessment scheme makes, in order (TEE and totals make
+    none): the rows of the review's "COs tested by each assessment" grid
+    (M2.4). [{"name", "scheme_index", "type"}]."""
+    components, _ = build_assessment_components(scheme)
+    return [{"name": c["name"], "scheme_index": c["scheme_index"], "type": c["type"]} for c in components]
 
 
 def scheme_rows(scheme) -> list[dict]:
@@ -597,7 +614,9 @@ def scheme_rows(scheme) -> list[dict]:
         name = str(item.get("assessment_type") or "") if isinstance(item, dict) else ""
         # The TEE gets no card and is not in attainment (T4.1b, DEC-91)
         term_end = is_term_end(name, row_type or (map_assessment_type(name)[0] if name else None))
-        if term_end and not components:
+        # A total row (ICA, Total) adds up other rows: no card of its own (DEC-95, NEW-15)
+        total_row = is_aggregate(name) and not term_end
+        if (term_end or total_row) and not components:
             # No card, but the row's marks are still shown
             raw, scaled = _parse_marks(str(item.get("weightage") or ""), str(item.get("rules") or ""))
             first = {"total_marks": raw, "scaled_marks": scaled}
@@ -607,7 +626,7 @@ def scheme_rows(scheme) -> list[dict]:
             "scaled_marks": first.get("scaled_marks"),
             "cards": len(components),
             "in_attainment": not term_end,
-            "is_total": bool(skipped) and not term_end,
+            "is_total": total_row or (bool(skipped) and not term_end),
             "note": first.get("note"),
         })
     return rows
@@ -648,9 +667,12 @@ def approve_course_policy(db: Session, user: User, course_policy_id: UUID) -> Co
     policy.reviewed_by = user.id
     policy.reviewed_at = datetime.now(timezone.utc)
     db.flush()
+    # The no-paper cards follow the CO x assessment table as verified (M2.4)
+    applied = assessment_service.apply_assessment_co_map(db, policy)
     audit.record(
         db, user, "cp.verify", policy,
-        before={"review_status": was}, after={"review_status": REVIEW_APPROVED},
+        before={"review_status": was},
+        after={"review_status": REVIEW_APPROVED, **({"cards_cos_updated": applied["changed"]} if applied["changed"] else {})},
         summary="Marked the course policy as verified",
     )
     return policy

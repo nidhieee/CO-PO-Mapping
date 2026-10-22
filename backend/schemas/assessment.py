@@ -77,6 +77,9 @@ class AssessmentRead(BaseModel):
     # needed before Generate. Empty for a question-paper assessment.
     co_ids: list[UUID] = []
     co_codes: list[str] = []
+    # No-paper cards: where co_codes come from — "table" (the course policy's
+    # assessment–CO table), "all" (no row: every CO) or "card" (set on the card)
+    co_source: Optional[str] = None
     # Distinct students with uploaded marks (T4.2)
     student_count: int = 0
     # Average of calculated CO %; None / null before Generate (T4.2)

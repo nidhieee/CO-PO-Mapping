@@ -104,14 +104,17 @@ ROWS = [
     _row("60002", "2", "Bala", 0.79, 1.5, 1.5, None, None, None, 4),
     _row("60003", "3", "Chen", 2, None, None, None, None, None, 1),
 ]
-# Question %: Q1(a) 2/3, Q1(b)(i) 1/2, Q1(b)(ii) 1/1 (AB left out), Q2 1/1, Q3(a) 1/1,
-# Q3(b) nobody, Q4 1/2
+# Attempts per top-level question (engine v3, M2.3c): compulsory Q1 is
+# attempted by all three, its blanks (and Asha's partial AB) count as 0;
+# optional Q2 / Q3 / Q4 only by who wrote in them (Asha's blank Q3(b) is 0).
+# Question %: Q1(a) 2/3, Q1(b)(i) 1/3, Q1(b)(ii) 1/3, Q2 1/1, Q3(a) 1/1,
+# Q3(b) 0/1, Q4 1/2
 EXPECTED_Q = {
-    "Q1(a)": (3, 2, 200 / 3), "Q1(b)(i)": (2, 1, 50), "Q1(b)(ii)": (1, 1, 100), "Q2": (1, 1, 100),
-    "Q3(a)": (1, 1, 100), "Q3(b)": (0, 0, None), "Q4": (2, 1, 50),
+    "Q1(a)": (3, 2, 200 / 3), "Q1(b)(i)": (3, 1, 100 / 3), "Q1(b)(ii)": (3, 1, 100 / 3), "Q2": (1, 1, 100),
+    "Q3(a)": (1, 1, 100), "Q3(b)": (1, 0, 0), "Q4": (2, 1, 50),
 }
-CO1 = (200 / 3 + 100 + 100 + 50) / 4      # Q1(a), Q1(b)(ii), Q3(a), Q4
-CO2 = (50 + 100 + 50) / 3                 # Q1(b)(i), Q2, Q4 (Q3(b) has no value)
+CO1 = (200 / 3 + 100 / 3 + 100 + 50) / 4      # Q1(a), Q1(b)(ii), Q3(a), Q4 = 62.5
+CO2 = (100 / 3 + 100 + 0 + 50) / 4            # Q1(b)(i), Q2, Q3(b), Q4
 
 
 def _upload(client, db_session, aid, rows) -> str:
@@ -139,7 +142,7 @@ def generated(client: TestClient, db_session: Session, ws):
 
 def test_generate_stores_question_and_co_percentages(generated):
     ws, calc = generated
-    assert calc["calculation_version"] == "v2-dld" and calc["threshold"] == 40
+    assert calc["calculation_version"] == "v3-dld" and calc["threshold"] == 40
     by_q: dict = {}
     for row in calc["question_attainments"]:
         by_q.setdefault(row["question_no"], []).append(row)
@@ -159,7 +162,7 @@ def test_full_precision_is_stored(db_session: Session, generated):
     ws, calc = generated
     row = db_session.scalar(select(COAttainment).where(COAttainment.calculation_id == uuid.UUID(calc["id"]),
                                                        COAttainment.co_id == ws.cos["CO2"].id))
-    assert str(row.attainment_percentage).startswith("66.66666666")
+    assert str(row.attainment_percentage).startswith("45.83333333")
 
 
 def test_generate_again_replaces_the_calculation(client: TestClient, db_session: Session, generated):
@@ -349,7 +352,7 @@ def test_class_attainment_follows_unlock_and_regenerate(client_for, client: Test
     assert edited.status_code == 200, edited.text
     set_review(db_session, assessment_id=ws.aid, marks=True)
     assert _generate(client, ws.aid, ws.upload_id).status_code == 201
-    co1 = (200 / 3 + 100 + 100 + 100) / 4  # Q4 now 2/2
+    co1 = (200 / 3 + 100 / 3 + 100 + 100) / 4  # Q4 now 2/2
     assert _close(_cos(_class(client, ws))["CO1"]["percentage"], co1)
 
 

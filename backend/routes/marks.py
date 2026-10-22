@@ -229,7 +229,7 @@ _EDIT_RULES = (
     summary="Correct marks cells",
     description=(
         "A list of {student_id, question_id, value}: value is a number from 0 to the question's max, "
-        "\"AB\" (absent) or null (blank = not attempted). Every cell is checked; any problem -> 422 with "
+        "\"AB\" (absent) or null (blank; counted by the attempt rule at Generate, M2.3c). Every cell is checked; any problem -> 422 with "
         "the list in error.details.errors (e.g. \"SAP 70322300123 · Q2(a): 3 is more than 1.5\") and "
         "nothing is saved. Audited as marks.edit (counts only). " + _EDIT_RULES
     ),

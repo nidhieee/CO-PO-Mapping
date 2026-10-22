@@ -16,6 +16,7 @@ Tests:
 
 import io
 import os
+import re
 import sys
 import uuid
 from decimal import Decimal
@@ -34,6 +35,7 @@ if backend_dir not in sys.path:
 
 from models import (  # noqa: E402
     Assessment,
+    AssessmentCourseOutcome,
     AttainmentCalculation,
     AuditLog,
     COAttainment,
@@ -45,6 +47,7 @@ from models import (  # noqa: E402
     ProgramOutcome,
     ProgramSpecificOutcome,
     Question,
+    QuestionAttainment,
     QuestionCOMapping,
 )
 from modules.attainment import engine  # noqa: E402
@@ -305,9 +308,9 @@ def test_pycel_formula_evaluation_matches_engine(client: TestClient, db_session:
 
         for r in range(1, 50):
             val = ws_mt1.cell(row=r, column=2).value
-            if val == "Students passing":
+            if val == "Students passing the Question":
                 r_passing_mt1 = r
-            elif val == "Students attempting":
+            elif val == "Students attempting the Question":
                 r_attempting_mt1 = r
             elif val == "% Attainment":
                 r_pct_mt1 = r
@@ -334,13 +337,13 @@ def test_pycel_formula_evaluation_matches_engine(client: TestClient, db_session:
         sheet_analysis = "CO Attainment Analysis"
         ws_an = wb_check[sheet_analysis]
 
-        # Find row for "Final CO attainment"
+        # Find the ICA table's weighted row (M2.3b)
         r_final = None
         for r in range(1, 40):
-            if ws_an.cell(row=r, column=1).value == "Final CO attainment":
+            if ws_an.cell(row=r, column=1).value == "Weighted average % Attainment":
                 r_final = r
                 break
-        assert r_final is not None, "Final CO attainment row not found"
+        assert r_final is not None, "Weighted average % Attainment row not found"
 
         # Evaluate Final CO1 and CO2
         # CO1 is in column C (column 3), CO2 is in column D (column 4)
@@ -384,6 +387,137 @@ def test_pycel_formula_evaluation_matches_engine(client: TestClient, db_session:
 # ══════════════════════════════════════════════════════════════════════════════
 # 4. Template Protection and Rejection Message
 # ══════════════════════════════════════════════════════════════════════════════
+
+def test_every_computed_cell_is_a_formula_and_matches_the_engine(
+    client: TestClient, db_session: Session, ws, tmp_path, monkeypatch,
+):
+    """NEW-16b: every cell the engine computes is a formula (threshold from the
+    Settings cell, never a constant), and pycel gives the engine's numbers for
+    each question %, each assessment's CO %, the final CO % and the PO / PSO %."""
+    from services import class_report_service
+    monkeypatch.setattr(class_report_service, "OUTPUT_DIR", tmp_path)
+
+    po1 = ProgramOutcome(course_policy_id=ws.policy.id, code="PO1", description="PO1")
+    po2 = ProgramOutcome(course_policy_id=ws.policy.id, code="PO2", description="PO2")  # unmapped
+    pso1 = ProgramSpecificOutcome(course_policy_id=ws.policy.id, code="PSO1", description="PSO1")
+    db_session.add_all([po1, po2, pso1])
+    db_session.flush()
+    db_session.add_all([
+        COPOMapping(course_policy_id=ws.policy.id, co_id=ws.cos["CO1"].id, po_id=po1.id, strength=3),
+        COPOMapping(course_policy_id=ws.policy.id, co_id=ws.cos["CO2"].id, po_id=po1.id, strength=1),
+        COPOMapping(course_policy_id=ws.policy.id, co_id=ws.cos["CO2"].id, pso_id=pso1.id, strength=2),
+    ])
+    proj = make_assessment(db_session, class_id=ws.cls.id, name="Mini Project", type="Project", total_marks=10)
+    # The Mini Project tests CO1 only: CO2 is MT 1's alone, in its CO table and the weighted average
+    db_session.add(AssessmentCourseOutcome(assessment_id=proj.id, co_id=ws.cos["CO1"].id, class_id=ws.cls.id))
+    db_session.commit()
+
+    calc_mt1 = _generate_attainment(client, ws.aid, _upload_marks(client, db_session, ws.aid, [
+        _row("60001", "1", "Asha", 0.8, 0.6, "AB", 5, 1, None, None),
+        _row("60002", "2", "Bala", 0.79, 1.5, 1.5, None, None, None, 4),
+        _row("60003", "3", "Chen", 2, 0.5, 0.6, None, 2.5, None, 1.9),
+    ]))
+    calc_proj = _generate_attainment(client, str(proj.id), _upload_marks(client, db_session, str(proj.id), [
+        ["60001", "1", "Asha", 8], ["60002", "2", "Bala", 3.9], ["60004", "4", "Devi", "AB"],
+    ]))
+    assert client.post(f"{API}/classes/{ws.cls.id}/report").status_code == 201
+    content = client.get(f"{API}/classes/{ws.cls.id}/report/download").content
+    path = os.path.join(tmp_path, "class.xlsx")
+    with open(path, "wb") as f:
+        f.write(content)
+    wb = openpyxl.load_workbook(path)
+    compiler = ExcelCompiler(filename=path)
+
+    assert wb["Settings"]["B1"].value == 0.4
+    # Nothing copied from the DLD template: no constant cut-off, hard-coded divisor or 0.4
+    for sheet in wb.worksheets:
+        for row in sheet.iter_rows():
+            for cell in row:
+                if cell.data_type == "f":
+                    where = f"{sheet.title}!{cell.coordinate}: {cell.value}"
+                    assert "0.4" not in cell.value, where
+                    assert not re.search(r'">=\s*\d', cell.value), where
+                    assert not re.search(r"/\s*\d", cell.value), where
+
+    def engine_values(calc_id):
+        q_pct = {
+            qa.question.question_no: qa.attainment_percentage
+            for qa in db_session.scalars(select(QuestionAttainment).where(QuestionAttainment.calculation_id == calc_id))
+        }
+        co_pct = {
+            ca.course_outcome.code: ca.attainment_percentage
+            for ca in db_session.scalars(select(COAttainment).where(COAttainment.calculation_id == calc_id))
+        }
+        return q_pct, co_pct
+
+    for sheet_name, calc in (("MT 1(Details & Grades)", calc_mt1), ("Mini Project(Details & Grades)", calc_proj)):
+        sheet = wb[sheet_name]
+        q_pct, co_pct = engine_values(calc["id"])
+        labels = {sheet.cell(r, 2).value: r for r in range(1, sheet.max_row + 1)}
+        header = next(r for r in range(1, sheet.max_row + 1) if sheet.cell(r, 1).value == "SAP ID")
+        columns = [
+            c for c in range(3, sheet.max_column + 1)
+            if sheet.cell(header, c).value not in (None, "Total", "Absent")
+            and not str(sheet.cell(header, c).value).startswith("Attempted ")
+        ]
+        assert columns, sheet_name
+        for c in columns:
+            for label in ("Students passing the Question", "Students attempting the Question", "% Attainment"):
+                cell = sheet.cell(labels[label], c)
+                assert cell.data_type == "f", f"{sheet_name} {label} {cell.coordinate}"
+            assert sheet.cell(labels["% Attainment"], c).number_format == "0.00"
+            question_no = sheet.cell(header, c).value
+            value = compiler.evaluate(f"'{sheet_name}'!{sheet.cell(labels['% Attainment'], c).coordinate}")
+            assert _close(value if value != "" else None, q_pct.get(question_no)), (sheet_name, question_no, value)
+        # The question block's labels, in order, in column B
+        q_row = labels["Question No."]
+        assert [sheet.cell(q_row + i, 2).value for i in range(5)] == [
+            "Question No.", "COs", "Students passing the Question", "Students attempting the Question", "% Attainment",
+        ]
+        # CO summary (horizontal): the name in capitals, 'COs', 'Average % Attainment'
+        average_row = next(r for r in range(1, sheet.max_row + 1) if sheet.cell(r, 3).value == "Average % Attainment")
+        assert sheet.cell(average_row - 2, 3).value == sheet_name.split("(")[0].upper()
+        assert sheet.cell(average_row - 1, 3).value == "COs"
+        shown = {}
+        for c in range(4, sheet.max_column + 1):
+            code = sheet.cell(average_row - 1, c).value
+            if code:
+                shown[code] = sheet.cell(average_row, c)
+        # Only the COs the card tests
+        assert sorted(shown) == sorted(co_pct), (sheet_name, sorted(shown), sorted(co_pct))
+        for code, cell in shown.items():
+            assert cell.data_type == "f" and cell.number_format == "0.00"
+            assert _close(compiler.evaluate(f"'{sheet_name}'!{cell.coordinate}"), co_pct[code]), (sheet_name, code)
+    assert "CO2" not in [c.value for c in wb["Mini Project(Details & Grades)"][average_row - 1]]
+
+    # Marks-only max marks is the card's, not its weight: 3.9 >= 0.4 x 10 is not
+    proj_sheet = wb["Mini Project(Details & Grades)"]
+    max_row = next(r for r in range(1, proj_sheet.max_row + 1) if proj_sheet.cell(r, 2).value == "Max Marks")
+    assert proj_sheet.cell(max_row, 3).value == 10
+
+    analysis = wb["CO Attainment Analysis"]
+    rows = {analysis.cell(r, 1).value: r for r in range(1, analysis.max_row + 1)}
+    # ICA: all assessments — one row per card, the CO % linked, blank where not tested
+    header = rows["ICA: all assessments"] + 1
+    assert [analysis.cell(header, c).value for c in range(1, 5)] == ["Assessment", "Weight (marks)", "CO1", "CO2"]
+    assert analysis[f"B{rows['Mini Project']}"].value == 10
+    assert analysis[f"C{rows['Mini Project']}"].data_type == "f"
+    assert analysis[f"D{rows['Mini Project']}"].value is None
+    for col in ("C", "D"):
+        weighted = analysis[f"{col}{rows['Weighted average % Attainment']}"]
+        assert weighted.data_type == "f" and "$B$" in weighted.value and weighted.number_format == "0.00"
+    for code in ("PO1", "PO2", "PSO1"):
+        assert analysis[f"B{rows[code]}"].data_type == "f", code
+    class_res = client.get(f"{API}/classes/{ws.cls.id}/attainment").json()
+    expected = {o["code"]: o["percentage"] for o in [
+        *class_res["course_outcomes"], *class_res["program_outcomes"], *class_res["program_specific_outcomes"],
+    ]}
+    assert _close(compiler.evaluate(f"'CO Attainment Analysis'!C{rows['Weighted average % Attainment']}"), expected["CO1"])
+    assert _close(compiler.evaluate(f"'CO Attainment Analysis'!D{rows['Weighted average % Attainment']}"), expected["CO2"])
+    assert _close(compiler.evaluate(f"'CO Attainment Analysis'!B{rows['PO1']}"), expected["PO1"])
+    assert _close(compiler.evaluate(f"'CO Attainment Analysis'!B{rows['PSO1']}"), expected["PSO1"])
+    assert compiler.evaluate(f"'CO Attainment Analysis'!B{rows['PO2']}") in ("", None) and expected["PO2"] is None
+
 
 def test_template_lock_structure_and_rejection_message(client: TestClient, ws):
     """Verifies lockStructure=True and standardized rejection message on copy."""

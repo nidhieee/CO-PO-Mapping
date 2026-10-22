@@ -57,7 +57,7 @@ class MarksGridStudent(BaseModel):
     name: str
     roll_no: Optional[str] = None
     # One value per question, in `questions` order; None = blank in the
-    # sheet (not attempted), "AB" = absent
+    # sheet (0 inside an answered or compulsory question, M2.3c), "AB" = absent
     marks: list[Optional[Union[float, str]]]
     # The app's Final (compulsory + best k of each optional group); None
     # when it cannot be worked out (e.g. a pre-template upload)
@@ -97,7 +97,7 @@ class MarksGrid(BaseModel):
 
 
 class MarksCellEdit(BaseModel):
-    """One corrected cell: a number (0..max), "AB" (absent) or null (blank = not attempted)."""
+    """One corrected cell: a number (0..max), "AB" (absent) or null (blank)."""
 
     student_id: UUID
     question_id: UUID

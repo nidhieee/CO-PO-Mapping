@@ -39,6 +39,7 @@ from modules.cp.assessment_scheme import build_assessment_components
 from services import workflow
 from services.assessment_service import AUTO_ASSESSMENTS_KEY, _latest_policy
 from services.class_service import get_class
+from services.question_numbers import outcome_sort_key
 
 
 def _decimal(value) -> Optional[Decimal]:
@@ -90,6 +91,11 @@ def _paper_total(db: Session, calculation_id: UUID) -> Optional[Decimal]:
 
 def _code_key(code: str):
     return (len(code or ""), code or "")
+
+
+def _by_number(item) -> tuple:
+    """POs / PSOs by their number: PO1, PO2 … PO10 (NEW-17)."""
+    return outcome_sort_key(item.code)
 
 
 def class_attainment(db: Session, user: User, class_id: UUID) -> dict:
@@ -173,7 +179,7 @@ def class_attainment(db: Session, user: User, class_id: UUID) -> dict:
     )
 
     def outcomes(items, values) -> list[dict]:
-        items = sorted(items, key=lambda o: (o.display_order if o.display_order is not None else 1_000_000, *_code_key(o.code)))
+        items = sorted(items, key=_by_number)
         return [{"id": o.id, "code": o.code, "description": o.description, "percentage": values[o.id]} for o in items]
 
     return {

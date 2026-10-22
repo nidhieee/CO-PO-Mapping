@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from auth import current_user
@@ -19,6 +19,7 @@ from models import User
 from schemas.class_ import CoursePolicyReplaceImpact
 from schemas.common import UnlockImpact, ValidationReport
 from schemas.course_policy import (
+    AssessmentCoMapUpdate,
     CoursePolicyRead,
     CoursePolicySummary,
     CoursePolicyUpdate,
@@ -32,6 +33,7 @@ from schemas.course_policy import (
 )
 from schemas.job import JobAccepted
 from services import course_policy_edit_service as cp_edit
+from services import db_errors
 from services import course_policy_service, job_service, upload_security
 from services.errors import DatabaseUnavailableError, ServiceError, UnsupportedFileTypeError
 from services.file_utils import read_upload_limited
@@ -95,10 +97,14 @@ async def upload_course_policy(
         job_id = await run_in_threadpool(_queue_course_policy, db, user, class_id, content, clean_filename)
     except (ServiceError, HTTPException):
         raise
-    except (OperationalError, DBAPIError) as exc:
-        # The database's fault, not the document's: say so (T1.2)
-        logger.exception("Database error during Course Policy upload for class %s", class_id)
+    except DBAPIError as exc:
         db.rollback()
+        # Only a connection problem is "unavailable" (NEW-23); a missing column
+        # (migration not applied) or another statement error is a server error
+        if not db_errors.is_connection_error(exc):
+            raise
+        # The database's fault, not the document's: say so (T1.2)
+        logger.exception("Database unavailable during Course Policy upload for class %s", class_id)
         raise DatabaseUnavailableError(DATABASE_UNAVAILABLE_MESSAGE) from exc
     return JobAccepted(job_id=job_id)
 
@@ -278,6 +284,28 @@ def set_mapping_cell(
         strength=cell.strength if cell is not None else None,
         id=cell.id if cell is not None else None,
     )
+    db.commit()
+    return result
+
+
+@router.put(
+    "/course-policies/{course_policy_id}/assessment-co-map", response_model=CoursePolicyRead,
+    summary="Set the COs tested by each assessment",
+    description=(
+        "Replaces the whole CO × assessment table (the course policy's \"Assessments and Mapping to Course "
+        "Outcomes\", M2.4): one entry per component with its scheme row, card and CO codes (codes of this "
+        "policy's COs, else 422). 409 while the policy is verified; owner or admin, else 404. The class's "
+        "no-paper cards without verified marks or results take the new COs. Returns the policy."
+    ),
+)
+def set_assessment_co_map(
+    course_policy_id: UUID, body: AssessmentCoMapUpdate,
+    db: Session = Depends(get_db), user: User = Depends(current_user),
+) -> CoursePolicyRead:
+    policy = cp_edit.set_assessment_co_map(
+        db, user, course_policy_id, [e.model_dump() for e in body.entries]
+    )
+    result = CoursePolicyRead.model_validate(policy)
     db.commit()
     return result
 

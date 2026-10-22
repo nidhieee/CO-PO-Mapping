@@ -46,10 +46,27 @@ export interface SchemeRowView {
   scaled_marks: number | null;
   /** How many assessment cards the row makes (0 for a total row such as ICA). */
   cards: number;
+  /** A total row (ICA, Total): adds up other rows, no card of its own; its marks are shown (NEW-15). */
   is_total: boolean;
   /** False for the term-end exam (TEE): no card, not in attainment (T4.1b). */
   in_attainment?: boolean;
   note: string | null;
+}
+
+/** A row of the course policy's "Assessments and Mapping to Course Outcomes" table (M2.4). */
+export interface AssessmentCoMapEntry {
+  component: string;
+  scheme_index: number | null;
+  card: string | null;
+  co_codes: string[];
+  provenance?: { method?: string; page?: number | null; [key: string]: unknown } | null;
+}
+
+/** A card the assessment scheme makes: a row of the "COs tested by each assessment" grid. */
+export interface AssessmentCardView {
+  name: string;
+  scheme_index: number;
+  type: string | null;
 }
 
 export interface CoursePolicyRead {
@@ -72,6 +89,9 @@ export interface CoursePolicyRead {
   assessment_scheme: SchemeItem[] | null;
   /** How each scheme row reads as assessment cards (same order). Read-only. */
   assessment_scheme_rows: SchemeRowView[];
+  /** The CO × assessment table (M2.4); null when the course policy has none */
+  assessment_co_map: AssessmentCoMapEntry[] | null;
+  assessment_cards: AssessmentCardView[];
   status: string;
   /** Teacher sign-off: "DRAFT" until someone marks it as verified */
   review_status: ReviewStatus;
@@ -195,6 +215,13 @@ export function setMappingCell(
   cell: { co_id: string; po_id?: string; pso_id?: string; strength: number | null }
 ): Promise<{ co_id: string; po_id: string | null; pso_id: string | null; strength: number | null }> {
   return apiPut(`${base(id)}/mapping`, cell);
+}
+
+/** Replaces the whole CO × assessment table (M2.4); returns the policy. */
+export function setAssessmentCoMap(id: string, entries: AssessmentCoMapEntry[]): Promise<CoursePolicyRead> {
+  return apiPut<CoursePolicyRead>(`${base(id)}/assessment-co-map`, {
+    entries: entries.map(({ component, scheme_index, card, co_codes }) => ({ component, scheme_index, card, co_codes })),
+  });
 }
 
 export function addSchemeItem(id: string, item: Partial<SchemeItem>): Promise<SchemeItem[]> {

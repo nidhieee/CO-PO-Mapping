@@ -188,8 +188,9 @@ export function MarksPreviewModal({
               </table>
             </div>
             <p className="text-xs text-muted-foreground">
-              Blank = not attempted · 0 = attempted, scored 0 · AB = absent. Final is worked out by AttainX; the
-              file&apos;s Final column is not read.
+              {preview.marks_only
+                ? "Blank counts as 0 for a present student. AB = absent."
+                : "Blank inside a question the student answered counts as 0. A whole optional question left blank is not attempted. AB = absent. Final is worked out by AttainX; the file's Final column is not read."}
               {preview.ignored_rows > 0 &&
                 ` ${preview.ignored_rows} row${preview.ignored_rows === 1 ? "" : "s"} without a SAP ID or marks ignored.`}
             </p>

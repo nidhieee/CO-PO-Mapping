@@ -32,7 +32,11 @@ from models import (
     QuestionCOMapping,
     QuestionGroup,
 )
+from modules.cp.assessment_co_map import co_number, entry_for_card
+from modules.cp.assessment_scheme import build_assessment_components, is_term_end, scheme_total_check
+from modules.qp.qp_sets import compare_sets
 from modules.marks.marks_normalizer import normalize_question_id
+from services.question_numbers import group_label, sort_questions
 
 # A hyphen or space between the letters and the number is fine ("CO-1",
 # "PO 2", T2.4): codes are compared by kind + number (`code_key`)
@@ -55,6 +59,8 @@ def code_key(kind: str, code: Optional[str]) -> str:
     if CODE_PATTERNS[kind].match(text):
         return _KIND_NOUN[kind] + str(int(re.sub(r"\D", "", text)))
     return text
+
+
 DOMINANT_CO_SHARE = Decimal("0.6")
 HALF = Decimal("0.5")
 
@@ -162,6 +168,15 @@ def validate_course_policy(db: Session, policy: CoursePolicy) -> dict:
             "NO_ASSESSMENT_SCHEME", "Add the assessment scheme (one row per assessment).",
             _ref("course_policy", policy.id),
         ))
+    # The card-making components should add up to the ICA row (NEW-15)
+    total_check = scheme_total_check(policy.assessment_scheme)
+    if total_check and total_check["components_total"] != total_check["total_marks"]:
+        warnings.append(_item(
+            "SCHEME_TOTAL_MISMATCH",
+            f"The components add up to {_marks_text(total_check['components_total'])} marks but "
+            f"{total_check['name']} is {_marks_text(total_check['total_marks'])} marks.",
+            _ref("course_policy", policy.id, total_check["name"]),
+        ))
 
     po_codes = sorted(
         {code_key("program_outcome", row.code) for row in outcomes["program_outcome"]},
@@ -190,7 +205,43 @@ def validate_course_policy(db: Session, policy: CoursePolicy) -> dict:
             "NO_PSOS", "There are no program-specific outcomes (PSOs).", _ref("course_policy", policy.id),
         ))
 
+    warnings.extend(_co_map_warnings(db, policy))
     return {"errors": errors, "warnings": warnings}
+
+
+CO_MAP_TABLE = "the \"Assessments and Mapping to Course Outcomes\" table"
+
+
+def _co_map_warnings(db: Session, policy: CoursePolicy) -> list[dict]:
+    """The CO x assessment table against the scheme and the cards (M2.4)."""
+    from services.assessment_service import apply_assessment_co_map
+
+    out: list[dict] = []
+    entries = policy.assessment_co_map
+    if entries is not None:
+        cards, _ = build_assessment_components(policy.assessment_scheme)
+        for card in cards:
+            if entry_for_card(entries, card["name"], card["scheme_index"]) is None:
+                out.append(_item(
+                    "ASSESSMENT_NOT_IN_CO_MAP",
+                    f"{card['name']} has no row in {CO_MAP_TABLE}; it tests all COs until you tick its COs.",
+                    _ref("course_policy", policy.id, card["name"]),
+                ))
+        for entry in entries:
+            if entry.get("scheme_index") is None and not is_term_end(entry.get("component")):
+                out.append(_item(
+                    "CO_MAP_ROW_UNMATCHED",
+                    f"\"{entry.get('component')}\" in {CO_MAP_TABLE} matches no assessment of the scheme.",
+                    _ref("course_policy", policy.id, entry.get("component")),
+                ))
+    for held in apply_assessment_co_map(db, policy, write=False)["held"]:
+        out.append(_item(
+            "CO_MAP_NOT_APPLIED",
+            f"{held['name']} has verified marks or results, so its COs were not changed to "
+            f"{', '.join(held['co_codes'])} from {CO_MAP_TABLE}. Change them on the card if needed.",
+            _ref("assessment", held["assessment_id"], held["name"]),
+        ))
+    return out
 
 
 def _squash(code: str) -> str:
@@ -200,10 +251,10 @@ def _squash(code: str) -> str:
 # ── Question Paper ──────────────────────────────────────────────────────────
 
 def load_question_paper(db: Session, assessment_id: UUID) -> tuple[list[Question], list[QuestionGroup]]:
-    questions = list(db.scalars(
+    # Question-number order, whatever display_order was saved (NEW-19)
+    questions = sort_questions(db.scalars(
         select(Question)
         .where(Question.assessment_id == assessment_id)
-        .order_by(Question.display_order, Question.created_at)
         .options(selectinload(Question.co_mappings).selectinload(QuestionCOMapping.course_outcome))
     ))
     groups = list(db.scalars(
@@ -295,18 +346,19 @@ def validate_question_paper(db: Session, assessment: Assessment) -> dict:
             members[q.group_id].append(q)
     for group in groups:
         count = len(members.get(group.id, []))
-        ref = _ref("question_group", group.id, group.label)
+        label = group_label([q.question_no for q in members.get(group.id, [])]) or group.label
+        ref = _ref("question_group", group.id, label)
         if count < 2 or not 1 <= group.choose_count <= count - 1:
             errors.append(_item(
                 "INVALID_GROUP_RULE",
-                f"Optional group {group.label} asks for {group.choose_count} of {count} question"
+                f"Optional group {label} asks for {group.choose_count} of {count} question"
                 f"{'' if count == 1 else 's'}; it needs at least 2 questions and a number from 1 to one less than that.",
                 ref,
             ))
         if group.id in structure["mixed_groups"]:
             errors.append(_item(
                 "GROUP_MIXED_LEVELS",
-                f"Optional group {group.label} mixes questions with sub-parts of other questions; "
+                f"Optional group {label} mixes questions with sub-parts of other questions; "
                 "its questions must sit at the same level.",
                 ref,
             ))
@@ -317,7 +369,10 @@ def validate_question_paper(db: Session, assessment: Assessment) -> dict:
         warnings.append(_item(
             "TOTAL_MARKS_MISMATCH",
             f"The questions add up to {_marks_text(total)} marks (compulsory questions plus the best of each "
-            f"optional group) but the assessment is out of {_marks_text(assessment.total_marks)}.",
+            f"optional group) but the assessment is out of {_marks_text(assessment.total_marks)}."
+            # A paper over its max with no optional group usually has optional questions not marked as such
+            + (" If some questions are optional, add a group in this step."
+               if total > Decimal(assessment.total_marks) and not groups else ""),
             _ref("assessment", assessment.id, assessment.name),
         ))
 
@@ -326,6 +381,36 @@ def validate_question_paper(db: Session, assessment: Assessment) -> dict:
             warnings.append(_item(
                 "MARKS_NOT_HALF_STEPS", f"{q.question_no} has {_marks_text(q.max_marks)} marks, not a step of 0.5.", qref(q),
             ))
+
+    # Set A / B (M2.5): the other sets must share the primary's structure;
+    # their CO tags may differ (Set A's are used)
+    for comparison in question_set_comparisons(assessment, questions, groups, children):
+        label = comparison["label"]
+        for message in comparison["errors"]:
+            errors.append(_item("QP_SET_STRUCTURE", message, _ref("question_set", label, f"Set {label}")))
+        for message in comparison["warnings"]:
+            warnings.append(_item("QP_SET_CO_DIFF", message, _ref("question_set", label, f"Set {label}")))
+
+    # A CO the course policy's CO x assessment table does not tick for this card (M2.4)
+    entry = _co_map_entry_of(db, assessment)
+    if entry is not None and entry.get("co_codes"):
+        allowed = {co_number(c) for c in entry["co_codes"]}
+        allowed_text = ", ".join(entry["co_codes"])
+        for q in questions:
+            if children.get(q.id):
+                continue
+            outside = sorted(
+                {m.course_outcome.code for m in q.co_mappings
+                 if m.course_outcome is not None and co_number(m.course_outcome.code) not in allowed},
+                key=lambda c: (co_number(c) or 0, c),
+            )
+            if outside:
+                warnings.append(_item(
+                    "CO_NOT_IN_ASSESSMENT_MAP",
+                    f"{q.question_no} is tagged {', '.join(outside)}, but the course policy maps "
+                    f"{entry.get('component')} to {allowed_text} only.",
+                    qref(q),
+                ))
 
     second_co = db.scalar(
         select(CourseOutcome.id).where(CourseOutcome.class_id == assessment.class_id).offset(1).limit(1)
@@ -353,6 +438,54 @@ def validate_question_paper(db: Session, assessment: Assessment) -> dict:
                     ))
 
     return {"errors": errors, "warnings": warnings}
+
+
+def question_set_comparisons(
+    assessment: Assessment, questions: list[Question], groups: list[QuestionGroup], children: Optional[dict] = None,
+) -> list[dict]:
+    """Each non-primary set of the paper against the primary (the questions
+    rows): [{"label", "primary_label", "errors", "warnings", "rows"}] (M2.5)."""
+    sets = assessment.qp_sets or []
+    others = [s for s in sets if not s.get("primary")]
+    if not others:
+        return []
+    primary_label = next((s.get("label") for s in sets if s.get("primary")), "A")
+    if children is None:
+        children = _paper_structure(questions, groups)["children"]
+    leaves = [
+        {
+            "question_no": q.question_no,
+            "marks": q.max_marks,
+            "co_codes": sorted(
+                (m.course_outcome.code for m in q.co_mappings if m.course_outcome is not None),
+                key=lambda c: (len(c), c),
+            ),
+        }
+        for q in questions
+        if not children.get(q.id) and not (q.raw_data or {}).get("is_parent_total")
+    ]
+    by_id = {q.id: q for q in questions}
+    primary_groups = [
+        {"members": [by_id[qid].question_no for qid in by_id if by_id[qid].group_id == g.id], "choose_count": g.choose_count}
+        for g in groups
+    ]
+    primary = {"label": primary_label, "questions": leaves, "groups": primary_groups}
+    out = []
+    for other in others:
+        result = compare_sets(primary, {"label": other.get("label"), "questions": other.get("questions") or []})
+        out.append({"label": other.get("label"), "primary_label": primary_label, **result})
+    return out
+
+
+def _co_map_entry_of(db: Session, assessment: Assessment) -> Optional[dict]:
+    """The CO x assessment table's row for this card (M2.4), or None."""
+    from services.assessment_service import co_map_entry
+
+    policy = db.scalar(
+        select(CoursePolicy).where(CoursePolicy.class_id == assessment.class_id)
+        .order_by(CoursePolicy.created_at.desc()).limit(1)
+    )
+    return co_map_entry(policy, assessment)
 
 
 def blocking_message(errors: list[dict], what: str) -> str:

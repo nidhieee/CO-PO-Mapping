@@ -9,6 +9,7 @@ reused unless regenerate=True is requested.
 """
 
 import os
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Optional, Union
 from uuid import UUID
@@ -16,12 +17,14 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import Assessment, CoursePolicy, Document, Report, User
+from models import Assessment, CoursePolicy, Document, Report, Student, StudentMark, User
 from modules.report.report_generator import ReportContext, ReportOutcome, generate_report
 from services import access, audit
 from services.attainment_calc_service import get_attainment_calculation
 from services.course_policy_service import get_course_policy, get_latest_course_policy_for_class
 from services.errors import NotFoundError, OwnershipMismatchError, ReportGenerationError
+from modules.qp.qp_sets import sets_note
+from services.question_numbers import outcome_sort_key, question_order_key
 
 _DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output" / "reports"
 OUTPUT_DIR = Path(os.environ.get("REPORTS_DIR", str(_DEFAULT_OUTPUT_DIR))).resolve()
@@ -65,13 +68,14 @@ def build_report_context_from_db(
         ReportOutcome(code=co.code, description=co.description or "")
         for co in course_policy.course_outcomes
     ]
+    # POs / PSOs by number: PO1, PO2 … PO10 (NEW-17)
     pos = [
         ReportOutcome(code=po.code, description=po.description or "")
-        for po in course_policy.program_outcomes
+        for po in sorted(course_policy.program_outcomes, key=lambda o: outcome_sort_key(o.code))
     ]
     psos = [
         ReportOutcome(code=pso.code, description=pso.description or "")
-        for pso in course_policy.program_specific_outcomes
+        for pso in sorted(course_policy.program_specific_outcomes, key=lambda o: outcome_sort_key(o.code))
     ]
 
     co_po_map: dict[str, dict[str, Any]] = {}
@@ -109,6 +113,61 @@ def build_report_context_from_db(
     )
 
 
+def _with_sets(context, assessment):
+    """The report's Course Details lists the paper's sets (M2.5)."""
+    note = sets_note(getattr(assessment, "qp_sets", None))
+    if note and context is not None and hasattr(context, "question_paper_sets"):
+        context.question_paper_sets = note
+    return context
+
+
+def _report_marks(db: Session, calculation) -> dict:
+    """What the report's live formulas work from (NEW-16): the scored
+    questions in question-number order with their COs and top-level question, and every student of the
+    calculation's marks upload with a number, "AB" or blank per question —
+    the same rows the engine counted."""
+    from services.attainment_calc_service import attempt_units, scored_questions
+
+    questions = scored_questions(db, calculation.assessment)
+    units = attempt_units(db, calculation.assessment, questions)
+    rows = db.execute(
+        select(StudentMark.student_id, StudentMark.question_id, StudentMark.marks, StudentMark.absent)
+        .where(StudentMark.marks_upload_id == calculation.marks_upload_id)
+    ).all()
+    cells: dict = {}
+    for student_id, question_id, mark, absent in rows:
+        cells.setdefault(student_id, {})[question_id] = "AB" if absent else (Decimal(mark) if mark is not None else None)
+    students = list(db.scalars(select(Student).where(Student.id.in_(list(cells))))) if cells else []
+    students.sort(key=lambda s: (
+        not (s.sap_id or "").isdigit(), int(s.sap_id) if (s.sap_id or "").isdigit() else 0,
+        s.sap_id or s.student_identifier or "",
+    ))
+
+    question_rows = []
+    for q in questions:
+        codes = sorted(
+            {m.course_outcome.code for m in q.co_mappings if m.course_outcome is not None}, key=outcome_sort_key,
+        )
+        question_rows.append({
+            "label": q.question_no, "max_marks": Decimal(q.max_marks or 0), "co_codes": codes,
+            # The attempt rule works per top-level question (M2.3c)
+            "unit": units[q.id][0], "compulsory": not units[q.id][1],
+        })
+    co_codes = sorted({c for q in question_rows for c in q["co_codes"]}, key=outcome_sort_key)
+    return {
+        "assessment_name": calculation.assessment.name,
+        "questions": question_rows,
+        "co_codes": co_codes,
+        "students": [
+            {
+                "sap_id": s.sap_id or s.student_identifier or "", "roll_no": s.roll_no or "", "name": s.name or "",
+                "marks": [cells[s.id].get(q.id) for q in questions],
+            }
+            for s in students
+        ],
+    }
+
+
 def get_existing_report_for_calculation(
     db: Session, user: User, calculation_id: UUID
 ) -> Optional[Report]:
@@ -127,31 +186,16 @@ def get_existing_report_for_calculation(
     return None
 
 
-def generate_and_persist_report(
+def build_report_bytes(
     db: Session,
     user: User,
+    calculation,
     *,
-    calculation_id: UUID,
     course_policy_id: UUID | None = None,
-    regenerate: bool = False,
     context: Optional[Union[ReportContext, dict]] = None,
-) -> tuple[Report, bytes]:
-    """Generates the report for one AttainmentCalculation and persists its
-    metadata. Reuses an existing report if regenerate is False and a valid
-    report file exists on disk."""
-    calculation = get_attainment_calculation(db, user, calculation_id)
-
-    # 1. Check reuse
-    if not regenerate:
-        existing = get_existing_report_for_calculation(db, user, calculation_id)
-        if existing:
-            path = _report_path(existing.id)
-            try:
-                with open(path, "rb") as f:
-                    return existing, f.read()
-            except OSError:
-                pass  # Fall through to regenerate
-
+) -> bytes:
+    """The per-assessment report's bytes, in memory: nothing is saved (used
+    by generate_and_persist_report and scripts/verify_attainment.py, M2.6)."""
     # 2. Validate course_policy_id ownership against the calculation's class
     assessment_class_id = calculation.assessment.class_id
     if course_policy_id is not None:
@@ -184,12 +228,47 @@ def generate_and_persist_report(
             # Nobody attempted it: no % (T4.1)
             "attainment_pct": float(qa.attainment_percentage) if qa.attainment_percentage is not None else "",
         }
-        for qa in calculation.question_attainments
+        # Question-number order (NEW-19): the relationship itself has no order
+        for qa in sorted(
+            calculation.question_attainments,
+            key=lambda qa: (qa.question is None, question_order_key(qa.question) if qa.question is not None else ()),
+        )
     ]
 
-    report_bytes = generate_report(
-        cp_parsed=context, co_attainment=co_attainment, question_attainment=question_attainment,
+    return generate_report(
+        cp_parsed=_with_sets(context, calculation.assessment),
+        co_attainment=co_attainment, question_attainment=question_attainment,
+        marks=_report_marks(db, calculation),
     )
+
+
+
+def generate_and_persist_report(
+    db: Session,
+    user: User,
+    *,
+    calculation_id: UUID,
+    course_policy_id: UUID | None = None,
+    regenerate: bool = False,
+    context: Optional[Union[ReportContext, dict]] = None,
+) -> tuple[Report, bytes]:
+    """Generates the report for one AttainmentCalculation and persists its
+    metadata. Reuses an existing report if regenerate is False and a valid
+    report file exists on disk."""
+    calculation = get_attainment_calculation(db, user, calculation_id)
+
+    # 1. Check reuse
+    if not regenerate:
+        existing = get_existing_report_for_calculation(db, user, calculation_id)
+        if existing:
+            path = _report_path(existing.id)
+            try:
+                with open(path, "rb") as f:
+                    return existing, f.read()
+            except OSError:
+                pass  # Fall through to regenerate
+
+    report_bytes = build_report_bytes(db, user, calculation, course_policy_id=course_policy_id, context=context)
 
     report = Report(
         assessment_id=calculation.assessment_id,
