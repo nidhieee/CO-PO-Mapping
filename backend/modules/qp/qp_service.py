@@ -31,6 +31,12 @@ def process_qp(
 
     extracted_data = extract_pdf_text(content)
     raw_text = extracted_data.get("raw_text", "") if isinstance(extracted_data, dict) else str(extracted_data or "")
+    if not raw_text.strip():
+        # Never ask the LLM about an empty text (M3.6)
+        from services.errors import ParsingFailureError
+        from services.upload_security import PDF_PROBLEM_MESSAGES
+
+        raise ParsingFailureError(PDF_PROBLEM_MESSAGES["no_text"])
     pieces = split_sets(raw_text)
     if len(pieces) == 1:
         pieces = [(detect_label(raw_text, filename), raw_text)]

@@ -19,9 +19,10 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from services import card_order
+
 import config
 from models import (
-    Assessment,
     AssessmentCourseOutcome,
     AttainmentCalculation,
     Class,
@@ -100,13 +101,8 @@ def get_class_report_status(db: Session, user: User, class_id: UUID) -> dict:
     if not (access.is_admin(user) or (course and course.owner_id == user.id)):
         raise NotFoundError(f"Class {class_id} not found.")
 
-    assessments = list(
-        db.scalars(
-            select(Assessment)
-            .where(Assessment.class_id == class_id)
-            .order_by(Assessment.date.asc().nulls_last(), Assessment.created_at, Assessment.name)
-        )
-    )
+    # The one card order (NEW-27)
+    assessments = card_order.class_cards(db, class_id)
     counted = [a for a in assessments if workflow.counts_in_attainment(a)]
     calculations = {}
     if counted:
@@ -167,13 +163,8 @@ def build_class_workbook(
     if policy is None:
         raise ConflictError("This class has no course policy yet.")
 
-    assessments = list(
-        db.scalars(
-            select(Assessment)
-            .where(Assessment.class_id == class_id)
-            .order_by(Assessment.date.asc().nulls_last(), Assessment.created_at, Assessment.name)
-        )
-    )
+    # The one card order (NEW-27)
+    assessments = card_order.class_cards(db, class_id)
     counted = [a for a in assessments if workflow.counts_in_attainment(a)]
     if not counted:
         raise ConflictError("No assessments in this class count towards attainment.")

@@ -175,9 +175,10 @@ Baselines (fill after the recorded runs):
 - PSO rule (keep a PSO with a definition or a mapped cell) — later
 - Done when: MPMC gives 13 cells with normalized strengths.
 
-**M3.6 Unreadable PDFs and duplicate codes** · TODO · T2.6-1, T2.6-2, T2.6-4, B-24, B-25
-- [ ] Scanned / empty and encrypted PDFs fail before the LLM is called, with a clear message (no "enter it manually", DEC-94)
-- [ ] The validator reports a repeated code (type + number, "CO1" = "CO-1") instead of the insert failing
+**M3.6 Unreadable PDFs and duplicate codes** · DONE (2026-10-23) · T2.6-1, T2.6-2, T2.6-4, B-24, B-25
+- [x] Scanned / empty, encrypted and corrupt PDFs fail before the LLM is called — 422 at upload and again in the worker — with a clear message (no "enter it manually", DEC-94)
+- [x] A repeated code (type + number, "CO1" = "CO-1") keeps the first, with a review warning DUPLICATE_CODE, instead of the insert failing
+- Samples: `backend/tests/fixtures/pdfs/scanned_sample.pdf`, `encrypted_sample.pdf` (synthetic)
 - Done when: each case has a test; a duplicate shows as a review error, not a 500.
 
 **M3.7 Provenance, confidence and accuracy** · TODO · PROV-1, T2.6-5, T2.6-6
@@ -233,7 +234,7 @@ Re-run the benchmarks after every change; accuracy may not drop.
 
 **M6.1 Cleanup** · TODO · B-26, B-27, H-1, H-2, OPS-01
 - [ ] Migration dropping `qp_manual_started_at` and the course / class `display_name` columns
-- [ ] Remove leftover "enter it manually" text (worker timeout message, FAQ)
+- [x] Remove leftover "enter it manually" text (worker timeout message, FAQ) — done in M3.6 (the FAQ had none left)
 - [ ] Fix stale PLAN.md statuses (B-26, B-27, H-1, H-2, OPS-01)
 - Done when: no dead columns or manual-entry text remain.
 
@@ -270,6 +271,9 @@ Re-run the benchmarks after every change; accuracy may not drop.
 | 2026-10-22 | M3.5 | POs and CO-PO mapping read by code (DEC-114): po_text.py, mapping_table.py, legend normalised with review warnings; DM 124 s / 100%, SQA 82 s / 97.1% | Agent |
 | 2026-10-23 | M2.7a | NEW-25: class report download through `apiClient.apiDownload` (base URL + token); all downloads moved to it | Agent |
 | 2026-10-23 | M2.7b | Class workbook: Details freeze `A3` (NEW-26), coloured card blocks, overall CO table + 2 charts | Agent |
+| 2026-10-23 | M3.6 | Unreadable / encrypted / corrupt PDFs refused before the LLM (upload + worker); duplicate codes keep the first with DUPLICATE_CODE; timeout message without manual entry | Agent |
+| 2026-10-23 | NEW-27 | CI fix: deterministic card order (`services/card_order.py`) everywhere cards of a class are listed; test fixtures give cards an explicit order | Agent |
+| 2026-10-23 | — | Class page follows course-policy card order (no alphabetical re-sort in DataProvider) | Agent |
 | 2026-10-22 | M3.1 (tooling) | QP bench, expected files, shared scorer, replay test with P0 xfails; recordings pending | Agent |
 | 2026-10-22 | M3.2 + M3.3 | Prompt (headings, no CO1 example), deterministic post-pass (numbering, tags, choice rule), BL levels + migration d9a4f7c2e815, group created from the stated rule; replay A and B 100% | Agent |
 | 2026-10-22 | M3.2 follow-up | Leaves-only QP prompt (headings from the post-pass), OLLAMA_TIMEOUT_SECONDS with honest timeout messages; bench A 157.5 s / 100%, B 177.0 s / 100% (recorded) | Agent |

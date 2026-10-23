@@ -540,10 +540,10 @@ def verify_class(db, class_id, *, build_workbooks: bool = True) -> Result:
             .where(Assessment.class_id == class_id)
         )
     }
-    assessments = list(db.scalars(
-        select(Assessment).where(Assessment.class_id == class_id)
-        .order_by(Assessment.date.asc().nulls_last(), Assessment.created_at, Assessment.name)
-    ))
+    # The app's one card order (NEW-27)
+    from services import card_order
+
+    assessments = card_order.class_cards(db, class_id)
     no_pycel = pycel_missing() if build_workbooks else None
 
     # Cards still to Generate (M2.6b): no calculation, or one from an old engine

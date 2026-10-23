@@ -17,6 +17,8 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from services import card_order
+
 from models import (
     Assessment,
     AssessmentCourseOutcome,
@@ -245,9 +247,9 @@ def get_assessment_by_slug(db: Session, user: User, class_id: UUID, slug: str) -
 
 def list_assessments_for_class(db: Session, user: User, class_id: UUID) -> list[Assessment]:
     get_class(db, user, class_id)
-    query = select(Assessment).where(Assessment.class_id == class_id)
     assessments = [
-        a for a in db.scalars(query.order_by(Assessment.created_at.desc()))
+        # The one card order (NEW-27)
+        a for a in card_order.class_cards(db, class_id)
         # A kept TEE card (it had data, T4.1b) is hidden from the class
         if not workflow.is_term_end_assessment(a)
     ]
@@ -353,8 +355,8 @@ def apply_assessment_co_map(db: Session, policy: CoursePolicy, *, write: bool = 
     cos = {co.id: co.code for co in db.scalars(select(CourseOutcome).where(CourseOutcome.course_policy_id == policy.id))}
     changed: list[str] = []
     held: list[dict] = []
-    for assessment in db.scalars(
-        select(Assessment).where(Assessment.class_id == policy.class_id).order_by(Assessment.created_at)
+    for assessment in card_order.order_cards(
+        db.scalars(select(Assessment).where(Assessment.class_id == policy.class_id)), policy,
     ):
         if not workflow.is_marks_only(assessment) or workflow.is_term_end_assessment(assessment):
             continue

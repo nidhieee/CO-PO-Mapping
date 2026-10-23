@@ -63,7 +63,7 @@ ORPHAN_SWEEP_SECONDS = 3600
 
 DATABASE_UNAVAILABLE_MESSAGE = "Database unavailable, please try again"
 STALE_MESSAGE = "Extraction stopped unexpectedly. Please try again."
-TIMEOUT_MESSAGE = "Extraction took too long. Try again or enter it manually."
+TIMEOUT_MESSAGE = "Extraction took too long. Try again."
 FILE_MISSING_MESSAGE = "The uploaded file is no longer available. Please upload it again."
 NO_COURSE_POLICY_MESSAGE = "No active Course Policy found. Upload a Course Policy first."
 EXTRACTION_FAILED_MESSAGE = {

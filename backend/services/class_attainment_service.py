@@ -22,6 +22,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from services import card_order
+
 from models import (
     Assessment,
     AttainmentCalculation,
@@ -102,10 +104,10 @@ def class_attainment(db: Session, user: User, class_id: UUID) -> dict:
     get_class(db, user, class_id)
     policy = _latest_policy(db, class_id)
 
-    assessments = list(db.scalars(
-        select(Assessment).where(Assessment.class_id == class_id)
-        .order_by(Assessment.date.asc().nulls_last(), Assessment.created_at, Assessment.name)
-    ))
+    # The one card order (NEW-27): scheme order, then added by hand, then name, then id
+    assessments = card_order.order_cards(
+        db.scalars(select(Assessment).where(Assessment.class_id == class_id)), policy,
+    )
     counted = [a for a in assessments if workflow.counts_in_attainment(a)]
     calculations: dict[UUID, AttainmentCalculation] = {}
     if counted:

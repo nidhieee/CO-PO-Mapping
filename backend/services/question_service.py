@@ -114,6 +114,10 @@ def extract_questions(
     Returns {"parsed_data", "validation"} for `persist_questions`.
     `progress`, if given, is called with the name of each step as it starts.
     """
+    # A scanned, encrypted or corrupt PDF fails before the LLM is asked (M3.6)
+    from services import upload_security
+
+    upload_security.require_readable_pdf(content)
     # Ollama down or model missing -> 503 before anything is extracted or changed
     llm_health.require_llm()
 

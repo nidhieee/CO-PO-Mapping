@@ -140,10 +140,10 @@ Scope set on 2026-10-15 (decided by Nidhi on the mentor's advice): course polici
 
 | # | Task | Expected result |
 |---|---|---|
-| T2.6-1 | Detect scanned or empty PDFs (no readable text) | The job fails before the LLM is called, with "This PDF has no readable text. Enter it manually." — the teacher then uses "Enter manually" (DEC-73). Never call the LLM on empty text (B-24). |
-| T2.6-2 | Report encrypted PDFs clearly | A clear message that the PDF is password-protected (and to upload an unprotected copy or enter it manually), instead of empty text. |
+| T2.6-1 | ~~Detect scanned or empty PDFs (no readable text)~~ DONE (M3.6, 2026-10-23) | 422 at upload and in the worker, before the LLM is called: "This PDF has no readable text (it may be a scanned image). Upload a PDF with selectable text." (no manual entry, DEC-94). Never call the LLM on empty text (B-24). |
+| T2.6-2 | ~~Report encrypted PDFs clearly~~ DONE (M3.6, 2026-10-23) | 422 "This PDF is password-protected. Upload a copy without a password."; a corrupt file: "This PDF could not be read. Check the file and upload it again." |
 | T2.6-3 | Set A/B papers | Detect multi-set question papers and handle them as decided in D-8 (still open). |
-| T2.6-4 | Duplicate CO/PO codes (B-25) | The CP validator reports a repeated code instead of the insert failing; compare by type + number like the review checks ("CO1" = "CO-1", T2.4). |
+| T2.6-4 | ~~Duplicate CO/PO codes (B-25)~~ DONE (M3.6, 2026-10-23) | Compared by type + number ("CO1" = "CO-1"); the first kept, the rest in provenance, mapping cells moved to the kept code, review warning DUPLICATE_CODE; no insert failure. |
 | T2.6-5 | Confidence scores | A confidence per extracted field, stored with its provenance (see PROV-1). |
 | T2.6-6 | Accuracy check | Measure extraction against verified documents (e.g. DM MT-1, the course policies already verified) and report it per field. |
 

@@ -9,6 +9,7 @@ TEE card that never counts.
 
 import logging
 import os
+from datetime import timedelta
 import sys
 from decimal import Decimal
 
@@ -35,7 +36,12 @@ def _class(client: TestClient, db_session: Session, ws_):
     q4 = db_session.scalar(select(Question).where(Question.assessment_id == ws_.assessment.id, Question.question_no == "Q4"))
     db_session.add(QuestionCOMapping(question_id=q4.id, co_id=ws_.cos["CO2"].id, class_id=ws_.cls.id))
     project = make_assessment(db_session, class_id=ws_.cls.id, name="Mini Project", type="Project", total_marks=20)
-    make_assessment(db_session, class_id=ws_.cls.id, name="Term End Examination (TEE)", type="Final Exam", total_marks=100)
+    tee = make_assessment(db_session, class_id=ws_.cls.id, name="Term End Examination (TEE)", type="Final Exam",
+                          total_marks=100)
+    # Cards made in one transaction share now(): an explicit order (NEW-27) — MT 1, then Mini Project
+    db_session.refresh(ws_.assessment)
+    project.created_at = ws_.assessment.created_at + timedelta(seconds=1)
+    tee.created_at = ws_.assessment.created_at + timedelta(seconds=2)
     db_session.commit()
     mt1 = _generate(client, ws_.aid, _upload(client, db_session, ws_.aid, ROWS))
     pid = str(project.id)

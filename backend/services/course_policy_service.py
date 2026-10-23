@@ -51,7 +51,7 @@ from modules.cp.assessment_scheme import (
     TERM_END_TYPE, _parse_marks, build_assessment_components, is_aggregate, is_term_end, map_assessment_type,
 )
 from modules.cp.cp_service import process_cp
-from services import access, assessment_service, audit, llm_health, provenance, review_validation
+from services import access, assessment_service, audit, llm_health, provenance, review_validation, upload_security
 from services.class_service import get_class
 from services.errors import ConflictError, NotFoundError
 from services.file_utils import guess_mime_type, normalize_strength, sha256_hex
@@ -263,6 +263,8 @@ def extract_course_policy(content: bytes, filename: str, progress=None) -> dict:
     Returns {"parsed_data", "validation", "methods"} for `persist_course_policy`.
     `progress`, if given, is called with the name of each step as it starts.
     """
+    # A scanned, encrypted or corrupt PDF fails before the LLM is asked (M3.6)
+    upload_security.require_readable_pdf(content)
     # Ollama down or model missing -> 503 before anything is extracted or changed
     llm_health.require_llm()
 
@@ -285,6 +287,37 @@ def process_and_persist_course_policy(
     return persist_course_policy(
         db, user, class_id=class_id, content=content, filename=filename, extraction=extraction
     )
+
+
+_OUTCOME_KINDS = (
+    ("course_outcomes", "course_outcome"),
+    ("program_outcomes", "program_outcome"),
+    ("program_specific_outcomes", "program_specific_outcome"),
+)
+
+
+def dedupe_outcomes(cp_parsed: dict) -> tuple[dict, list[dict]]:
+    """CO / PO / PSO codes compared by kind and number ("CO2" = "CO-2" =
+    "CO 2"; review_validation.code_key): the first of each code is kept,
+    the others dropped (M3.6, B-25). Returns (the lists without duplicates,
+    [{"kind", "code" (the kept one), "dropped": {"id", "description"}}])."""
+    kept_lists: dict = {}
+    dropped: list[dict] = []
+    for field, kind in _OUTCOME_KINDS:
+        seen: dict[str, str] = {}
+        kept = []
+        for item in cp_parsed.get(field) or []:
+            code = (item.get("id") or "").strip()
+            key = review_validation.code_key(kind, code) if code else ""
+            if key and key in seen:
+                dropped.append({"kind": kind, "code": seen[key],
+                                "dropped": {"id": code, "description": item.get("description") or ""}})
+                continue
+            if key:
+                seen[key] = code
+            kept.append(item)
+        kept_lists[field] = kept
+    return kept_lists, dropped
 
 
 def persist_course_policy(
@@ -353,7 +386,11 @@ def persist_course_policy(
             class_id=class_id,
         )
 
+    # Duplicate CO / PO / PSO codes: the first kept, the rest recorded (M3.6, B-25)
+    deduped, duplicate_outcomes = dedupe_outcomes(cp_parsed)
     raw_extraction = dict(cp_parsed)
+    if duplicate_outcomes:
+        raw_extraction["duplicate_outcome_codes"] = duplicate_outcomes
     if academic_year_notice:
         raw_extraction["academic_year_updated"] = academic_year_notice
     if duplicate_code_warning:
@@ -384,52 +421,62 @@ def persist_course_policy(
     db.add(policy)
     db.flush()
 
+    def _with_dropped(record: dict, kind: str, code: str) -> dict:
+        """The kept outcome's provenance also lists the duplicates dropped for it (B-25)."""
+        gone = [d["dropped"] for d in duplicate_outcomes if d["kind"] == kind and d["code"] == code]
+        return {**record, "duplicates_dropped": gone} if gone else record
+
+    # Rows keyed by kind + number, so "CO-1" in the mapping finds "CO1" (B-25)
     co_by_code: dict[str, CourseOutcome] = {}
-    for i, co in enumerate(cp_parsed.get("course_outcomes") or []):
+    for i, co in enumerate(deduped["course_outcomes"]):
         code = co.get("id")
         if not code:
             continue
         row = CourseOutcome(
             course_policy_id=policy.id, class_id=class_id,
             code=code, description=co.get("description") or "", display_order=i,
-            provenance=provenance.for_outcome(co),
+            provenance=_with_dropped(provenance.for_outcome(co), "course_outcome", code),
         )
         db.add(row)
-        co_by_code[code] = row
+        co_by_code[review_validation.code_key("course_outcome", code)] = row
 
     po_by_code: dict[str, ProgramOutcome] = {}
-    for i, po in enumerate(cp_parsed.get("program_outcomes") or []):
+    for i, po in enumerate(deduped["program_outcomes"]):
         code = po.get("id")
         if not code:
             continue
         row = ProgramOutcome(
             course_policy_id=policy.id,
             code=code, description=po.get("description") or "", display_order=i,
-            provenance=provenance.for_outcome(po, from_regex=methods.get("po_regex", False)),
+            provenance=_with_dropped(provenance.for_outcome(po, from_regex=methods.get("po_regex", False)),
+                                     "program_outcome", code),
         )
         db.add(row)
-        po_by_code[code] = row
+        po_by_code[review_validation.code_key("program_outcome", code)] = row
 
     pso_by_code: dict[str, ProgramSpecificOutcome] = {}
-    for i, pso in enumerate(cp_parsed.get("program_specific_outcomes") or []):
+    for i, pso in enumerate(deduped["program_specific_outcomes"]):
         code = pso.get("id")
         if not code:
             continue
         row = ProgramSpecificOutcome(
             course_policy_id=policy.id,
             code=code, description=pso.get("description") or "", display_order=i,
-            provenance=provenance.for_outcome(pso, from_regex=methods.get("pso_regex", False)),
+            provenance=_with_dropped(provenance.for_outcome(pso, from_regex=methods.get("pso_regex", False)),
+                                     "program_specific_outcome", code),
         )
         db.add(row)
-        pso_by_code[code] = row
+        pso_by_code[review_validation.code_key("program_specific_outcome", code)] = row
 
     db.flush()
 
     unmapped_targets: list[str] = []
     invalid_strengths: list[str] = []
     co_po_mapping = cp_parsed.get("co_po_mapping") or {}
+    # A cell on a dropped duplicate goes to the kept code; one cell per pair (B-25)
+    saved_pairs: set = set()
     for co_code, targets in co_po_mapping.items():
-        co_row = co_by_code.get(co_code)
+        co_row = co_by_code.get(review_validation.code_key("course_outcome", co_code))
         if co_row is None or not isinstance(targets, dict):
             continue
         for target_code, raw_strength in targets.items():
@@ -444,8 +491,12 @@ def persist_course_policy(
                 else:
                     invalid_strengths.append(f"{co_code} -> {target_code} ({raw_strength!r})")
                     continue
-            po_row = po_by_code.get(target_code)
-            pso_row = pso_by_code.get(target_code)
+            po_row = po_by_code.get(review_validation.code_key("program_outcome", target_code))
+            pso_row = pso_by_code.get(review_validation.code_key("program_specific_outcome", target_code))
+            pair = (co_row, po_row or pso_row)
+            if pair[1] is not None and pair in saved_pairs:
+                continue
+            saved_pairs.add(pair)
             cell_provenance = provenance.for_mapping_cell(
                 methods, co_code, target_code, raw_strength
             )

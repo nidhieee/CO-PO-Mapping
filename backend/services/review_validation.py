@@ -151,6 +151,16 @@ def validate_course_policy(db: Session, policy: CoursePolicy) -> dict:
             _ref("mapping", None, str(raw)),
         ))
 
+    # Duplicate CO / PO / PSO codes in the document: the first kept (M3.6, B-25)
+    for dup in (policy.raw_extraction or {}).get("duplicate_outcome_codes") or []:
+        kind = dup.get("kind") or "course_outcome"
+        step = "COs" if kind == "course_outcome" else "POs & PSOs"
+        warnings.append(_item(
+            "DUPLICATE_CODE",
+            f"{dup.get('code')} appears twice in the course policy; the first one was kept. Check the {step} step.",
+            _ref(kind, None, dup.get("code")),
+        ))
+
     # The mapping's legend (M3.5, DEC-114)
     legend = (policy.raw_extraction or {}).get("mapping_legend") or {}
     if legend.get("status") == "reversed":
