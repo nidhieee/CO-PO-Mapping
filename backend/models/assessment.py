@@ -68,6 +68,11 @@ class Assessment(Base, UUIDPKMixin, TimestampMixin):
     # The teacher chose to enter the question paper by hand (T2.5): the
     # assessment has a (possibly still empty) DRAFT question set
     qp_manual_started_at = Column(DateTime(timezone=True), nullable=True)
+    # Set A / B papers on one card (M2.5, DEC-110): [{label, primary, filename}
+    # for the primary (its questions are the questions rows), {label, primary:
+    # false, filename, questions: [{question_no, marks, co_codes, choice_group,
+    # text}], extracted_at} for each other set]. NULL: one paper, no set label.
+    qp_sets = Column(JSONB, nullable=True)
 
     class_ = relationship("Class", back_populates="assessments")
     qp_reviewer = relationship("User", foreign_keys=[qp_reviewed_by])
@@ -127,6 +132,9 @@ class Question(Base, UUIDPKMixin, CreatedAtMixin):
     )
     display_order = Column(Integer, nullable=True)
     raw_data = Column(JSONB, nullable=True)
+    # Bloom's levels printed beside the question, e.g. [1, 3] (M3.3, DEC-111);
+    # NULL when none was printed
+    bloom_levels = Column(JSONB, nullable=True)
     # Where this row came from (T1.2), see services/provenance.py. Stored
     # only; never returned by the API.
     provenance = Column(JSONB, nullable=True)

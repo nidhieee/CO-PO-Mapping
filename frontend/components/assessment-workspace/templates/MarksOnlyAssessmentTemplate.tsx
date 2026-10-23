@@ -1,12 +1,15 @@
 "use client";
 
 import { UploadSection, type UploadWorkflowProps } from "@/components/assessment-workspace/UploadSection";
-import { EqualDistributionCard } from "./EqualDistributionCard";
+import { CardCosNotice } from "./CardCosNotice";
 import type { MarksUploadRead, MarksUploadResult } from "@/services/marksUploads";
 
 interface MarksOnlyAssessmentTemplateProps {
   assessmentId: string;
   assessmentName: string;
+  /** The COs this card counts for, and where they come from (NEW-21) */
+  coCodes: string[];
+  coSource: "table" | "all" | "card" | null;
   coursePolicyId: string | null;
   latestMarksUpload: MarksUploadRead | null;
   marksSummary?: {
@@ -22,6 +25,8 @@ interface MarksOnlyAssessmentTemplateProps {
 export function MarksOnlyAssessmentTemplate({
   assessmentId,
   assessmentName,
+  coCodes,
+  coSource,
   coursePolicyId,
   latestMarksUpload,
   marksSummary,
@@ -45,7 +50,7 @@ export function MarksOnlyAssessmentTemplate({
         {...workflow}
         hideQp={true}
       />
-      <EqualDistributionCard />
+      <CardCosNotice coCodes={coCodes} coSource={coSource} />
     </div>
   );
 }

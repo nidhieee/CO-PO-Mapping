@@ -165,6 +165,24 @@ class FakeLLMProvider:
 
 
 @pytest.fixture(autouse=True)
+def pdf_text_checks(request, monkeypatch):
+    """The readable-PDF check (M3.6: encrypted, scanned or corrupt -> 422) is
+    skipped for the tests that upload stub bytes ("%PDF-1.4 fake") with the
+    extraction patched. A test that asks for `real_pdf_checks` keeps it."""
+    if "real_pdf_checks" in request.fixturenames:
+        return
+    from services import upload_security
+
+    monkeypatch.setattr(upload_security, "require_readable_pdf", lambda content: None)
+
+
+@pytest.fixture
+def real_pdf_checks() -> bool:
+    """Request it to run the real readable-PDF check (see pdf_text_checks)."""
+    return True
+
+
+@pytest.fixture(autouse=True)
 def fake_llm(monkeypatch) -> FakeLLMProvider:
     """Monkeypatches CP and QP LLM clients and parsers to return synthetic recorded responses."""
     provider = FakeLLMProvider()

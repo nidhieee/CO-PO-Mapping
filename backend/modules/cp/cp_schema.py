@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import List, Dict
+from typing import Dict, List, Optional
 
 
 # --------------------------
@@ -53,6 +53,9 @@ class AssessmentItem(BaseModel):
     assessment_type: str = ""
     weightage: str = ""
     rules: str = ""
+    # The group heading above it in the scheme table ("Class Tests",
+    # "Term-work"); None when read by the LLM or without one (M3.4)
+    group: Optional[str] = None
 
 
 # --------------------------

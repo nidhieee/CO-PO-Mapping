@@ -18,6 +18,12 @@ def process_cp(content: bytes, filename: str, progress=None) -> dict:
     if progress:
         progress("Reading PDF")
     extracted_data = extract_cp(content, filename)
+    if not (extracted_data.get("raw_text") or "").strip():
+        # Never ask the LLM about an empty text (M3.6)
+        from services.errors import ParsingFailureError
+        from services.upload_security import PDF_PROBLEM_MESSAGES
+
+        raise ParsingFailureError(PDF_PROBLEM_MESSAGES["no_text"])
     parsed_data = parse_cp_ai(extracted_data, progress=progress)
     validation_data = validate_cp(parsed_data)
     

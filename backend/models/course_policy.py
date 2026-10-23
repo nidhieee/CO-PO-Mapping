@@ -68,6 +68,10 @@ class CoursePolicy(Base, UUIDPKMixin, TimestampMixin):
     academic_year_from_document = Column(String, nullable=True)
     raw_extraction = Column(JSONB, nullable=True)
     assessment_scheme = Column(JSONB, nullable=True)
+    # The "Assessments and Mapping to Course Outcomes" table (M2.4):
+    # [{component, scheme_index, card, co_codes, provenance}]; NULL when the
+    # course policy has none (modules/cp/assessment_co_map.py)
+    assessment_co_map = Column(JSONB, nullable=True)
     status = Column(String, nullable=False)
     # Teacher sign-off (T1.2): DRAFT until its owner (or an admin) marks it
     # verified. A replaced policy is a new row, so it starts as DRAFT again.

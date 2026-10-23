@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { AlertCircle, Loader2, Minus, Plus } from "lucide-react";
 import type { COPOMappingRead, OutcomeRead } from "@/services/coursePolicies";
 import { ApiError } from "@/services/apiClient";
-import { cn } from "@/lib/utils";
+import { byOutcomeCode, cn } from "@/lib/utils";
 
 export interface MappingGridHandle {
   savePending: () => Promise<boolean>;
@@ -60,9 +60,10 @@ export const MappingGrid = forwardRef<MappingGridHandle, MappingGridProps>(
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    // PO1, PO2 … PO10, then the PSOs, by number (NEW-17)
     const targets = [
-      ...pos.map((o) => ({ ...o, field: "po_id" as const })),
-      ...psos.map((o) => ({ ...o, field: "pso_id" as const })),
+      ...[...pos].sort(byOutcomeCode).map((o) => ({ ...o, field: "po_id" as const })),
+      ...[...psos].sort(byOutcomeCode).map((o) => ({ ...o, field: "pso_id" as const })),
     ];
     const saved = new Map<string, COPOMappingRead>();
     for (const m of mappings) saved.set(`${m.co_id}:${m.po_id ?? m.pso_id}`, m);

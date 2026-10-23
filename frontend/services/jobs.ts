@@ -40,6 +40,8 @@ export interface JobRead {
   assessment_id: string | null;
   /** Question Paper jobs: true when it replaces an existing question paper */
   replace: boolean;
+  /** "add_set": another set (A / B) of the question paper (M2.5); null otherwise */
+  mode?: string | null;
   original_filename: string;
   /** The step running now */
   step: string | null;

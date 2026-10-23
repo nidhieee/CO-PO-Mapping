@@ -328,7 +328,9 @@ def test_cp_and_qp_verify_and_unlock_each_write_one_entry(
     assert entry.summary == f"Unlocked the question paper of {assessment.name} (not verified)"
     assert entry.actor_id == admin_user.id
     db_session.expire_all()
-    assert db_session.query(AuditLog).filter(AuditLog.action == "qp.reopen").count() == 0
+    assert db_session.query(AuditLog).filter(
+        AuditLog.action == "qp.reopen", AuditLog.entity_id == assessment.id
+    ).count() == 0
 
 
 # ══════════════════════════════════════════════════════════════════════════════

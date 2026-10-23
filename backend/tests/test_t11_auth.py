@@ -57,7 +57,7 @@ def test_valid_token_is_accepted():
 @pytest.mark.parametrize(
     "token_kwargs",
     [
-        {"expires_in": -60},                                   # expired
+        {"expires_in": -600},                                  # expired (past the leeway)
         {"aud": "anon"},                                       # wrong audience
         {"iss": "https://another-project.supabase.co/auth/v1"},  # another project's token
         {"sub": "not-a-uuid"},
@@ -99,6 +99,34 @@ def test_hs256_is_accepted_only_with_the_shared_secret(monkeypatch):
     assert verify_access_token(token)["aud"] == "authenticated"
     with pytest.raises(InvalidTokenError):
         verify_access_token(make_token(uuid.uuid4(), key="x" * 40, algorithm="HS256"))
+
+
+def test_a_clock_a_few_seconds_behind_supabase_is_tolerated():
+    # NEW-10: this machine's clock runs behind Supabase's, so a fresh token's
+    # iat is a few seconds in the future here — it must still be accepted
+    import time
+
+    now = int(time.time())
+    assert verify_access_token(make_token(uuid.uuid4(), iat=now + 5, nbf=now + 5))
+    with pytest.raises(InvalidTokenError, match="not yet valid"):
+        verify_access_token(make_token(uuid.uuid4(), iat=now + 600))
+
+
+@pytest.mark.parametrize(
+    ("token_kwargs", "reason"),
+    [
+        ({"expires_in": -600}, "token expired"),
+        ({"iss": "https://another-project.supabase.co/auth/v1"}, "issuer mismatch"),
+        ({"aud": "anon"}, "audience mismatch"),
+        ({"key": ec.generate_private_key(ec.SECP256R1())}, "signature invalid"),
+        ({"sub": "not-a-uuid"}, "subject is not a UUID"),
+    ],
+    ids=["expired", "issuer", "audience", "signature", "subject"],
+)
+def test_rejections_carry_a_short_reason(token_kwargs, reason):
+    with pytest.raises(InvalidTokenError) as caught:
+        verify_access_token(make_token(uuid.uuid4(), **token_kwargs))
+    assert caught.value.reason.startswith(reason)
 
 
 def test_nothing_is_accepted_when_supabase_url_is_not_set(monkeypatch):
@@ -147,8 +175,21 @@ def test_every_api_route_returns_401_without_a_valid_token(headers):
 
 def test_expired_token_returns_401():
     client = TestClient(app, raise_server_exceptions=False)
-    token = make_token(uuid.uuid4(), expires_in=-5)
+    # Past the clock-skew leeway (CLOCK_SKEW_SECONDS)
+    token = make_token(uuid.uuid4(), expires_in=-600)
     assert client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+
+
+def test_every_401_logs_one_warning_with_the_reason_and_never_the_token(caplog):
+    client = TestClient(app, raise_server_exceptions=False)
+    token = make_token(uuid.uuid4(), email="leak-check@attainx-tests.invalid", expires_in=-600)
+    with caplog.at_level("WARNING", logger="attainx.auth"):
+        assert client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+        assert client.get("/api/v1/me").status_code == 401
+    lines = [r.getMessage() for r in caplog.records if r.name == "attainx.auth"]
+    assert lines == ["401 GET /api/v1/me: token expired", "401 GET /api/v1/me: no bearer token"]
+    assert all(r.levelname == "WARNING" for r in caplog.records if r.name == "attainx.auth")
+    assert not any(token in line or "leak-check" in line for line in caplog.messages)
 
 
 def test_health_checks_stay_public():
@@ -199,6 +240,16 @@ def test_first_request_creates_a_faculty_user(client_for, db_session: Session):
     # A second request reuses the row, and a new user starts with no courses
     assert client.get("/api/v1/courses", headers=headers).json() == []
     assert db_session.scalar(select(func.count(User.id)).where(User.id == new_id)) == 1
+
+
+def test_email_already_linked_to_another_id_says_so(client_for, db_session: Session):
+    existing = make_user(db_session, email=f"taken-{uuid.uuid4().hex[:8]}@attainx-tests.invalid")
+    db_session.commit()
+    token = make_token(uuid.uuid4(), email=existing.email)
+
+    me = client_for(None).get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
+    assert me.status_code == 409, me.text
+    assert "already linked to another AttainX account" in me.json()["error"]["message"]
 
 
 # ─── Ownership ──────────────────────────────────────────────────────────────

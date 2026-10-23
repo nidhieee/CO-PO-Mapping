@@ -1,3 +1,4 @@
+import { compareQuestionNo } from "@/lib/utils";
 import type { ValidationIssue } from "@/services/coursePolicies";
 
 /** The question paper review, in order (T2.3). */
@@ -22,6 +23,7 @@ export function formatMarks(value: number | null | undefined): string {
 /** The minimal shape the ordering needs (saved questions, or with pending edits applied). */
 export interface QuestionNode {
   id: string;
+  question_no: string;
   parent_question_id: string | null;
   display_order: number | null;
 }
@@ -34,14 +36,17 @@ export interface OrderedQuestion<Q extends QuestionNode> {
 }
 
 /**
- * The paper as it reads: top-level questions in their order, each followed
+ * The paper as it reads: top-level questions in number order, each followed
  * by its sub-parts (indented one level per depth). A parent outside the paper
  * or a loop counts as top level, as the backend's check does.
  */
 export function orderQuestions<Q extends QuestionNode>(questions: Q[]): OrderedQuestion<Q>[] {
   const ids = new Set(questions.map((q) => q.id));
+  // Question-number order (NEW-19); the stored order only breaks ties
   const byOrder = [...questions].sort(
-    (a, b) => (a.display_order ?? Number.MAX_SAFE_INTEGER) - (b.display_order ?? Number.MAX_SAFE_INTEGER)
+    (a, b) =>
+      compareQuestionNo(a.question_no, b.question_no) ||
+      (a.display_order ?? Number.MAX_SAFE_INTEGER) - (b.display_order ?? Number.MAX_SAFE_INTEGER)
   );
   const children = new Map<string | null, Q[]>();
   for (const q of byOrder) {
@@ -69,16 +74,24 @@ export function orderQuestions<Q extends QuestionNode>(questions: Q[]): OrderedQ
   return out;
 }
 
-/** "Q2–Q7" when the questions follow each other in the paper, else "Q2, Q4, Q5". */
-export function rangeText(questionIds: string[], ordered: { question: { id: string; question_no: string } }[]): string {
-  const positions = questionIds
-    .map((id) => ordered.findIndex((o) => o.question.id === id))
-    .filter((i) => i >= 0)
-    .sort((a, b) => a - b);
-  if (positions.length === 0) return "";
-  const nos = positions.map((i) => ordered[i].question.question_no);
-  const consecutive = positions.every((p, i) => i === 0 || p === positions[i - 1] + 1);
-  return consecutive && nos.length > 2 ? `${nos[0]}–${nos[nos.length - 1]}` : nos.join(", ");
+/**
+ * An optional group's label from its (top-level) questions, the same rule as
+ * the backend's `group_label` (NEW-11): in number order, "Q2–Q4" when the
+ * numbers follow each other, else "Q2, Q4". Only previews an unsaved group;
+ * a saved group's label comes from the backend.
+ */
+export function groupLabel(questionIds: string[], questions: { id: string; question_no: string }[]): string {
+  const parsed = questions
+    .filter((q) => questionIds.includes(q.id))
+    .map((q) => {
+      const match = /^\s*(?:Q[.\s]*)?(\d+)\s*$/i.exec(q.question_no);
+      return { name: match ? `Q${Number(match[1])}` : q.question_no.trim(), number: match ? Number(match[1]) : null };
+    })
+    .sort((a, b) => (a.number ?? Number.MAX_SAFE_INTEGER) - (b.number ?? Number.MAX_SAFE_INTEGER));
+  const consecutive =
+    parsed.length > 1 &&
+    parsed.every((p, i) => p.number !== null && (i === 0 || p.number === (parsed[i - 1].number ?? NaN) + 1));
+  return consecutive ? `${parsed[0].name}–${parsed[parsed.length - 1].name}` : parsed.map((p) => p.name).join(", ");
 }
 
 export interface GroupRule {
@@ -103,7 +116,7 @@ export interface PaperTotal {
  * in full and each group counts its best `choose_count` questions.
  */
 export function paperTotal(
-  questions: { id: string; parent_question_id: string | null; display_order: number | null; max_marks: number }[],
+  questions: { id: string; question_no: string; parent_question_id: string | null; display_order: number | null; max_marks: number }[],
   groups: GroupRule[]
 ): PaperTotal {
   const ordered = orderQuestions(questions);

@@ -2,7 +2,9 @@
 after the course policy and the question paper.
 
   * `validate_marks` — the checks shown in the review modal: errors block
-    verifying (no marks, no students, import errors), warnings do not.
+    verifying (no marks, no students, import errors), warnings do not
+    (among them PARTLY_ABSENT: AB in some questions only — the attempt rule
+    then treats those AB cells as blank, M2.3c).
   * `approve_marks` — owner or admin; runs the checks first (409 with the
     list in error.details.errors). Verified marks are locked: replace and
     delete answer 409 until an admin unlocks them.
@@ -22,9 +24,11 @@ from sqlalchemy.orm import Session
 
 from models import Assessment, MarksUpload, Question, Student, StudentMark, User
 from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
+from modules.attainment import engine
 from services import access, audit, review_validation, workflow
 from services.assessment_service import get_assessment
 from services.errors import ConflictError, NotFoundError
+from services.question_numbers import sort_questions
 
 MARKS_LOCKED_MESSAGE = "These marks are verified and locked. Only an admin can unlock them."
 
@@ -78,7 +82,7 @@ def _check(db: Session, assessment: Assessment) -> dict:
         ))
         by_id = {q.id: q for q in questions}
         parents = {q.parent_question_id for q in questions if q.parent_question_id}
-        for q in sorted(questions, key=lambda x: (x.display_order is None, x.display_order or 0)):
+        for q in sort_questions(questions):
             if q.id in parents or q.id in with_marks:
                 continue
             ancestor, covered = q.parent_question_id, False
@@ -90,7 +94,40 @@ def _check(db: Session, assessment: Assessment) -> dict:
                     "QUESTION_WITHOUT_MARKS", f"{q.question_no} has no column in the marks sheet.",
                     review_validation._ref("question", q.id, q.question_no),
                 ))
-    return {"errors": errors, "warnings": warnings}
+
+    # AB in some cells only: not absent, so the attempt rule counts those AB
+    # cells as blank (engine v3, M2.3c)
+    cells: dict[UUID, list] = defaultdict(list)
+    for student_id, mark, absent in db.execute(
+        select(StudentMark.student_id, StudentMark.marks, StudentMark.absent)
+        .where(StudentMark.marks_upload_id == upload.id)
+    ):
+        cells[student_id].append(engine.ABSENT if absent else mark)
+    partly = [sid for sid, row in cells.items() if engine.partly_absent(row)]
+    if partly:
+        for student in sorted(
+            db.scalars(select(Student).where(Student.id.in_(partly))),
+            key=lambda s: (s.sap_id or s.student_identifier or ""),
+        ):
+            label = f"SAP {student.sap_id}" if student.sap_id else student.student_identifier
+            warnings.append(review_validation._item(
+                "PARTLY_ABSENT", f"{label}: AB in some questions only.",
+                review_validation._ref("student", student.id, label),
+            ))
+    return {"errors": _unique(errors), "warnings": _unique(warnings)}
+
+
+def _unique(items: list[dict]) -> list[dict]:
+    """Drops exact repeats (same code, message and ref, NEW-14): the same
+    import warning stored twice is listed once."""
+    seen, out = set(), []
+    for item in items:
+        ref = item.get("ref") or {}
+        key = (item.get("code"), item.get("message"), ref.get("kind"), str(ref.get("id")), ref.get("label"))
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
 
 
 def validate_marks(db: Session, user: User, assessment_id: UUID) -> dict:
@@ -168,9 +205,9 @@ def marks_grid(db: Session, user: User, assessment_id: UUID) -> dict:
     ).all()
     question_ids = {r.question_id for r in rows}
     student_ids = {r.student_id for r in rows}
-    questions = sorted(
-        db.scalars(select(Question).where(Question.id.in_(question_ids))) if question_ids else [],
-        key=lambda q: (q.display_order is None, q.display_order or 0, q.question_no),
+    # Question-number order (NEW-19)
+    questions = sort_questions(
+        db.scalars(select(Question).where(Question.id.in_(question_ids))) if question_ids else []
     )
     students = sorted(
         db.scalars(select(Student).where(Student.id.in_(student_ids))) if student_ids else [],
@@ -191,12 +228,22 @@ def marks_grid(db: Session, user: User, assessment_id: UUID) -> dict:
         finals = final_scores(db, assessment, numbers)
         rule = final_rule(db, assessment, [q.id for q in questions])
     sheets = _sheet_validations(upload)
+    # Several sets (M2.5b): each student's set
+    from modules.qp.qp_sets import set_labels
+    from models import StudentMarkSet
+
+    labels = set_labels(assessment.qp_sets)
+    student_sets = dict(db.execute(
+        select(StudentMarkSet.student_id, StudentMarkSet.set_label).where(StudentMarkSet.marks_upload_id == upload.id)
+    ).all()) if labels else {}
     return {
         "marks_upload_id": upload.id,
+        "sets": labels,
         "questions": [{"id": q.id, "question_no": q.question_no, "max_marks": float(q.max_marks)} for q in questions],
         "students": [
             {"id": s.id, "identifier": s.sap_id or s.student_identifier, "name": s.name,
              "roll_no": s.roll_no, "marks": [cell[s.id].get(q.id) for q in questions],
+             "set_label": student_sets.get(s.id, labels[0]) if labels else None,
              "final": finals.get(s.id)}
             for s in students
         ],

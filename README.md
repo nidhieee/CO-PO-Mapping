@@ -39,6 +39,7 @@ You sign in at http://localhost:3000/login with a Supabase account. Teachers see
 - **"AI service is not running"** when extracting — start Ollama (`ollama serve`) and press Retry. `GET http://127.0.0.1:8000/health/llm` shows whether the backend can see Ollama and the model.
 - **Ollama shows no models** (`ollama list` is empty, or an extraction says "Model … not found in Ollama") — check `OLLAMA_MODELS`. It must point at the folder that holds your models and be set for the terminal that runs `ollama serve`; then run `ollama pull qwen2.5:7b` if the model really is missing.
 - **Frontend stuck** (blank page, endless compiling, or a "React Client Manifest" error) — stop `npm run dev`, delete `frontend/.next`, and start again.
+- **Login returns 401** (sign-in works, then `GET /api/v1/me` gives 401 and you are back on `/login`) — the backend log names the reason (`401 GET /api/v1/me: …`). Check: one root `.env` only (no `frontend/.env.local`, DEC-38); `SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_URL` point at the same Supabase project; `backend/requirements.txt` installed into the Python `npm run dev` uses (`PYTHON` in `.env`, else `python`); the PC clock is in sync (Settings → Time → Sync now) — the backend allows 60 s of clock difference (NEW-10).
 
 ## Manual start (Windows)
 

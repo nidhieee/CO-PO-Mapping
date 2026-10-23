@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiPatch, apiPost, apiUpload } from "./apiClient";
+import { apiDelete, apiDownload, apiGet, apiPatch, apiPost, apiUpload } from "./apiClient";
 import type { CoursePolicySummary } from "./coursePolicies";
 import type { JobAccepted } from "./jobs";
 
@@ -132,22 +132,10 @@ export function generateClassReport(classId: string): Promise<ClassReportRespons
   return apiPost<ClassReportResponse>(`/api/v1/classes/${classId}/report`);
 }
 
-export async function downloadClassReportBlob(classId: string): Promise<Blob> {
-  const token = typeof window !== "undefined" ? localStorage.getItem("attainx_auth_token") : null;
-  const res = await fetch(`/api/v1/classes/${classId}/report/download`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!res.ok) {
-    let msg = `Download failed with HTTP ${res.status}`;
-    try {
-      const body = await res.json();
-      if (body?.error?.message) msg = body.error.message;
-    } catch {
-      // not json
-    }
-    throw new Error(msg);
-  }
-  return res.blob();
+/** Downloads and saves the latest class workbook through the backend's base
+ * URL with the token (NEW-25); `fallbackName` when the backend sends no file name. */
+export function downloadClassReport(classId: string, fallbackName: string): Promise<string> {
+  return apiDownload(`/api/v1/classes/${classId}/report/download`, fallbackName);
 }
 
 export function getClassReportStatus(classId: string): Promise<ClassReportStatusResponse> {

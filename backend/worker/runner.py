@@ -29,7 +29,7 @@ from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import select, update
-from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
@@ -44,6 +44,7 @@ from models.job import (
     STATUS_SUCCEEDED,
 )
 from schemas.assessment import AssessmentRead
+from services import db_errors
 from services import course_policy_service, job_service, question_service
 from services.errors import NotFoundError, ServiceError
 
@@ -62,7 +63,7 @@ ORPHAN_SWEEP_SECONDS = 3600
 
 DATABASE_UNAVAILABLE_MESSAGE = "Database unavailable, please try again"
 STALE_MESSAGE = "Extraction stopped unexpectedly. Please try again."
-TIMEOUT_MESSAGE = "Extraction took too long. Try again or enter it manually."
+TIMEOUT_MESSAGE = "Extraction took too long. Try again."
 FILE_MISSING_MESSAGE = "The uploaded file is no longer available. Please upload it again."
 NO_COURSE_POLICY_MESSAGE = "No active Course Policy found. Upload a Course Policy first."
 EXTRACTION_FAILED_MESSAGE = {
@@ -104,6 +105,8 @@ class ClaimedJob:
     temp_file_path: Optional[str]
     original_filename: str
     attempts: int
+    # "add_set": another set of the question paper (M2.5); None otherwise
+    mode: Optional[str] = None
 
 
 class _JobGone(Exception):
@@ -189,7 +192,7 @@ def claim_next_job(session_factory: SessionFactory = session_scope) -> Optional[
             id=job.id, kind=job.kind, owner_id=job.owner_id, class_id=job.class_id,
             assessment_id=job.assessment_id, replace=job.replace,
             temp_file_path=job.temp_file_path, original_filename=job.original_filename,
-            attempts=job.attempts,
+            attempts=job.attempts, mode=job.mode,
         )
         db.commit()
         return claimed
@@ -325,8 +328,13 @@ def user_safe_error(kind: str, exc: Exception) -> str:
     raw database / LLM message (same rules the upload routes used)."""
     if isinstance(exc, ServiceError):
         return exc.message
-    if isinstance(exc, (OperationalError, DBAPIError)):
+    # Only a connection problem is "unavailable" (NEW-23); a missing column
+    # (migration not applied) or another statement error is a server error
+    if db_errors.is_connection_error(exc):
         return DATABASE_UNAVAILABLE_MESSAGE
+    if isinstance(exc, DBAPIError):
+        db_errors.log_database_error(logger, exc, f"a {kind} job")
+        return db_errors.SERVER_ERROR_MESSAGE
     return EXTRACTION_FAILED_MESSAGE[kind]
 
 
@@ -377,6 +385,21 @@ def _run_qp_job(
     )
 
     progress("Saving")
+    if job.mode == job_service.MODE_ADD_SET:
+        # Another set (M2.5): into qp_sets only, the questions are not touched
+        with session_factory() as db:
+            row = _lock_for_finish(db, job)
+            added = question_service.add_question_sets(
+                db, _owner(db, job), assessment_id=job.assessment_id, course_policy_id=course_policy_id,
+                filename=job.original_filename, extraction=extraction,
+            )
+            _mark_succeeded(row, {
+                "assessment_id": job.assessment_id,
+                "set_labels": [s["label"] for s in added],
+                "question_count": sum(len(s["questions"]) for s in added),
+            })
+            db.commit()
+        return
     with session_factory() as db:
         row = _lock_for_finish(db, job)
         questions, validation = question_service.persist_questions(
@@ -500,18 +523,69 @@ def remove_orphan_files(session_factory: SessionFactory = session_scope) -> int:
 
 # ── The loop ────────────────────────────────────────────────────────────────
 
-def run_forever() -> None:
-    """`python -m worker`: runs jobs one at a time until interrupted."""
-    logger.info("Worker started; temp folder: %s", job_service.job_tmp_dir())
+MAX_BACKOFF_SECONDS = 60
+SCHEMA_BEHIND_WAIT_SECONDS = 60
+
+
+class LoopErrors:
+    """The worker loop's errors without a flood (NEW-24): the first of a run
+    of identical errors is logged with its traceback, each repeat as one line
+    "Worker error repeated (N times): <Type>: <first line>"; the wait backs off
+    2 s, 4, 8 … up to 60 s and resets after a loop without an error. A schema
+    behind the code is logged as the alembic line and checked once a minute."""
+
+    def __init__(self, log: logging.Logger = logger):
+        self.log = log
+        self.signature: Optional[tuple[str, str]] = None
+        self.count = 0
+
+    def success(self) -> None:
+        self.signature, self.count = None, 0
+
+    def failure(self, exc: BaseException) -> float:
+        """Logs `exc` and returns how long to wait before the next try."""
+        first_line = (str(exc).strip().splitlines() or [""])[0][:200]
+        signature = (type(exc).__name__, first_line)
+        self.count = self.count + 1 if signature == self.signature else 1
+        self.signature = signature
+        if db_errors.is_schema_error(exc):
+            if self.count == 1:
+                self.log.error("%s (worker: %s)", db_errors.SCHEMA_BEHIND_MESSAGE, type(exc).__name__)
+            else:
+                self.log.error("%s (still behind, %d checks)", db_errors.SCHEMA_BEHIND_MESSAGE, self.count)
+            return SCHEMA_BEHIND_WAIT_SECONDS
+        if self.count == 1:
+            self.log.error("Worker loop error", exc_info=exc)
+        else:
+            self.log.error("Worker error repeated (%d times): %s: %s", self.count, signature[0], first_line)
+        return min(POLL_SECONDS * 2 ** (self.count - 1), MAX_BACKOFF_SECONDS)
+
+
+def run_loop(*, sleep=time.sleep, iterations: Optional[int] = None, errors: Optional[LoopErrors] = None) -> None:
+    """The worker's loop (run_forever); `iterations` and `sleep` for tests."""
+    errors = errors or LoopErrors()
     last_sweep = 0.0
-    while True:
+    done = 0
+    while iterations is None or done < iterations:
+        done += 1
         try:
             if time.monotonic() - last_sweep >= ORPHAN_SWEEP_SECONDS:
                 last_sweep = time.monotonic()
                 remove_orphan_files()
-            if run_next_job() is not None:
+            ran = run_next_job()
+            errors.success()
+            if ran is not None:
                 continue  # look for the next job straight away
-        except Exception:
-            # e.g. the database is unreachable: keep the worker alive
-            logger.exception("Worker loop error; retrying in %s s", POLL_SECONDS)
-        time.sleep(POLL_SECONDS)
+        except Exception as exc:
+            # e.g. the database is unreachable or behind: keep the worker alive
+            sleep(errors.failure(exc))
+            continue
+        sleep(POLL_SECONDS)
+
+
+def run_forever() -> None:
+    """`python -m worker`: runs jobs one at a time until interrupted."""
+    # Is the database behind the code's migrations? One WARNING if so (NEW-23)
+    db_errors.check_schema_version_in_background(logger)
+    logger.info("Worker started; temp folder: %s", job_service.job_tmp_dir())
+    run_loop()

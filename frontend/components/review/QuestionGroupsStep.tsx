@@ -14,17 +14,17 @@ import type {
 import { cn } from "@/lib/utils";
 import {
   formatMarks,
+  groupLabel,
   leafMarks,
   memberText,
   orderQuestions,
   paperTotal,
-  rangeText,
   type GroupRule,
 } from "./questionPaper";
 
-/** A group's values while it has unsaved changes. */
+/** A group's values while it has unsaved changes. Its label is not typed:
+ * it follows the questions (NEW-11). */
 interface Draft {
-  label: string;
   choose_count: string;
   question_ids: string[];
 }
@@ -63,13 +63,12 @@ function sameSet(a: string[], b: string[]): boolean {
 }
 
 function draftOf(group: QuestionGroupRead): Draft {
-  return { label: group.label, choose_count: String(group.choose_count), question_ids: [...group.question_ids] };
+  return { choose_count: String(group.choose_count), question_ids: [...group.question_ids] };
 }
 
 function draftProblem(draft: Draft): string | null {
   const n = draft.question_ids.length;
   const k = Number(draft.choose_count);
-  if (!draft.label.trim()) return "Give the group a name.";
   if (n < 2) return "Pick at least 2 questions.";
   if (!Number.isInteger(k) || k < 1 || k > n - 1) return `Students answer any 1 to ${n - 1} of these ${n} questions.`;
   return null;
@@ -110,7 +109,6 @@ export const QuestionGroupsStep = forwardRef<QuestionGroupsStepHandle, QuestionG
       const saved = savedById.get(key);
       if (!saved) return true;
       return (
-        draft.label.trim() !== saved.label ||
         Number(draft.choose_count) !== saved.choose_count ||
         !sameSet(draft.question_ids, saved.question_ids)
       );
@@ -132,18 +130,23 @@ export const QuestionGroupsStep = forwardRef<QuestionGroupsStepHandle, QuestionG
         const d = drafts[g.id];
         return {
           key: g.id,
-          label: d ? d.label.trim() || g.label : g.label,
+          label: d ? groupLabel(d.question_ids, questions) || g.label : g.label,
           choose_count: d ? Number(d.choose_count) || 0 : g.choose_count,
           question_ids: d ? d.question_ids : g.question_ids,
         };
       });
       for (const [key, d] of Object.entries(drafts)) {
         if (key.startsWith(NEW_PREFIX)) {
-          rules.push({ key, label: d.label.trim() || "New group", choose_count: Number(d.choose_count) || 0, question_ids: d.question_ids });
+          rules.push({
+            key,
+            label: groupLabel(d.question_ids, questions) || "New group",
+            choose_count: Number(d.choose_count) || 0,
+            question_ids: d.question_ids,
+          });
         }
       }
       return rules;
-    }, [groups, drafts]);
+    }, [groups, drafts, questions]);
 
     const totals = useMemo(
       () =>
@@ -159,7 +162,7 @@ export const QuestionGroupsStep = forwardRef<QuestionGroupsStepHandle, QuestionG
     const suggestions = readOnly
       ? []
       : suggested
-          .map((s) => ({ key: s.question_ids.join(","), questionIds: s.question_ids }))
+          .map((s) => ({ key: s.question_ids.join(","), questionIds: s.question_ids, label: s.label }))
           .filter((s) => !dismissed.includes(s.key) && !s.questionIds.some((id) => grouped.has(id)));
 
     useImperativeHandle(
@@ -187,7 +190,6 @@ export const QuestionGroupsStep = forwardRef<QuestionGroupsStepHandle, QuestionG
               continue;
             }
             const fields: QuestionGroupFields = {};
-            if (!saved || draft.label.trim() !== saved.label) fields.label = draft.label.trim();
             if (!saved || Number(draft.choose_count) !== saved.choose_count) fields.choose_count = Number(draft.choose_count);
             if (!saved || !sameSet(draft.question_ids, saved.question_ids)) fields.question_ids = draft.question_ids;
             try {
@@ -258,18 +260,17 @@ export const QuestionGroupsStep = forwardRef<QuestionGroupsStepHandle, QuestionG
     const editor = (key: string, draft: Draft) => {
       const taken = takenBy(key);
       const n = draft.question_ids.length;
+      const label = groupLabel(draft.question_ids, questions);
       return (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-sm text-slate-600">
-              Name
-              <input
-                value={draft.label}
-                onChange={(e) => update(key, { label: e.target.value })}
-                className={cn(inputClass, "w-48")}
-                placeholder="Q2–Q7"
-              />
-            </label>
+            {/* The name follows the questions picked below (NEW-11) */}
+            <p className="text-sm text-slate-600">
+              Name{" "}
+              <span className={cn("font-semibold font-mono", label ? "text-foreground" : "text-slate-400")}>
+                {label || "Pick the questions"}
+              </span>
+            </p>
             <label className="flex items-center gap-2 text-sm text-slate-600">
               Students answer any
               <input
@@ -382,7 +383,7 @@ export const QuestionGroupsStep = forwardRef<QuestionGroupsStepHandle, QuestionG
               variant="outline"
               size="sm"
               className="bg-white"
-              onClick={() => addDraft({ label: "", choose_count: "1", question_ids: [] })}
+              onClick={() => addDraft({ choose_count: "1", question_ids: [] })}
             >
               <Plus className="h-4 w-4" />
               Add group
@@ -394,7 +395,7 @@ export const QuestionGroupsStep = forwardRef<QuestionGroupsStepHandle, QuestionG
           const n = s.questionIds.length;
           const k = suggestedK[s.key] ?? "";
           const kValid = Number.isInteger(Number(k)) && Number(k) >= 1 && Number(k) <= n - 1;
-          const range = rangeText(s.questionIds, topLevel);
+          const range = s.label;
           return (
             <div
               key={s.key}
@@ -421,7 +422,7 @@ export const QuestionGroupsStep = forwardRef<QuestionGroupsStepHandle, QuestionG
                   size="sm"
                   disabled={!kValid}
                   title={kValid ? undefined : `Enter a number from 1 to ${n - 1}`}
-                  onClick={() => addDraft({ label: range, choose_count: k, question_ids: s.questionIds })}
+                  onClick={() => addDraft({ choose_count: k, question_ids: s.questionIds })}
                 >
                   <Plus className="h-4 w-4" />
                   Make it a group

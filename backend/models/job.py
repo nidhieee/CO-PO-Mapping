@@ -69,6 +69,9 @@ class Job(Base, UUIDPKMixin, CreatedAtMixin):
         UUID(as_uuid=True), ForeignKey("assessments.id", ondelete="CASCADE"), nullable=True
     )
     replace = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    # A qp_extract job's mode (M2.5): NULL = the question paper (first upload
+    # or replace); "add_set" = another set (A / B) of it, saved to qp_sets only
+    mode = Column(String, nullable=True)
     temp_file_path = Column(String, nullable=True)
     original_filename = Column(String, nullable=False)
 

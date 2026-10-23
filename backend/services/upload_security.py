@@ -21,10 +21,19 @@ import config
 from models.job import ACTIVE_STATUSES, Job
 from models.user import User
 from services.errors import (
+    ParsingFailureError,
     PayloadTooLargeError,
     RateLimitExceededError,
     UnsupportedFileTypeError,
 )
+from shared.pdf_utils import pdf_text_problem
+
+# What a teacher sees for a PDF that cannot be extracted (M3.6, B-24)
+PDF_PROBLEM_MESSAGES = {
+    "encrypted": "This PDF is password-protected. Upload a copy without a password.",
+    "no_text": "This PDF has no readable text (it may be a scanned image). Upload a PDF with selectable text.",
+    "unreadable": "This PDF could not be read. Check the file and upload it again.",
+}
 
 # ── 1. File signature & content validation ───────────────────────────────────
 
@@ -41,6 +50,17 @@ def validate_pdf_upload(content: bytes) -> None:
     max_pages = config.get_max_pdf_pages()
     if pages > max_pages:
         raise PayloadTooLargeError(f"PDF exceeds the {max_pages} page limit.")
+    # Before a job is queued: a scanned, encrypted or corrupt PDF fails now (M3.6)
+    require_readable_pdf(content)
+
+
+def require_readable_pdf(content: bytes) -> None:
+    """422 with a clear message for a PDF that is password-protected, has no
+    readable text (a scan) or cannot be opened (M3.6, B-24). Called at upload
+    and again in the worker before any LLM call."""
+    problem = pdf_text_problem(content)
+    if problem:
+        raise ParsingFailureError(PDF_PROBLEM_MESSAGES[problem])
 
 
 def count_pdf_pages(content: bytes) -> int:

@@ -61,7 +61,7 @@ _TYPE_RULES: list[tuple[str, str]] = [
     (r"tutorial", "Tutorial"),
     (r"research|review\s*paper|term\s*paper", "Research"),
     (r"\btee\b|\bese\b|term[\s-]*end|end[\s-]*(?:sem|term)|semester[\s-]*end|final|university\s*exam", "Final Exam"),
-    (r"test|mid[\s-]*(?:term|sem)|\bexam", "Mid-Term"),
+    (r"test|mid[\s-]*(?:term|sem)|\bexam|\bct\s*-?\s*\d*\b", "Mid-Term"),
 ]
 
 # Rows that total up other components rather than being an assessment.
@@ -70,6 +70,18 @@ _AGGREGATE_RE = re.compile(
     r"(?:internal|continuous)\s+assessment\b)",
     re.IGNORECASE,
 )
+
+# The aggregate that the card-making components add up to (NEW-15)
+_ICA_RE = re.compile(
+    r"^\s*(?:ica\b|internal\s+continuous\s+assessment|(?:internal|continuous)\s+assessment\b)",
+    re.IGNORECASE,
+)
+
+
+def is_aggregate(name: Optional[str]) -> bool:
+    """A row that totals up other components (ICA, Total): it makes no card."""
+    return bool(_AGGREGATE_RE.match(name or ""))
+
 
 _NUMBER = r"(\d+(?:\.\d+)?)"
 _SCALE_TO_RE = re.compile(
@@ -184,7 +196,7 @@ def build_assessment_components(scheme: Any) -> tuple[list[dict], list[str]]:
         name = str(item.get("assessment_type") or item.get("tool") or item.get("name") or "").strip()
         if not name:
             continue
-        if _AGGREGATE_RE.match(name):
+        if is_aggregate(name):
             skipped.append(name)
             continue
         weightage = str(item.get("weightage") or item.get("marks") or "")
@@ -239,3 +251,33 @@ def build_assessment_components(scheme: Any) -> tuple[list[dict], list[str]]:
             })
 
     return components, skipped
+
+
+def scheme_total_check(scheme: Any) -> Optional[dict]:
+    """The ICA row against the components that make cards (NEW-15):
+    {"name", "total_marks", "components_total"}, a component counting its
+    scaled marks when it has them. None when there is no ICA row with
+    numeric marks, no component, or a component whose marks are unknown
+    (nothing to compare)."""
+    if not isinstance(scheme, list):
+        return None
+    ica = None
+    for item in scheme:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("assessment_type") or item.get("tool") or item.get("name") or "").strip()
+        if _ICA_RE.match(name):
+            raw, scaled = _parse_marks(str(item.get("weightage") or item.get("marks") or ""), str(item.get("rules") or ""))
+            marks = scaled if scaled is not None else raw
+            if marks is not None:
+                ica = {"name": name, "total_marks": marks}
+                break
+    if ica is None:
+        return None
+    components, _ = build_assessment_components(scheme)
+    if not components:
+        return None
+    counted = [c["scaled_marks"] if c["scaled_marks"] is not None else c["total_marks"] for c in components]
+    if any(marks is None for marks in counted):
+        return None
+    return {**ica, "components_total": sum(counted, Decimal(0))}

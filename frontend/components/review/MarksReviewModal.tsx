@@ -402,9 +402,10 @@ export function MarksReviewModal({ assessmentId, assessmentName, onClose, onChan
                 <div>
                   <h3 className="text-base font-semibold text-foreground">Marks</h3>
                   <p className="text-sm text-muted-foreground">
-                    {grid.summary.students} students × {grid.summary.questions} questions. A dash is a blank cell
-                    (not attempted), never 0; AB is absent. Final is worked out by AttainX (best answers of optional
-                    questions).
+                    {grid.summary.students} students × {grid.summary.questions} questions. A dash is a blank cell;
+                    it counts as 0 inside a question the student answered (or a compulsory one), and a whole optional
+                    question left blank is not attempted. AB is absent. Final is worked out by AttainX (best answers
+                    of optional questions).
                     {!isVerified &&
                       " Click a cell to correct it (a number, AB, or clear it); Tab or Enter moves on. Edits are saved with Looks correct."}
                   </p>

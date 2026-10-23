@@ -229,7 +229,7 @@ _EDIT_RULES = (
     summary="Correct marks cells",
     description=(
         "A list of {student_id, question_id, value}: value is a number from 0 to the question's max, "
-        "\"AB\" (absent) or null (blank = not attempted). Every cell is checked; any problem -> 422 with "
+        "\"AB\" (absent) or null (blank; counted by the attempt rule at Generate, M2.3c). Every cell is checked; any problem -> 422 with "
         "the list in error.details.errors (e.g. \"SAP 70322300123 · Q2(a): 3 is more than 1.5\") and "
         "nothing is saved. Audited as marks.edit (counts only). " + _EDIT_RULES
     ),
@@ -245,8 +245,11 @@ def edit_marks_cells(
 
 @router.patch(
     "/assessments/{assessment_id}/students/{student_id}", response_model=MarksGrid,
-    summary="Correct a student's roll no or name",
-    description="Only a student in this assessment's marks (else 404). Audited as marks.edit (field names only). " + _EDIT_RULES,
+    summary="Correct a student's roll no, name or set",
+    description=(
+        "Only a student in this assessment's marks (else 404). set_label: one of the paper's sets when it has "
+        "several (422 otherwise, M2.5b). Audited as marks.edit (field names only). " + _EDIT_RULES
+    ),
 )
 def edit_marks_student(
     assessment_id: UUID, student_id: UUID, body: MarksStudentUpdate,
@@ -261,7 +264,8 @@ def edit_marks_student(
     "/assessments/{assessment_id}/marks/students", response_model=MarksGrid, status_code=status.HTTP_201_CREATED,
     summary="Add a student missing from the marks",
     description=(
-        "SAP ID (digits, 422 otherwise), roll no, name. The SAP ID is unique in the class: a student of the "
+        "SAP ID (digits, 422 otherwise), roll no, name; the set when the paper has several (M2.5b). "
+        "The SAP ID is unique in the class: a student of the "
         "class with it is reused; 409 if they are already in these marks. Every column starts blank. "
         "Audited as marks.student_add (ids only). " + _EDIT_RULES
     ),

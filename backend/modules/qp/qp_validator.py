@@ -32,6 +32,12 @@ def validate_qp(parsed_qp: dict, validated_cos: list[dict] | None = None) -> dic
         if str(co.get("id", "")).strip()
     }
 
+    # A heading (another item is numbered under it, M3.2) has no marks of its own
+    from modules.marks.marks_normalizer import normalize_question_id
+
+    keys = [normalize_question_id(q.get("question_no")) or "" for q in questions]
+    headings = {k for k in keys if k and any(o != k and o.startswith(k + "(") for o in keys)}
+
     for question in questions:
 
         question_no = question.get(
@@ -63,7 +69,7 @@ def validate_qp(parsed_qp: dict, validated_cos: list[dict] | None = None) -> dic
 
         # Missing marks
 
-        if marks is None:
+        if marks is None and (normalize_question_id(question_no) or "") not in headings:
 
             missing_marks += 1
 
@@ -80,7 +86,7 @@ def validate_qp(parsed_qp: dict, validated_cos: list[dict] | None = None) -> dic
         # can see how many questions still need tagging, but it does not
         # by itself indicate a parsing failure.
 
-        if not co_ids:
+        if not co_ids and (normalize_question_id(question_no) or "") not in headings:
 
             missing_co += 1
 

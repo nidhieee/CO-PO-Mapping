@@ -9,8 +9,11 @@
     reported with its cell; `dry_run` stops there, otherwise (no errors) the
     students and marks are saved in the caller's transaction.
 
-Blank = not attempted (NULL), 0 = attempted and scored 0, AB = absent
-(NULL with student_marks.absent). Rows without a SAP ID and without marks
+Stored as entered: blank = NULL, 0 = 0, AB = NULL with student_marks.absent.
+What counts as attempted is the engine's rule (engine.attempt_marks, M2.3c):
+a blank inside a question the student answered is 0, a fully blank optional
+question is not attempted, AB with no number = absent; the preview's
+"attempted" counts use the same rule (M2.4b). Rows without a SAP ID and without marks
 are ignored. The file's Final column is never read; the app works it out
 (`final_score`). Students are keyed by SAP ID within the class (DEC-79).
 
@@ -31,8 +34,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import config
-from models import Assessment, Class, Course, CoursePolicy, Document, MarksUpload, Question, Student, StudentMark, User
+from models import (
+    Assessment, AssessmentCourseOutcome, Class, Course, CourseOutcome, CoursePolicy, Document, MarksUpload, Question,
+    Student, StudentMark, StudentMarkSet, User,
+)
+from modules.attainment import engine
 from modules.marks import marks_template as tpl
+from modules.qp.qp_sets import set_labels, sets_note
 from services import audit, marks_review_service, workflow
 from services.assessment_service import get_assessment
 from services.errors import ConfigurationError, ConflictError, ParsingFailureError
@@ -40,6 +48,7 @@ from services.file_utils import guess_mime_type, sha256_hex
 from services.marks_upload_service import (
     _MARKS_DELETED_LABELS, _wipe_assessment_marks_and_dependents, get_replace_impact,
 )
+from services.question_numbers import group_label, outcome_sort_key
 from services.review_validation import load_question_paper, question_paper_total
 
 TEMPLATE_REJECTION_MESSAGE = (
@@ -64,6 +73,8 @@ MARKS_ONLY_LABEL = "Marks"
 class _Paper:
     spec: tpl.TemplateSpec
     questions: list[Optional[Question]]   # per column; None = the marks-only column (not created yet)
+    # per column: (its top-level question, in an optional group) — the attempt rule's units
+    units: Optional[list[tuple[str, bool]]] = None
 
 
 def _signing_key() -> str:
@@ -124,14 +135,29 @@ def _paper(db: Session, assessment: Assessment) -> _Paper:
         course=f"{course.name} ({course.code})",
         class_text=_class_text(cls),
         verified_at=_verified_at(db, assessment),
+        # One template for every set of the paper (M2.5): the note names them
+        sets_note=sets_note(assessment.qp_sets) or "",
+        # Several sets: a Set column, each student with their own set's COs (M2.5b)
+        sets=set_labels(assessment.qp_sets),
     )
     if workflow.is_marks_only(assessment):
         if assessment.total_marks is None or Decimal(assessment.total_marks) <= 0:
             raise ConflictError(NO_MAX_MARKS_MESSAGE)
         total = Decimal(assessment.total_marks)
-        column = tpl.TemplateColumn(id=tpl.MARKS_ONLY_COLUMN_ID, label=MARKS_ONLY_LABEL, max_marks=total)
+        # The card's COs (the course policy's table, else all COs; M2.4) in the CO cell (NEW-22)
+        codes = sorted(
+            db.scalars(
+                select(CourseOutcome.code)
+                .join(AssessmentCourseOutcome, AssessmentCourseOutcome.co_id == CourseOutcome.id)
+                .where(AssessmentCourseOutcome.assessment_id == assessment.id)
+            ),
+            key=outcome_sort_key,
+        )
+        column = tpl.TemplateColumn(
+            id=tpl.MARKS_ONLY_COLUMN_ID, label=MARKS_ONLY_LABEL, max_marks=total, co=", ".join(codes),
+        )
         spec = tpl.TemplateSpec(total_marks=total, columns=[column], compulsory=[0], **common)
-        return _Paper(spec=spec, questions=[_marks_only_question(db, assessment.id)])
+        return _Paper(spec=spec, questions=[_marks_only_question(db, assessment.id)], units=[(MARKS_ONLY_LABEL, False)])
 
     questions, groups = load_question_paper(db, assessment.id)
     # Columns a legacy (pre-template) upload added for whole-question totals are not part of the paper
@@ -141,18 +167,12 @@ def _paper(db: Session, assessment: Assessment) -> _Paper:
     with_children = {p for p in parent_of.values() if p is not None}
     leaves = [q for q in questions if q.id not in with_children]
 
-    def top(q_id: UUID) -> UUID:
-        while parent_of.get(q_id) is not None:
-            q_id = parent_of[q_id]
-        return q_id
-
     def lineage(q_id: UUID) -> list[UUID]:
         chain = [q_id]
         while parent_of.get(chain[-1]) is not None:
             chain.append(parent_of[chain[-1]])
         return chain
 
-    top_order = [q.id for q in questions if parent_of[q.id] is None]
     column_of = {leaf.id: i for i, leaf in enumerate(leaves)}
     covered: set[int] = set()
     spec_groups: list[tpl.TemplateGroup] = []
@@ -164,10 +184,8 @@ def _paper(db: Session, assessment: Assessment) -> _Paper:
         member_cols = [
             [column_of[leaf.id] for leaf in leaves if m.id in lineage(leaf.id)] for m in members
         ]
-        positions = sorted(top_order.index(top(m.id)) for m in members)
-        names = [_label(m.question_no) for m in members]
-        consecutive = len(members) > 1 and positions == list(range(positions[0], positions[0] + len(positions)))
-        label = f"{names[0]}–{names[-1]}" if consecutive else ", ".join(names)
+        # The same label the review shows (NEW-11)
+        label = group_label([m.question_no for m in members])
         spec_groups.append(tpl.TemplateGroup(label=label, choose_count=group.choose_count, members=member_cols))
         for cols in member_cols:
             for c in cols:
@@ -191,7 +209,12 @@ def _paper(db: Session, assessment: Assessment) -> _Paper:
         groups=spec_groups,
         **common,
     )
-    return _Paper(spec=spec, questions=list(leaves))
+    by_id = {q.id: q for q in questions}
+    units = []
+    for leaf in leaves:
+        root = by_id[lineage(leaf.id)[-1]]
+        units.append((root.question_no, root.group_id is not None))
+    return _Paper(spec=spec, questions=list(leaves), units=units)
 
 
 def _file_part(text: str) -> str:
@@ -268,32 +291,52 @@ def _mark(value):
     return "number", number
 
 
-def _check_identity(read: tpl.ReadTemplate, assessment: Assessment, paper: _Paper, key: str) -> None:
-    """Signature, assessment and freshness: anything wrong rejects the file whole (422)."""
+def _check_identity(read: tpl.ReadTemplate, assessment: Assessment, paper: _Paper, key: str) -> list[int]:
+    """Signature, assessment and freshness: anything wrong rejects the file whole (422).
+
+    Returns, per column of the paper (question-number order), its column in
+    the file: columns are matched by the question ids in _meta, not by
+    position, so a template downloaded while the paper was in another order
+    (before NEW-19) still uploads."""
     if not tpl.signature_ok(read, key):
         raise ParsingFailureError(BAD_SIGNATURE_MESSAGE, details={"code": "BAD_SIGNATURE"})
     if read.meta.get("assessment_id") != str(assessment.id):
         raise ParsingFailureError(OTHER_ASSESSMENT_MESSAGE, details={"code": "OTHER_ASSESSMENT"})
     stale = STALE_MARKS_ONLY_MESSAGE if workflow.is_marks_only(assessment) else STALE_MESSAGE
-    expected_ids = ",".join(c.id for c in paper.spec.columns)
-    if read.meta.get("verified_at") != paper.spec.verified_at or read.meta.get("question_ids") != expected_ids:
+    expected_ids = [c.id for c in paper.spec.columns]
+    file_ids = [x for x in (read.meta.get("question_ids") or "").split(",") if x]
+    if (
+        read.meta.get("verified_at") != paper.spec.verified_at
+        or len(file_ids) != len(expected_ids) or set(file_ids) != set(expected_ids)
+        # Sets added or removed since the download: the Set column differs
+        or [x for x in (read.meta.get("sets") or "").split(",") if x] != (paper.spec.sets if paper.spec.has_sets else [])
+    ):
         raise ParsingFailureError(stale, details={"code": "STALE_TEMPLATE"})
+    return [file_ids.index(qid) for qid in expected_ids]
 
 
 def _fmt(d: Decimal) -> str:
     return tpl.number_text(d)
 
 
-def _check_rows(read: tpl.ReadTemplate, paper: _Paper) -> dict:
-    """Every problem, with its cell. Returns the students to save and the report."""
+def _check_rows(read: tpl.ReadTemplate, paper: _Paper, positions: Optional[list[int]] = None) -> dict:
+    """Every problem, with its cell. Returns the students to save and the report.
+    `positions`: per paper column, its column in the file (from _check_identity);
+    the students' cells come back in the paper's order."""
     from openpyxl.utils import get_column_letter
 
     spec = paper.spec
+    n = len(spec.columns)
+    positions = list(range(n)) if positions is None else positions
     errors: list[dict] = []
     warnings: list[dict] = []
 
-    # Header row unchanged (the sheet is protected; this catches edits anyway)
-    expected = [*tpl.FIXED_HEADERS, *(c.label for c in spec.columns), tpl.FINAL_HEADER]
+    # Header row unchanged (the sheet is protected; this catches edits anyway),
+    # each question column labelled as the question its id in _meta is
+    file_labels: list[str] = [""] * n
+    for i, column in enumerate(spec.columns):
+        file_labels[positions[i]] = column.label
+    expected = [*spec.fixed_headers, *file_labels, tpl.FINAL_HEADER]
     for i, want in enumerate(expected):
         found = read.header[i] if i < len(read.header) else None
         if str(found or "").strip() != want:
@@ -302,8 +345,6 @@ def _check_rows(read: tpl.ReadTemplate, paper: _Paper) -> dict:
                 f"this column should be \"{want}\". Don't insert, remove or move columns.",
             ))
 
-    n = len(spec.columns)
-    attempted = [0] * n
     absent = [0] * n
     students: list[dict] = []
     seen_sap: dict[str, int] = {}
@@ -311,7 +352,7 @@ def _check_rows(read: tpl.ReadTemplate, paper: _Paper) -> dict:
     for row in read.rows:
         r = row.row
         sap = _sap_text(row.sap)
-        kinds = [_mark(v) for v in row.cells]
+        kinds = [_mark(row.cells[positions[i]] if positions[i] < len(row.cells) else None) for i in range(n)]
         has_marks = any(kind != "blank" for kind, _ in kinds)
         if sap is None and not has_marks:
             ignored += 1 if (_plain_text(row.name) or _plain_text(row.roll)) else 0
@@ -335,10 +376,10 @@ def _check_rows(read: tpl.ReadTemplate, paper: _Paper) -> dict:
         values: list[Optional[float]] = []
         cells: list[tuple[Optional[Decimal], bool]] = []
         for i, (kind, value) in enumerate(kinds):
-            ref = f"{get_column_letter(tpl.FIRST_QUESTION_COL + i)}{r}"
+            ref = f"{get_column_letter(spec.first_col + positions[i])}{r}"
             mx = spec.columns[i].max_marks
             if kind == "bad":
-                errors.append(_issue(ref, f"\"{value}\" is not a mark. Enter a number, AB (absent) or leave it blank (not attempted)."))
+                errors.append(_issue(ref, f"\"{value}\" is not a mark. Enter a number, AB (absent) or leave it blank."))
                 row_errors += 1
                 cells.append((None, False)); values.append(None)
             elif kind == "number" and value < 0:
@@ -350,7 +391,6 @@ def _check_rows(read: tpl.ReadTemplate, paper: _Paper) -> dict:
                 row_errors += 1
                 cells.append((None, False)); values.append(None)
             elif kind == "number":
-                attempted[i] += 1
                 cells.append((value, False)); values.append(float(value))
             elif kind == "absent":
                 absent[i] += 1
@@ -365,12 +405,38 @@ def _check_rows(read: tpl.ReadTemplate, paper: _Paper) -> dict:
                     f"Row {r}",
                     f"attempted {tried} of {group.label} (any {group.choose_count}); the best {group.choose_count} count.",
                 ))
+        # The student's set, required on a several-set paper (M2.5b)
+        set_label = None
+        if spec.has_sets:
+            set_label = _plain_text(row.set_label).upper() or None
+            set_ref = f"{get_column_letter(tpl.SET_COL)}{r}"
+            if set_label is None and not has_marks:
+                set_label = spec.sets[0]          # no marks at all: the primary set
+            elif set_label is None:
+                errors.append(_issue(set_ref, f"the set is missing. Write {', '.join(spec.sets)}."))
+                row_errors += 1
+            elif set_label not in spec.sets:
+                errors.append(_issue(set_ref, f"\"{set_label}\" is not a set of this paper ({', '.join(spec.sets)})."))
+                row_errors += 1
+                set_label = None
         if sap is not None and sap.isdigit():
             students.append({
                 "row": r, "sap_id": sap, "roll_no": _plain_text(row.roll) or None, "name": name,
                 "cells": cells, "final": tpl.final_score(values, spec.compulsory, spec.groups),
-                "has_errors": row_errors > 0,
+                "has_errors": row_errors > 0, "set_label": set_label,
             })
+    # Attempted per column by the engine's rule (per top-level question, M2.3c / NEW-22)
+    units = paper.units or [(c.label, False) for c in spec.columns]
+    engine_questions = [
+        engine.EngineQuestion(id=i, max_marks=c.max_marks, unit=units[i][0], optional=units[i][1])
+        for i, c in enumerate(spec.columns)
+    ]
+    rows_cells = [
+        {i: (engine.ABSENT if is_absent else value) for i, (value, is_absent) in enumerate(s["cells"])}
+        for s in students
+    ]
+    counted = engine.attempt_marks(engine_questions, rows_cells)
+    attempted = [sum(1 for v in counted[i] if v is not None) for i in range(n)]
     return {
         "errors": errors, "warnings": warnings, "students": students, "ignored_rows": ignored,
         "attempted": attempted, "absent": absent,
@@ -426,8 +492,8 @@ def upload_marks_template(
     key = _signing_key()
     read = _parse(content)
     paper = _paper(db, assessment)
-    _check_identity(read, assessment, paper, key)
-    checked = _check_rows(read, paper)
+    positions = _check_identity(read, assessment, paper, key)
+    checked = _check_rows(read, paper, positions)
 
     existing = _existing_students(db, assessment.class_id, [s["sap_id"] for s in checked["students"]])
     new_count = sum(1 for s in checked["students"] if s["sap_id"] not in existing)
@@ -445,6 +511,13 @@ def upload_marks_template(
         "warnings": checked["warnings"],
         "can_save": not checked["errors"] and bool(checked["students"]),
         "replaces_existing": existing_upload_count > 0,
+        # Students per set on a several-set paper (M2.5b)
+        "sets": (
+            {label: sum(1 for s in checked["students"] if s.get("set_label") == label) for label in paper.spec.sets}
+            if paper.spec.has_sets else None
+        ),
+        # The fill-in note differs for a no-paper card (NEW-22)
+        "marks_only": workflow.is_marks_only(assessment),
     }
     if not checked["students"] and not checked["errors"]:
         preview["errors"] = [{"cell": "", "message": "The template has no students. Fill in at least one row."}]
@@ -530,6 +603,11 @@ def _commit(
                 student.name, changed = entry["name"], True
             updated += 1 if changed else 0
         db.flush()
+        if entry.get("set_label"):
+            db.add(StudentMarkSet(
+                marks_upload_id=marks_upload.id, student_id=student.id, assessment_id=assessment.id,
+                class_id=assessment.class_id, set_label=entry["set_label"],
+            ))
         for question, (value, is_absent) in zip(questions, entry["cells"]):
             db.add(StudentMark(
                 marks_upload_id=marks_upload.id, student_id=student.id, question_id=question.id,

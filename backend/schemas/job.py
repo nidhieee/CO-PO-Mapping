@@ -22,6 +22,8 @@ class JobRead(BaseModel):
     class_id: Optional[UUID] = None
     assessment_id: Optional[UUID] = None
     replace: bool = False
+    # "add_set": another set (A / B) of the question paper (M2.5); null otherwise
+    mode: Optional[str] = None
     original_filename: str
     # The step running now; `steps` lists every step of this kind in order.
     # Steps before `step_index` are done; on success step_index == steps_total.

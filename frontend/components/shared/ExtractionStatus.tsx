@@ -3,9 +3,10 @@ import { AlertCircle, CheckCircle2, Clock, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { JobRead } from "@/services/jobs";
 
-/** Shown while a background extraction job runs: closing is safe. */
+/** Shown while a background extraction job runs: the worker keeps going
+ * when the page is left (T1.3), so leaving is safe (NEW-12). */
 export const BACKGROUND_EXTRACTION_NOTICE =
-  "You may switch tabs, but DO NOT CLOSE this tab.";
+  "You can leave this page. Extraction continues in the background.";
 
 interface ExtractionProgressProps {
   /** Icon shown inside the spinner, e.g. <FileText className="h-7 w-7 text-primary absolute" /> */

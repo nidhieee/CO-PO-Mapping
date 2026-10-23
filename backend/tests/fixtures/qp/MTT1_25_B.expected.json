@@ -1,0 +1,244 @@
+{
+  "paper": "MTT1_25_B",
+  "source": "test_qp/MTT1_25_B.pdf",
+  "total_marks": 10,
+  "course_outcomes": [
+    "CO1",
+    "CO2",
+    "CO3",
+    "CO4",
+    "CO5"
+  ],
+  "baseline_score": 100.0,
+  "questions": [
+    {
+      "question_no": "Q1",
+      "parent": null,
+      "marks": null,
+      "co_codes": [],
+      "bloom_level": null,
+      "compulsory": true,
+      "bloom_levels": []
+    },
+    {
+      "question_no": "Q1(a)",
+      "parent": "Q1",
+      "marks": null,
+      "co_codes": [],
+      "bloom_level": null,
+      "compulsory": true,
+      "bloom_levels": []
+    },
+    {
+      "question_no": "Q1(a)(i)",
+      "parent": "Q1(a)",
+      "marks": 0.5,
+      "co_codes": [
+        "CO1"
+      ],
+      "bloom_level": 2,
+      "compulsory": true,
+      "bloom_levels": [
+        1,
+        2
+      ]
+    },
+    {
+      "question_no": "Q1(a)(ii)",
+      "parent": "Q1(a)",
+      "marks": 0.5,
+      "co_codes": [
+        "CO1"
+      ],
+      "bloom_level": 2,
+      "compulsory": true,
+      "bloom_levels": [
+        1,
+        2
+      ]
+    },
+    {
+      "question_no": "Q1(a)(iii)",
+      "parent": "Q1(a)",
+      "marks": 0.5,
+      "co_codes": [
+        "CO1"
+      ],
+      "bloom_level": 3,
+      "compulsory": true,
+      "bloom_levels": [
+        3
+      ]
+    },
+    {
+      "question_no": "Q1(a)(iv)",
+      "parent": "Q1(a)",
+      "marks": 0.5,
+      "co_codes": [
+        "CO2"
+      ],
+      "bloom_level": 1,
+      "compulsory": true,
+      "bloom_levels": [
+        1
+      ]
+    },
+    {
+      "question_no": "Q1(b)",
+      "parent": "Q1",
+      "marks": null,
+      "co_codes": [],
+      "bloom_level": null,
+      "compulsory": true,
+      "bloom_levels": []
+    },
+    {
+      "question_no": "Q1(b)(i)",
+      "parent": "Q1(b)",
+      "marks": 1,
+      "co_codes": [
+        "CO1"
+      ],
+      "bloom_level": 3,
+      "compulsory": true,
+      "bloom_levels": [
+        1,
+        3
+      ]
+    },
+    {
+      "question_no": "Q1(b)(ii)",
+      "parent": "Q1(b)",
+      "marks": 1,
+      "co_codes": [
+        "CO2"
+      ],
+      "bloom_level": 3,
+      "compulsory": true,
+      "bloom_levels": [
+        2,
+        3
+      ]
+    },
+    {
+      "question_no": "Q2",
+      "parent": null,
+      "marks": null,
+      "co_codes": [],
+      "bloom_level": null,
+      "compulsory": false,
+      "bloom_levels": []
+    },
+    {
+      "question_no": "Q2(a)",
+      "parent": "Q2",
+      "marks": 1.5,
+      "co_codes": [
+        "CO1"
+      ],
+      "bloom_level": 2,
+      "compulsory": false,
+      "bloom_levels": [
+        1,
+        2
+      ]
+    },
+    {
+      "question_no": "Q2(b)",
+      "parent": "Q2",
+      "marks": 1.5,
+      "co_codes": [
+        "CO1"
+      ],
+      "bloom_level": 2,
+      "compulsory": false,
+      "bloom_levels": [
+        1,
+        2
+      ]
+    },
+    {
+      "question_no": "Q3",
+      "parent": null,
+      "marks": null,
+      "co_codes": [],
+      "bloom_level": null,
+      "compulsory": false,
+      "bloom_levels": []
+    },
+    {
+      "question_no": "Q3(a)",
+      "parent": "Q3",
+      "marks": 1.5,
+      "co_codes": [
+        "CO2"
+      ],
+      "bloom_level": 1,
+      "compulsory": false,
+      "bloom_levels": [
+        1
+      ]
+    },
+    {
+      "question_no": "Q3(b)",
+      "parent": "Q3",
+      "marks": 1.5,
+      "co_codes": [
+        "CO2"
+      ],
+      "bloom_level": 3,
+      "compulsory": false,
+      "bloom_levels": [
+        2,
+        3
+      ]
+    },
+    {
+      "question_no": "Q4",
+      "parent": null,
+      "marks": null,
+      "co_codes": [],
+      "bloom_level": null,
+      "compulsory": false,
+      "bloom_levels": []
+    },
+    {
+      "question_no": "Q4(a)",
+      "parent": "Q4",
+      "marks": 1.5,
+      "co_codes": [
+        "CO1"
+      ],
+      "bloom_level": 3,
+      "compulsory": false,
+      "bloom_levels": [
+        2,
+        3
+      ]
+    },
+    {
+      "question_no": "Q4(b)",
+      "parent": "Q4",
+      "marks": 1.5,
+      "co_codes": [
+        "CO1"
+      ],
+      "bloom_level": 3,
+      "compulsory": false,
+      "bloom_levels": [
+        2,
+        3
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "members": [
+        "Q2",
+        "Q3",
+        "Q4"
+      ],
+      "choose": 2
+    }
+  ]
+}

@@ -45,7 +45,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 import config
-from models import Document, MarksUpload, Question, Student, StudentMark, User
+from models import Document, MarksUpload, Question, Student, StudentMark, StudentMarkSet, User
 from modules.attainment.attainment_service import _get_parent_question_id
 from modules.marks.marks_normalizer import normalize_question_id
 from modules.marks.marks_service import process_marks
@@ -427,6 +427,9 @@ def _wipe_assessment_marks_and_dependents(db: Session, assessment_id: UUID) -> N
 
     for sm in list(db.scalars(select(StudentMark).where(StudentMark.assessment_id == assessment_id))):
         db.delete(sm)
+    # Each student's set (M2.5b); the foreign keys cascade too, this keeps the session in step
+    for chosen in list(db.scalars(select(StudentMarkSet).where(StudentMarkSet.assessment_id == assessment_id))):
+        db.delete(chosen)
     db.flush()
 
     # 4. Any synthetic parent questions created by previous marks uploads (B-06)

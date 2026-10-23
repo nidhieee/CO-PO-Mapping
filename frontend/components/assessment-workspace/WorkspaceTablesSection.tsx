@@ -61,8 +61,9 @@ export function WorkspaceTablesSection({ coRows, questionRows, threshold }: Work
         <div className="px-6 py-4 border-b border-border/40 bg-gray-50/80">
           <h3 className="text-lg font-semibold text-foreground">Question attainment</h3>
           <p className="text-sm text-muted-foreground">
-            Attained = at least {threshold}% of the question&apos;s marks. Blank (not attempted) and AB (absent) are
-            not attempts.
+            Attained = at least {threshold}% of the question&apos;s marks. Attempts count per question: a blank
+            part of an answered question, or a compulsory question left blank, is 0; a whole optional question left
+            blank is not attempted; absent students are left out.
           </p>
         </div>
         <div className="overflow-x-auto p-4 sm:p-6">

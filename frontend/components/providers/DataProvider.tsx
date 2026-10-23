@@ -75,6 +75,7 @@ function mapAssessment(a: AssessmentRead): Assessment {
     sourceNote: a.source_note,
     coIds: a.co_ids ?? [],
     coCodes: a.co_codes ?? [],
+    coSource: a.co_source ?? null,
   };
 }
 
@@ -301,17 +302,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return sorted;
   }, [classes, courses]);
 
-  // Sort assessments alphabetically within each class
-  const sortedAssessments = useMemo(() => {
-    const sorted: Record<string, Assessment[]> = {};
-    for (const classId in assessments) {
-      sorted[classId] = [...assessments[classId]].sort((a, b) =>
-        a.name.localeCompare(b.name)
-      );
-    }
-    return sorted;
-  }, [assessments]);
-
   // ── Course actions ──────────────────────────────────────────────
   const addCourse = useCallback(async (data: CourseFormData) => {
     const created = await coursesApi.createCourse({
@@ -474,9 +464,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       date: assessment.date || null,
     });
     const mapped = mapAssessment(created);
+    // A card added by hand comes after the others (the API's order)
     setAssessments((prev) => ({
       ...prev,
-      [classId]: [mapped, ...(prev[classId] || [])],
+      [classId]: [...(prev[classId] || []), mapped],
     }));
     await refreshCounts();
     return mapped;
@@ -556,10 +547,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const result = await assessmentsApi.createAssessmentsFromCoursePolicy(classId);
     const created = result.created.map(mapAssessment);
     if (created.length > 0) {
-      setAssessments((prev) => ({
-        ...prev,
-        [classId]: [...(prev[classId] || []), ...created],
-      }));
+      // Cards made from the course policy go before those added by hand: read
+      // the list again in the API's order (append them if that read fails)
+      try {
+        const rows = await assessmentsApi.listAssessmentsForClass(classId);
+        setAssessments((prev) => ({ ...prev, [classId]: rows.map(mapAssessment) }));
+      } catch {
+        setAssessments((prev) => ({
+          ...prev,
+          [classId]: [...(prev[classId] || []), ...created],
+        }));
+      }
     }
     await refreshCounts();
     return { created, warning: result.warning };
@@ -669,7 +667,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       value={{
         courses: sortedCourses,
         classes: sortedClasses,
-        assessments: sortedAssessments,
+        // A class's cards in the API's order (course policy order, then cards
+        // added by hand; services/card_order.py, NEW-27) — never re-sorted here
+        assessments,
         stats,
         loading,
         error,

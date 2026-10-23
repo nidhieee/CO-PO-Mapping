@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiGetFile, apiPatch, apiPost, apiUpload, saveBlob } from "./apiClient";
+import { apiDelete, apiDownload, apiGet, apiPatch, apiPost, apiUpload } from "./apiClient";
 import type { AssessmentRead } from "./assessments";
 import type { UnlockImpact, ValidationReport } from "./coursePolicies";
 
@@ -31,7 +31,12 @@ export interface MarksPreview {
   new_students: number;
   existing_students: number;
   ignored_rows: number;
+  /** Students per set on a several-set paper (M2.5b); null otherwise */
+  sets?: Record<string, number> | null;
+  /** attempted: by the engine's rule (per top-level question, M2.3c); absent: AB cells */
   questions: { label: string; max_marks: number; co: string; attempted: number; absent: number }[];
+  /** A no-paper card (one Marks column): the fill-in note differs (NEW-22) */
+  marks_only?: boolean;
   errors: MarksIssue[];
   warnings: MarksIssue[];
   /** No errors and at least one student */
@@ -42,8 +47,7 @@ export interface MarksPreview {
 
 /** Downloads the AttainX marks template for this assessment (T3.2). */
 export async function downloadMarksTemplate(assessmentId: string): Promise<void> {
-  const { blob, filename } = await apiGetFile(`/api/v1/assessments/${assessmentId}/marks-template.xlsx`);
-  saveBlob(blob, filename || "AttainX_marks_template.xlsx");
+  await apiDownload(`/api/v1/assessments/${assessmentId}/marks-template.xlsx`, "AttainX_marks_template.xlsx");
 }
 
 /** Checks a filled-in template (dry run): counts, errors with cell references, warnings. Saves nothing. */
@@ -90,10 +94,13 @@ export interface MarksGrid {
   marks_upload_id: string | null;
   questions: { id: string; question_no: string; max_marks: number }[];
   /** `marks` has one value per question, in `questions` order; null = blank
-   * (not attempted), "AB" = absent. `final` = compulsory + best k per optional group. */
+   * (counted as 0 inside an answered or compulsory question, M2.3c), "AB" = absent.
+   * `final` = compulsory + best k per optional group. */
   students: {
     id: string;
     identifier: string;
+    /** The set the student wrote (M2.5b); null on a one-set paper */
+    set_label?: string | null;
     name: string;
     roll_no?: string | null;
     marks: (number | "AB" | null)[];
@@ -102,6 +109,8 @@ export interface MarksGrid {
   /** How Final is worked out, in `questions` indexes (null for a pre-template upload) */
   final_rule?: MarksFinalRule | null;
   summary: { students: number; questions: number; skipped_rows: number; warnings: number };
+  /** The paper's set labels when it has several (M2.5b), the primary first */
+  sets?: string[];
 }
 
 export interface MarksFinalRule {
@@ -112,7 +121,7 @@ export interface MarksFinalRule {
 export type MarksGridStudent = MarksGrid["students"][number];
 export type MarkValue = number | "AB" | null;
 
-/** One corrected cell (T3.4): a number 0..max, "AB" (absent) or null (blank = not attempted). */
+/** One corrected cell (T3.4): a number 0..max, "AB" (absent) or null (blank). */
 export interface MarksCellEdit {
   student_id: string;
   question_id: string;
@@ -134,7 +143,7 @@ export function editMarksCells(assessmentId: string, cells: MarksCellEdit[]): Pr
 export function updateMarksStudent(
   assessmentId: string,
   studentId: string,
-  fields: { roll_no?: string | null; name?: string }
+  fields: { roll_no?: string | null; name?: string; set_label?: string }
 ): Promise<MarksGrid> {
   return apiPatch<MarksGrid>(`/api/v1/assessments/${assessmentId}/students/${studentId}`, fields);
 }
@@ -142,7 +151,7 @@ export function updateMarksStudent(
 /** Adds a student missing from the sheet (SAP ID unique in the class); every column starts blank. */
 export function addMarksStudent(
   assessmentId: string,
-  data: { sap_id: string; roll_no?: string | null; name: string }
+  data: { sap_id: string; roll_no?: string | null; name: string; set_label?: string }
 ): Promise<MarksGrid> {
   return apiPost<MarksGrid>(`${marks(assessmentId)}/students`, data);
 }

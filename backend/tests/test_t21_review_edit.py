@@ -515,11 +515,13 @@ def test_edited_question_is_manual_and_keeps_the_extracted_value(client: TestCli
 
 
 def test_reorder_questions(client: TestClient, db_session: Session, ws):
+    """Old clients' reorder (NEW-19): stored and audited, but the paper is
+    still listed in number order."""
     url = f"{API}/assessments/{ws.aid}/questions/reorder"
     reordered = client.put(url, json={"question_ids": [ws.q["Q2"], ws.q["Q1"]]})
     assert reordered.status_code == 200, reordered.text
-    assert [q["question_no"] for q in reordered.json()] == ["Q2", "Q1"]
-    assert [q["question_no"] for q in client.get(f"{API}/assessments/{ws.aid}/questions").json()] == ["Q2", "Q1"]
+    assert [q["question_no"] for q in reordered.json()] == ["Q1", "Q2"]
+    assert [q["question_no"] for q in client.get(f"{API}/assessments/{ws.aid}/questions").json()] == ["Q1", "Q2"]
 
     assert client.put(url, json={"question_ids": [ws.q["Q2"]]}).status_code == 422
     assert client.put(url, json={"question_ids": [ws.q["Q2"], ws.q["Q2"]]}).status_code == 422
@@ -591,9 +593,10 @@ def test_group_rules_and_total(client: TestClient, db_session: Session, ws):
     assert client.get(f"{base}/question-groups").json() == []
 
     summaries = [e.summary for e in _entries(db_session, "qp.edit", ws.aid)]
-    assert "Added optional group Q2 or Q3 (any 1 of 2)" in summaries
-    assert "Edited optional group Q2 or Q3 (choose_count, question_ids)" in summaries
-    assert summaries[-1] == "Deleted optional group Q2 or Q3"
+    # The label follows the members (NEW-11): the typed "Q2 or Q3" is ignored
+    assert "Added optional group Q2–Q3 (any 1 of 2)" in summaries
+    assert "Edited optional group Q2–Q3 (label, choose_count, question_ids)" in summaries
+    assert summaries[-1] == "Deleted optional group Q1–Q2"
 
 
 def test_deleting_the_question_paper_deletes_its_groups(client: TestClient, db_session: Session, ws):
@@ -710,7 +713,7 @@ def test_a_verified_question_paper_is_locked(client: TestClient, db_session: Ses
     questions = client.get(f"{base}/questions").json()
     assert [q["question_no"] for q in questions] == ["Q1", "Q2"]
     assert questions[0]["question_text"] != "Changed"
-    assert client.get(f"{base}/question-groups").json()[0]["label"] == "A"
+    assert client.get(f"{base}/question-groups").json()[0]["label"] == "Q1–Q2"
     assert len(_entries(db_session, "qp.edit", ws.aid)) == edits_before
     # Reading and checking still work
     assert client.get(f"{base}/questions/validate").status_code == 200
@@ -808,12 +811,12 @@ def test_other_faculty_get_404_on_every_endpoint(client: TestClient, client_for,
         ("patch", f"{API}/assessments/{ws.aid}/question-groups/{group['id']}", {"label": "B"}),
         ("delete", f"{API}/assessments/{ws.aid}/question-groups/{group['id']}", None),
     ]
-    entries_before = db_session.query(AuditLog).count()
+    entries_before = db_session.query(AuditLog).filter(AuditLog.class_id == ws.cls.id).count()
     for method, url, body in requests:
         response = getattr(other, method)(url, **({"json": body} if body is not None else {}))
         assert response.status_code == 404, f"{method.upper()} {url}: {response.status_code} {response.text}"
     db_session.expire_all()
-    assert db_session.query(AuditLog).count() == entries_before
+    assert db_session.query(AuditLog).filter(AuditLog.class_id == ws.cls.id).count() == entries_before
     assert client_for(None).patch(requests[0][1], json={"regulation": "R"}).status_code == 401
 
 

@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from schemas.common import JsonDecimal, reject_null
+from services.question_numbers import outcome_sort_key
 
 
 class CourseOutcomeRead(BaseModel):
@@ -67,6 +68,26 @@ class SchemeRowView(BaseModel):
     note: Optional[str] = None
 
 
+class AssessmentCoMapEntry(BaseModel):
+    """One row of the course policy's "Assessments and Mapping to Course
+    Outcomes" table (M2.4): the component as written, the scheme row and the
+    card it matched (None when it matched none), the COs it ticks."""
+
+    component: str
+    scheme_index: Optional[int] = None
+    card: Optional[str] = None
+    co_codes: list[str] = []
+    provenance: Optional[dict[str, Any]] = None
+
+
+class SchemeCardView(BaseModel):
+    """A card the assessment scheme makes: a row of the review's CO grid."""
+
+    name: str
+    scheme_index: int
+    type: Optional[str] = None
+
+
 class CoursePolicyRead(BaseModel):
     """The persisted, normalized view of a Course Policy — fetchable
     without re-running AI extraction."""
@@ -90,6 +111,10 @@ class CoursePolicyRead(BaseModel):
     # One entry per assessment_scheme row: how it reads as assessment cards
     # (type, total_marks, scaled_marks, cards, is_total, note). Read-only.
     assessment_scheme_rows: list[SchemeRowView] = []
+    # The CO x assessment table (M2.4); None when the course policy has none
+    assessment_co_map: Optional[list[AssessmentCoMapEntry]] = None
+    # The cards the scheme makes, for the "COs tested by each assessment" grid
+    assessment_cards: list[SchemeCardView] = []
     assessment_warning: Optional[str] = None
     academic_year_updated: Optional[str] = None
     duplicate_code_warning: Optional[str] = None
@@ -107,6 +132,12 @@ class CoursePolicyRead(BaseModel):
     program_outcomes: list[ProgramOutcomeRead] = []
     program_specific_outcomes: list[ProgramSpecificOutcomeRead] = []
     co_po_mappings: list[COPOMappingRead] = []
+
+    @field_validator("program_outcomes", "program_specific_outcomes", mode="after")
+    @classmethod
+    def _by_number(cls, items: list) -> list:
+        """PO1, PO2 … PO10, not the stored (extraction) order (NEW-17)."""
+        return sorted(items, key=lambda o: outcome_sort_key(o.code))
 
 
 class CoursePolicySummary(BaseModel):
@@ -129,6 +160,19 @@ class CoursePolicySummary(BaseModel):
 
 
 # ── Review edits (T2.1) ─────────────────────────────────────────────────────
+
+class AssessmentCoMapRow(BaseModel):
+    component: str = Field(..., min_length=1, max_length=200)
+    scheme_index: Optional[int] = Field(None, ge=0)
+    card: Optional[str] = Field(None, max_length=200)
+    co_codes: list[str] = Field(default_factory=list, max_length=100)
+
+
+class AssessmentCoMapUpdate(BaseModel):
+    """The whole CO x assessment table (M2.4): one row per component."""
+
+    entries: list[AssessmentCoMapRow] = Field(default_factory=list, max_length=200)
+
 
 class CoursePolicyUpdate(BaseModel):
     """PATCH of the policy's details: only the fields sent change; null
@@ -194,6 +238,8 @@ class SchemeItemCreate(BaseModel):
     type: Optional[str] = Field(None, max_length=50)
     weightage: str = Field("", max_length=255)
     rules: str = Field("", max_length=2000)
+    # The group heading of the scheme table ("Class Tests", "Term-work"), M3.4
+    group: str = Field("", max_length=100)
 
 
 class SchemeItemUpdate(BaseModel):
@@ -201,5 +247,6 @@ class SchemeItemUpdate(BaseModel):
     type: Optional[str] = Field(None, max_length=50)
     weightage: Optional[str] = Field(None, max_length=255)
     rules: Optional[str] = Field(None, max_length=2000)
+    group: Optional[str] = Field(None, max_length=100)
 
     _not_null = field_validator("assessment_type")(reject_null)

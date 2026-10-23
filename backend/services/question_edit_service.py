@@ -21,6 +21,14 @@ course policy -> 422. An optional group needs at least two questions and
 questions only (DEC-68). A question with sub-parts is scored through them
 (DEC-67): it takes no CO tag (422), and gaining a sub-part removes its own.
 
+Questions are always read in question-number order (NEW-19, DEC-106).
+The up / down arrows (`move_question`) swap a question's NUMBER with its
+neighbouring sibling's (same parent): moving Q3 up renames Q3 -> Q2 and
+Q2 -> Q3, sub-parts included; marks, CO tags and groups stay with the
+question (they are keyed by id).
+An optional group's label is not typed: it is always worked out from its
+members ("Q2–Q4", "Q2, Q4"; NEW-11).
+
 Adding or deleting a question, or changing its marks, is refused (409)
 while marks are uploaded for the assessment or a calculation uses its
 questions: those rows are tied to the questions as they are.
@@ -48,10 +56,11 @@ from models import (
 from modules.marks.marks_normalizer import normalize_question_id
 from services import audit, provenance, review_validation
 from services.assessment_service import get_assessment
-from services.question_service import require_qp_unlocked
+from services.question_numbers import group_label, question_path, sort_questions
+from services.question_service import require_qp_unlocked, resort_display_order
 from services.errors import ConflictError, InvalidInputError, NotFoundError
 
-QUESTION_FIELDS = ("question_no", "question_text", "max_marks", "section", "parent_question_id")
+QUESTION_FIELDS = ("question_no", "question_text", "max_marks", "section", "parent_question_id", "bloom_levels")
 
 
 # ── Shared steps ────────────────────────────────────────────────────────────
@@ -176,10 +185,9 @@ def create_question(db: Session, user: User, assessment_id: UUID, data: dict) ->
     _check_number_free(db, assessment.id, question_no)
     _check_parent(db, assessment, None, data.get("parent_question_id"))
 
-    display_order = data.get("display_order")
-    if display_order is None:
-        last = db.scalar(select(func.max(Question.display_order)).where(Question.assessment_id == assessment.id))
-        display_order = 0 if last is None else last + 1
+    # Placed at the end, then the paper is put back in number order (NEW-13)
+    last = db.scalar(select(func.max(Question.display_order)).where(Question.assessment_id == assessment.id))
+    display_order = 0 if last is None else last + 1
 
     question = Question(
         assessment_id=assessment.id, class_id=assessment.class_id,
@@ -190,6 +198,7 @@ def create_question(db: Session, user: User, assessment_id: UUID, data: dict) ->
     )
     db.add(question)
     db.flush()
+    resort_display_order(db, assessment.id)
     after = {"question_id": question.id, "question_no": question_no, "max_marks": question.max_marks}
     cleared = _clear_parent_tags(db, question.parent_question_id)
     if cleared:
@@ -226,6 +235,8 @@ def update_question(db: Session, user: User, assessment_id: UUID, question_id: U
         setattr(question, key, value)
     question.provenance = provenance.after_edit(question.provenance, original, user)
     db.flush()
+    if "question_no" in after:
+        resort_display_order(db, assessment.id)
     cleared = _clear_parent_tags(db, after.get("parent_question_id"))
     _record_edit(
         db, user, assessment,
@@ -252,9 +263,111 @@ def delete_question(db: Session, user: User, assessment_id: UUID, question_id: U
     _record_edit(db, user, assessment, before=snapshot, after=None, summary=f"Deleted question {snapshot['question_no']}")
 
 
+def _renamed(question_no: str, old_prefix: str, new_prefix: str) -> str:
+    """A sub-part's number under its renamed top: ("Q3(a)", "Q3", "Q2") ->
+    "Q2(a)". Written the paper's way when the number starts with the old
+    one, else rebuilt from the levels ("Q" + "2" + "(a)")."""
+    old_path, new_path, path = question_path(old_prefix), question_path(new_prefix), question_path(question_no)
+    if question_no.startswith(old_prefix) and old_path and path and path[: len(old_path)] == old_path:
+        return new_prefix + question_no[len(old_prefix):]
+    if old_path and new_path and path and path[: len(old_path)] == old_path:
+        return "Q" + "".join(new_path + path[len(old_path):])
+    return question_no
+
+
+def move_question(db: Session, user: User, assessment_id: UUID, question_id: UUID, direction: str) -> list[Question]:
+    """The up / down arrows (NEW-19, DEC-106): swaps the question's number
+    with its previous / next sibling's (same parent, question-number order),
+    each one's sub-parts renamed with it (Q3(a) -> Q2(a)). Marks, CO tags
+    and groups are keyed by question id, so they follow the question. Same
+    lock as editing a number (a verified paper: 409). One transaction, one
+    qp.edit entry. Returns the paper in question-number order."""
+    assessment = _editable_assessment(db, user, assessment_id)
+    question = _question(db, assessment, question_id)
+    if direction not in ("up", "down"):
+        raise InvalidInputError("direction must be \"up\" or \"down\".")
+    questions = sort_questions(db.scalars(select(Question).where(Question.assessment_id == assessment.id)))
+    siblings = [q for q in questions if q.parent_question_id == question.parent_question_id]
+    index = next(i for i, q in enumerate(siblings) if q.id == question.id)
+    other_index = index - 1 if direction == "up" else index + 1
+    if not 0 <= other_index < len(siblings):
+        raise InvalidInputError(
+            f"{question.question_no} is already the {'first' if direction == 'up' else 'last'} at its level."
+        )
+    other = siblings[other_index]
+
+    children: dict[UUID, list[Question]] = {}
+    for q in questions:
+        if q.parent_question_id is not None:
+            children.setdefault(q.parent_question_id, []).append(q)
+
+    def tree(root: Question) -> list[Question]:
+        out, stack, seen = [], [root], set()
+        while stack:
+            q = stack.pop()
+            if q.id in seen:
+                continue
+            seen.add(q.id)
+            out.append(q)
+            stack.extend(children.get(q.id) or [])
+        return out
+
+    a_no, b_no = question.question_no, other.question_no
+    new_no: dict[UUID, str] = {}
+    for q in tree(question):
+        new_no[q.id] = _renamed(q.question_no, a_no, b_no)
+    for q in tree(other):
+        new_no[q.id] = _renamed(q.question_no, b_no, a_no)
+    # The new numbers must still be unique in the paper
+    final = {q.id: new_no.get(q.id, q.question_no) for q in questions}
+    keys: dict[str, str] = {}
+    for qid, no in final.items():
+        key = _number_key(no)
+        if key in keys:
+            raise ConflictError(f"Swapping would give two questions the number {no}.")
+        keys[key] = no
+
+    by_id = {q.id: q for q in questions}
+    changed = {qid: no for qid, no in new_no.items() if by_id[qid].question_no != no}
+    if not changed:
+        return questions
+    before = {str(qid): by_id[qid].question_no for qid in changed}
+    # Temporary numbers first: (assessment_id, question_no) is unique
+    for i, qid in enumerate(changed):
+        by_id[qid].question_no = f"__swap_{i}_{qid}"[:50]
+    db.flush()
+    for qid, no in changed.items():
+        q = by_id[qid]
+        q.provenance = provenance.after_edit(q.provenance, {**_snapshot_basic(q), "question_no": before[str(qid)]}, user)
+        q.question_no = no
+    db.flush()
+    resort_display_order(db, assessment.id)
+    # A group's stored label follows its members' numbers (NEW-11)
+    for group in db.scalars(select(QuestionGroup).where(QuestionGroup.assessment_id == assessment.id)):
+        label = group_label([q.question_no for q in _members(db, group.id)])
+        if label and label != group.label:
+            group.label = label
+    _record_edit(
+        db, user, assessment,
+        before={"question_nos": before},
+        after={"question_nos": {str(qid): no for qid, no in changed.items()}},
+        summary=f"Moved {a_no} {direction}: {a_no} and {b_no} swapped numbers",
+    )
+    return review_validation.load_question_paper(db, assessment.id)[0]
+
+
+def _snapshot_basic(question: Question) -> dict:
+    return {
+        "question_no": question.question_no, "text": question.question_text,
+        "marks": float(question.max_marks) if question.max_marks is not None else None,
+    }
+
+
 def reorder_questions(db: Session, user: User, assessment_id: UUID, question_ids: list[UUID]) -> list[Question]:
-    """Sets display_order from the position in `question_ids`, which must
-    list every question of the paper exactly once."""
+    """Old clients only: sets the stored display_order from the position in
+    `question_ids` (every question exactly once). Questions are read in
+    question-number order (NEW-19), so this no longer changes what anyone
+    sees; the arrows use `move_question`."""
     assessment = _editable_assessment(db, user, assessment_id)
     questions = {q.id: q for q in db.scalars(select(Question).where(Question.assessment_id == assessment.id))}
     if len(question_ids) != len(set(question_ids)) or set(question_ids) != set(questions):
@@ -326,9 +439,7 @@ def _group(db: Session, assessment: Assessment, group_id: UUID) -> QuestionGroup
 
 
 def _members(db: Session, group_id: UUID) -> list[Question]:
-    return list(db.scalars(
-        select(Question).where(Question.group_id == group_id).order_by(Question.display_order)
-    ))
+    return sort_questions(db.scalars(select(Question).where(Question.group_id == group_id)))
 
 
 def _check_rule(choose_count: int, member_count: int) -> None:
@@ -363,9 +474,12 @@ def _questions_for_group(
 
 
 def group_read(db: Session, group: QuestionGroup) -> dict:
+    """The label is worked out from the members as they are now (NEW-11), so
+    a group saved with a typed or extracted label reads right too."""
     members = _members(db, group.id)
     return {
-        "id": group.id, "assessment_id": group.assessment_id, "label": group.label,
+        "id": group.id, "assessment_id": group.assessment_id,
+        "label": group_label([q.question_no for q in members]) or group.label,
         "choose_count": group.choose_count, "question_ids": [q.id for q in members],
         "question_nos": [q.question_no for q in members],
     }
@@ -383,7 +497,10 @@ def create_group(db: Session, user: User, assessment_id: UUID, data: dict) -> di
     assessment = _editable_assessment(db, user, assessment_id)
     questions = _questions_for_group(db, assessment, data["question_ids"], None)
     _check_rule(data["choose_count"], len(questions))
-    group = QuestionGroup(assessment_id=assessment.id, label=data["label"].strip(), choose_count=data["choose_count"])
+    group = QuestionGroup(
+        assessment_id=assessment.id, label=group_label([q.question_no for q in questions]),
+        choose_count=data["choose_count"],
+    )
     db.add(group)
     db.flush()
     for q in questions:
@@ -406,7 +523,7 @@ def update_group(db: Session, user: User, assessment_id: UUID, group_id: UUID, f
     if fields.get("question_ids") is not None:
         members = _questions_for_group(db, assessment, fields["question_ids"], group.id)
     choose_count = fields.get("choose_count") if fields.get("choose_count") is not None else group.choose_count
-    label = fields["label"].strip() if fields.get("label") is not None else group.label
+    label = group_label([q.question_no for q in members])
     _check_rule(choose_count, len(members))
 
     before, after = {}, {}
@@ -419,7 +536,7 @@ def update_group(db: Session, user: User, assessment_id: UUID, group_id: UUID, f
     if not after:
         return group_read(db, group)
 
-    old_label = group.label
+    old_label = group_label([q.question_no for q in current]) or group.label
     group.label, group.choose_count = label, choose_count
     keep = {q.id for q in members}
     for q in current:
@@ -441,10 +558,11 @@ def delete_group(db: Session, user: User, assessment_id: UUID, group_id: UUID) -
     assessment = _editable_assessment(db, user, assessment_id)
     group = _group(db, assessment, group_id)
     members = _members(db, group.id)
+    label = group_label([q.question_no for q in members]) or group.label
     for q in members:
         q.group_id = None
     db.flush()
-    snapshot = {"group_id": group.id, "label": group.label, "choose_count": group.choose_count,
+    snapshot = {"group_id": group.id, "label": label, "choose_count": group.choose_count,
                 "question_ids": [q.id for q in members]}
     db.delete(group)
     db.flush()
@@ -471,8 +589,6 @@ def suggest_groups(db: Session, user: User, assessment_id: UUID) -> list[dict]:
     the same label make one suggestion when there are at least two; a set of
     questions is suggested once, and not while any of them is in a group.
     """
-    from services.question_service import question_path
-
     get_assessment(db, user, assessment_id)
     questions, _ = review_validation.load_question_paper(db, assessment_id)
     children: dict[UUID, list[Question]] = {}
@@ -511,6 +627,7 @@ def suggest_groups(db: Session, user: User, assessment_id: UUID) -> list[dict]:
             continue
         seen_sets.add(ids)
         suggestions.append({
+            "label": group_label([q.question_no for q in members]),
             "choice_group": labels[key],
             "question_ids": [q.id for q in members],
             "question_nos": [q.question_no for q in members],
