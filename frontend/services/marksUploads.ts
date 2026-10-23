@@ -1,4 +1,4 @@
-import { apiDelete, apiGet, apiGetFile, apiPatch, apiPost, apiUpload, saveBlob } from "./apiClient";
+import { apiDelete, apiDownload, apiGet, apiPatch, apiPost, apiUpload } from "./apiClient";
 import type { AssessmentRead } from "./assessments";
 import type { UnlockImpact, ValidationReport } from "./coursePolicies";
 
@@ -47,8 +47,7 @@ export interface MarksPreview {
 
 /** Downloads the AttainX marks template for this assessment (T3.2). */
 export async function downloadMarksTemplate(assessmentId: string): Promise<void> {
-  const { blob, filename } = await apiGetFile(`/api/v1/assessments/${assessmentId}/marks-template.xlsx`);
-  saveBlob(blob, filename || "AttainX_marks_template.xlsx");
+  await apiDownload(`/api/v1/assessments/${assessmentId}/marks-template.xlsx`, "AttainX_marks_template.xlsx");
 }
 
 /** Checks a filled-in template (dry run): counts, errors with cell references, warnings. Saves nothing. */

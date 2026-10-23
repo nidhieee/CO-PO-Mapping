@@ -107,6 +107,17 @@ Manav owns extraction, attainment accuracy, testing and hardening. Nidhi's track
 - [x] ICA and TEE never count in attainment (checked by the script)
 - Done when: all three give the same numbers, one engine remains, NEW-08 and B-06 are DONE.
 
+**M2.7a Class report download 404** · DONE (2026-10-23) · NEW-25
+- [x] Every download through `apiClient.apiDownload` (API base URL + token); class report, per-assessment report, marks template
+- [x] Backend download route pinned by tests (xlsx, file name, owner / admin, 401 without a token)
+- Done when: "Generate class report" saves the workbook from the class dashboard.
+
+**M2.7b Class report final format (sheets + design)** · DONE (2026-10-23) · NEW-26
+- [x] Details sheets scroll: freeze only rows 1–2 (NEW-26)
+- [x] Consolidated table: each card's block in its own colour (template green, yellow, orange, blue, grey)
+- [x] Overall CO table + charts "CO Attainment" and "CO Attainment through Direct Access Tool" on CO Attainment Analysis
+- Done when: the class workbook matches the agreed format.
+
 **Phase 2 end: full suite run by Manav** · TODO
 - [ ] `python -m pytest` (whole suite) on the migrated database before Phase 3
 
@@ -257,6 +268,8 @@ Re-run the benchmarks after every change; accuracy may not drop.
 | 2026-10-22 | M2.5b | Per-student set (DEC-112): engine v4, `student_mark_sets` (migration e2b7c5a9f413, not applied), template Set column, review grid / Add student set, set CO tags editable, both workbooks per-set COUNTIFS / SUMIFS, verify script rule + set check | Agent |
 | 2026-10-22 | M3.4 | CP scheme table read by code (DEC-113; P0-7, NEW-18): scheme_table.py, groups, Category column, CP bench + scorer + replay test; bench recordings pending (Ollama not running) | Agent |
 | 2026-10-22 | M3.5 | POs and CO-PO mapping read by code (DEC-114): po_text.py, mapping_table.py, legend normalised with review warnings; DM 124 s / 100%, SQA 82 s / 97.1% | Agent |
+| 2026-10-23 | M2.7a | NEW-25: class report download through `apiClient.apiDownload` (base URL + token); all downloads moved to it | Agent |
+| 2026-10-23 | M2.7b | Class workbook: Details freeze `A3` (NEW-26), coloured card blocks, overall CO table + 2 charts | Agent |
 | 2026-10-22 | M3.1 (tooling) | QP bench, expected files, shared scorer, replay test with P0 xfails; recordings pending | Agent |
 | 2026-10-22 | M3.2 + M3.3 | Prompt (headings, no CO1 example), deterministic post-pass (numbering, tags, choice rule), BL levels + migration d9a4f7c2e815, group created from the stated rule; replay A and B 100% | Agent |
 | 2026-10-22 | M3.2 follow-up | Leaves-only QP prompt (headings from the post-pass), OLLAMA_TIMEOUT_SECONDS with honest timeout messages; bench A 157.5 s / 100%, B 177.0 s / 100% (recorded) | Agent |

@@ -51,6 +51,7 @@ from io import BytesIO
 from typing import Any, Optional
 
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.cell import quote_sheetname
@@ -89,6 +90,17 @@ HEADER_FILL = PatternFill(start_color="D9EAD3", end_color="D9EAD3", fill_type="s
 LOW_FILL = PatternFill(start_color="FFFF00", end_color="FFFF00", fill_type="solid")
 MED_FILL = PatternFill(start_color="548235", end_color="548235", fill_type="solid")
 HIGH_FILL = PatternFill(start_color="9DC3E6", end_color="9DC3E6", fill_type="solid")
+
+# The consolidated table's blocks, one colour per card in this order, cycling
+# (M2.7b): the DLD template's green (Test 1), yellow (Test 2), orange
+# (Assignment), blue (Lab work) and grey (Implementation: theme lt2 E7E6E6
+# darker 10%)
+BLOCK_COLOURS = ("92D050", "FFFF00", "FFC000", "00B0F0", "D0CECE")
+BLOCK_FILLS = tuple(PatternFill(start_color=c, end_color=c, fill_type="solid") for c in BLOCK_COLOURS)
+# The overall CO table's % cells: the template's accent1 lighter 40%
+OVERALL_FILL = PatternFill(start_color="9DC3E6", end_color="9DC3E6", fill_type="solid")
+# The template charts' series colours (theme accents 1-6)
+CHART_COLOURS = ("5B9BD5", "ED7D31", "A5A5A5", "FFC000", "4472C4", "70AD47")
 
 THIN = Side(style="thin", color="CBD5E1")
 THIN_BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
@@ -615,7 +627,10 @@ def _write_assessment_details_grades(
     for j in range(n_q):
         ws.column_dimensions[q_col_letters[j]].width = max(10, len(questions[j].get("label", "")) + 3)
     ws.column_dimensions[total_col_letter].width = 12
-    ws.freeze_panes = ws.cell(data_start_row, qc)
+    # Only the assessment name and the question table's header stay put: a
+    # freeze below the question list was taller than the window, so the
+    # sheet could not scroll (NEW-26)
+    ws.freeze_panes = "A3"
 
     return {
         "assessment_id": assessment.get("id"),
@@ -634,6 +649,17 @@ def _write_assessment_details_grades(
 # ══════════════════════════════════════════════════════════════════
 # SHEET 5: CO Attainment Analysis (Consolidated Sheet)
 # ══════════════════════════════════════════════════════════════════
+
+def _chart_look(chart: BarChart) -> None:
+    """The template charts' look: 15 x 8 cm, axes shown, no gridline clutter
+    beyond the value axis (M2.7b)."""
+    chart.width = 15
+    chart.height = 8
+    chart.style = 2
+    chart.x_axis.delete = False
+    chart.y_axis.delete = False
+    chart.gapWidth = 150
+
 
 def _write_co_attainment_analysis(
     wb: Workbook,
@@ -658,22 +684,28 @@ def _write_co_attainment_analysis(
 
     col = 3
     q_col_map: list[dict] = []
+    block = 0
 
     for asm, s_info in zip(assessments, sheet_info):
         qs = s_info["questions"]
         n_q = len(qs)
         if n_q == 0:
             continue
+        # Each card's block of columns in its own colour (M2.7b)
+        block_fill = BLOCK_FILLS[block % len(BLOCK_FILLS)]
+        block += 1
         ws.merge_cells(start_row=1, start_column=col, end_row=1, end_column=col + n_q - 1)
-        _cell(ws, 1, col, asm.get("name", ""), font=LABEL_FONT, fill=LABEL_FILL)
+        # The merged header shows its top-left cell's fill across the block
+        _cell(ws, 1, col, asm.get("name", ""), font=LABEL_FONT, fill=block_fill)
 
         for j, q in enumerate(qs):
             cur_col = col + j
             co_tags = ", ".join(q.get("co_codes") or [])
-            _cell(ws, 2, cur_col, co_tags, font=NORMAL_FONT, fill=VALUE_FILL)
-            _cell(ws, 3, cur_col, float(q.get("max_marks", 0)), font=NORMAL_FONT, fill=VALUE_FILL)
-            _cell(ws, 4, cur_col, q.get("label", f"Q{j+1}"), font=LABEL_FONT, fill=LABEL_FILL)
+            _cell(ws, 2, cur_col, co_tags, font=NORMAL_FONT, fill=block_fill)
+            _cell(ws, 3, cur_col, float(q.get("max_marks", 0)), font=NORMAL_FONT, fill=block_fill)
+            _cell(ws, 4, cur_col, q.get("label", f"Q{j+1}"), font=LABEL_FONT, fill=block_fill)
             q_col_map.append({
+                "fill": block_fill,
                 "col_idx": cur_col,
                 "col_letter": get_column_letter(cur_col),
                 "sheet_title": s_info["sheet_title"],
@@ -702,14 +734,14 @@ def _write_co_attainment_analysis(
                 f'=IFERROR(INDEX({s_title}!${s_col}${d_start}:${s_col}${d_end},'
                 f'MATCH($A{r},{s_title}!$A${d_start}:$A${d_end},0)),"")'
             )
-            _cell(ws, r, q_entry["col_idx"], formula, font=NORMAL_FONT, fill=VALUE_FILL)
+            _cell(ws, r, q_entry["col_idx"], formula, font=NORMAL_FONT, fill=q_entry["fill"])
 
     data_end_row = data_start_row + max(len(all_students), 1) - 1
     if not all_students:
         _cell(ws, data_start_row, 1, "", font=NORMAL_FONT, fill=VALUE_FILL)
         _cell(ws, data_start_row, 2, "", font=NORMAL_FONT, fill=VALUE_FILL)
         for q_entry in q_col_map:
-            _cell(ws, data_start_row, q_entry["col_idx"], "", font=NORMAL_FONT, fill=VALUE_FILL)
+            _cell(ws, data_start_row, q_entry["col_idx"], "", font=NORMAL_FONT, fill=q_entry["fill"])
         data_end_row = data_start_row
 
     row = data_end_row + 1
@@ -860,6 +892,64 @@ def _write_co_attainment_analysis(
         # Where the PSO rows would be (NEW-17)
         _cell(ws, row, 1, NO_PSOS_NOTE, font=NORMAL_FONT, align=LEFT_ALIGN, border=None)
         row += 1
+
+    # ══════════════════════════════════════════════════════════════════
+    # TABLE: overall CO attainment + 2 charts (M2.7b), after the last
+    # table so nothing above moves: CO | its "Weighted average % Attainment"
+    # cell of the ICA table (a formula; blank when no card tests the CO)
+    # ══════════════════════════════════════════════════════════════════
+    row += 2
+    r_overall_header = row
+    _cell(ws, r_overall_header, 1, "Course Outcome", font=TABLE_HEADER_FONT, fill=TABLE_HEADER_FILL, align=LEFT_ALIGN)
+    _cell(ws, r_overall_header, 2, "CO Attainment %", font=TABLE_HEADER_FONT, fill=TABLE_HEADER_FILL)
+    row += 1
+    r_overall_first = row
+    for co in course_outcomes:
+        co_code = co.get("code", "")
+        c_let = get_column_letter(co_col_indices[co_code])
+        _cell(ws, row, 1, co_code, font=NORMAL_FONT, align=LEFT_ALIGN)
+        _cell(ws, row, 2, f"={c_let}${r_final_co}", font=NORMAL_FONT,
+              fill=OVERALL_FILL, number_format=PCT_FORMAT)
+        row += 1
+    r_overall_last = max(row - 1, r_overall_first)
+
+    if course_outcomes:
+        # Chart 1: the overall CO % (live references), right of the table
+        overall = BarChart()
+        overall.type = "col"
+        overall.title = "CO Attainment"
+        overall.y_axis.scaling.min = 0
+        overall.y_axis.scaling.max = 100
+        overall.y_axis.title = "% Attainment"
+        overall.legend = None
+        overall.add_data(Reference(ws, min_col=2, min_row=r_overall_first, max_row=r_overall_last))
+        overall.set_categories(Reference(ws, min_col=1, min_row=r_overall_first, max_row=r_overall_last))
+        overall.series[0].graphicalProperties.solidFill = CHART_COLOURS[0]
+        overall.series[0].graphicalProperties.line.solidFill = CHART_COLOURS[0]
+        _chart_look(overall)
+        ws.add_chart(overall, f"D{r_overall_header}")
+
+        # Chart 2: each card's CO % from the ICA table, one series per CO, below chart 1
+        direct = BarChart()
+        direct.type = "col"
+        direct.grouping = "clustered"
+        direct.title = "CO Attainment through Direct Access Tool"
+        direct.y_axis.scaling.min = 0
+        direct.y_axis.scaling.max = 120
+        direct.y_axis.title = "% Attainment"
+        direct.legend.position = "b"
+        last_co_idx = 2 + len(course_outcomes)
+        direct.add_data(
+            Reference(ws, min_col=3, max_col=last_co_idx, min_row=r_direct_header, max_row=r_asm_end),
+            titles_from_data=True,
+        )
+        direct.set_categories(Reference(ws, min_col=1, min_row=r_asm_start, max_row=r_asm_end))
+        for k, series in enumerate(direct.series):
+            colour = CHART_COLOURS[k % len(CHART_COLOURS)]
+            series.graphicalProperties.solidFill = colour
+            series.graphicalProperties.line.solidFill = colour
+        _chart_look(direct)
+        ws.add_chart(direct, f"D{r_overall_header + 17}")
 
     ws.column_dimensions["A"].width = 24
     ws.column_dimensions["B"].width = 30

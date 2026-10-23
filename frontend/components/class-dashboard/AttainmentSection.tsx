@@ -15,7 +15,7 @@ import {
   type ClassCOAttainment,
   type ClassOutcomeAttainment,
 } from "@/services/attainment";
-import { downloadClassReportBlob, generateClassReport } from "@/services/classes";
+import { downloadClassReport, generateClassReport } from "@/services/classes";
 
 const WEIGHT_SOURCE: Record<string, string> = {
   course_policy: "marks in the course policy",
@@ -92,7 +92,14 @@ function OutcomeChip({ outcome }: { outcome: ClassOutcomeAttainment }) {
  * assessments generated so far, reloaded whenever a result may have changed
  * (DataProvider's `attainmentVersion`).
  */
-export function AttainmentSection({ classId }: { classId: string }) {
+export function AttainmentSection({
+  classId,
+  reportFileName = "AttainX_Class_Report.xlsx",
+}: {
+  classId: string;
+  /** Used when the backend sends no file name: AttainX_<course code>_<class abbreviation>_Class_Report.xlsx */
+  reportFileName?: string;
+}) {
   const { attainmentVersion } = useData();
   const [data, setData] = useState<ClassAttainmentRead | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -126,15 +133,7 @@ export function AttainmentSection({ classId }: { classId: string }) {
     setReportError(null);
     try {
       await generateClassReport(classId);
-      const blob = await downloadClassReportBlob(classId);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `Class_Attainment_Report.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      await downloadClassReport(classId, reportFileName);
     } catch (err) {
       setReportError(
         err instanceof ApiError ? err.message : err instanceof Error ? err.message : "Could not generate report."
