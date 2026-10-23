@@ -276,7 +276,7 @@ def test_job_running_longer_than_timeout_is_failed(
     db_session.expire_all()
     reloaded = db_session.get(Job, job.id)
     assert reloaded.status == "failed"
-    assert reloaded.error == "Extraction took too long. Try again or enter it manually."
+    assert reloaded.error == "Extraction took too long. Try again."
 
 
 def test_marks_parse_timeout_returns_422(

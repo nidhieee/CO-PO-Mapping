@@ -20,12 +20,15 @@ export interface QuestionRead {
   co_codes: string[];
   /** The same COs by id, for editing the tags */
   co_ids: string[];
+  /** Bloom's levels printed beside it, e.g. [1, 3] (M3.3); null when none */
+  bloom_levels?: number[] | null;
 }
 
 /** "Attempt `choose_count` of these questions" (T2.1, DEC-48). */
 export interface QuestionGroupRead {
   id: string;
   assessment_id: string;
+  /** Worked out from the questions in number order: "Q2–Q4", "Q2, Q4" (NEW-11) */
   label: string;
   choose_count: number;
   question_ids: string[];
@@ -34,6 +37,9 @@ export interface QuestionGroupRead {
 
 /** Top-level questions the extraction marked as one choice (T2.3b): confirmed by entering k. */
 export interface QuestionGroupSuggestion {
+  /** The label a group of these questions gets (NEW-11) */
+  label: string;
+  /** The extracted choice label, as read from the paper */
   choice_group: string;
   question_ids: string[];
   question_nos: string[];
@@ -47,10 +53,12 @@ export interface QuestionFields {
   section?: string | null;
   /** null makes it a top-level question */
   parent_question_id?: string | null;
+  /** Bloom's levels 1-6; [] or null clears them (M3.3) */
+  bloom_levels?: number[] | null;
 }
 
+/** A group's label is not sent: it is worked out from its questions (NEW-11). */
 export interface QuestionGroupFields {
-  label?: string;
   choose_count?: number;
   question_ids?: string[];
 }
@@ -135,9 +143,13 @@ export function deleteQuestion(assessmentId: string, questionId: string): Promis
   return apiDelete(`${qp(assessmentId)}/questions/${questionId}`);
 }
 
-/** `questionIds` lists every question of the paper once, in the new order. */
-export function reorderQuestions(assessmentId: string, questionIds: string[]): Promise<QuestionRead[]> {
-  return apiPut<QuestionRead[]>(`${qp(assessmentId)}/questions/reorder`, { question_ids: questionIds });
+/**
+ * The up / down arrow (NEW-19): swaps the question's number with its previous
+ * / next sibling's, sub-parts included (Q3 up: Q3 -> Q2, Q2 -> Q3). Returns
+ * the paper in question-number order.
+ */
+export function moveQuestion(assessmentId: string, questionId: string, direction: "up" | "down"): Promise<QuestionRead[]> {
+  return apiPost<QuestionRead[]>(`${qp(assessmentId)}/questions/${questionId}/move`, { direction });
 }
 
 /** Replaces the question's COs (COs of the class's course policy only); [] clears. */
@@ -170,4 +182,66 @@ export function updateQuestionGroup(
 
 export function deleteQuestionGroup(assessmentId: string, groupId: string): Promise<void> {
   return apiDelete(`${qp(assessmentId)}/question-groups/${groupId}`);
+}
+
+// ── Set A / B papers (M2.5) ─────────────────────────────────────────────────
+
+export interface QuestionSetSummary {
+  label: string;
+  primary: boolean;
+  filename: string | null;
+  question_count: number;
+  extracted_at: string | null;
+}
+
+export interface QuestionSetCell {
+  marks: number | null;
+  co_codes: string[];
+}
+
+export interface QuestionSetComparison {
+  label: string;
+  primary_label: string;
+  errors: string[];
+  /** CO differences: info only — each student is scored with their own set's COs (M2.5b) */
+  notes: string[];
+  rows: {
+    question_no: string;
+    /** By set label; null = the question is not in that set */
+    cells: Record<string, QuestionSetCell | null>;
+    structure_mismatch: boolean;
+    co_mismatch: boolean;
+  }[];
+}
+
+export interface QuestionSetsRead {
+  sets: QuestionSetSummary[];
+  comparisons: QuestionSetComparison[];
+}
+
+/** "Add another set": queues its extraction (poll the job); saved for comparison only. */
+export function uploadQuestionSet(assessmentId: string, file: File): Promise<JobAccepted> {
+  return apiUpload(`/api/v1/assessments/${assessmentId}/question-sets`, file);
+}
+
+export function getQuestionSets(assessmentId: string): Promise<QuestionSetsRead> {
+  return apiGet<QuestionSetsRead>(`/api/v1/assessments/${assessmentId}/question-sets`);
+}
+
+/** One question's CO tags in a non-primary set (M2.5b); codes of the class's CP COs. */
+export function setQuestionSetCoTags(
+  assessmentId: string,
+  label: string,
+  questionNo: string,
+  coCodes: string[]
+): Promise<QuestionSetsRead> {
+  return apiPut<QuestionSetsRead>(
+    `/api/v1/assessments/${assessmentId}/question-sets/${encodeURIComponent(label)}/co-tags`,
+    { question_no: questionNo, co_codes: coCodes }
+  );
+}
+
+/** Removes a non-primary set while the question paper is not verified. */
+export function deleteQuestionSet(assessmentId: string, label: string): Promise<void> {
+  return apiDelete(`/api/v1/assessments/${assessmentId}/question-sets/${encodeURIComponent(label)}`);
 }

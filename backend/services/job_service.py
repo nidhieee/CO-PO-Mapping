@@ -85,7 +85,7 @@ def _active_job(db: Session, kind: str, *, class_id=None, assessment_id=None) ->
 
 def _enqueue(
     db: Session, user: User, *, kind: str, class_id: UUID, assessment_id: Optional[UUID],
-    replace: bool, content: bytes, filename: str, conflict_message: str,
+    replace: bool, content: bytes, filename: str, conflict_message: str, mode: Optional[str] = None,
 ) -> Job:
     upload_security.check_active_jobs_limit(db, user)
     clean_name = upload_security.sanitize_filename(filename)
@@ -96,7 +96,7 @@ def _enqueue(
 
     job = Job(
         id=job_id, kind=kind, status=STATUS_QUEUED, owner_id=user.id,
-        class_id=class_id, assessment_id=assessment_id, replace=replace,
+        class_id=class_id, assessment_id=assessment_id, replace=replace, mode=mode,
         temp_file_path=str(path), original_filename=clean_name,
         steps_total=len(steps_for(kind)), step_index=0, attempts=0,
     )
@@ -149,6 +149,27 @@ def enqueue_qp_job(
         db, user, kind=KIND_QP_EXTRACT, class_id=assessment.class_id, assessment_id=assessment_id,
         replace=replace, content=content, filename=filename,
         conflict_message=QP_JOB_ACTIVE_MESSAGE,
+    )
+
+
+MODE_ADD_SET = "add_set"
+
+
+def enqueue_qp_set_job(db: Session, user: User, *, assessment_id: UUID, content: bytes, filename: str) -> Job:
+    """Queues "Add another set" (M2.5): a qp_extract job in mode add_set,
+    saved to the assessment's qp_sets only. Same gates as a question paper
+    upload (the paper not verified, the course policy verified, one active
+    job per assessment, no CP job running, Ollama up) plus a primary paper."""
+    assessment = question_service.check_question_set_upload(db, user, assessment_id)
+    if _active_job(db, KIND_QP_EXTRACT, assessment_id=assessment_id) is not None:
+        raise ConflictError(QP_JOB_ACTIVE_MESSAGE)
+    if _active_job(db, KIND_CP_EXTRACT, class_id=assessment.class_id) is not None:
+        raise ConflictError(CP_REPLACE_RUNNING_MESSAGE)
+    llm_health.require_llm()
+    return _enqueue(
+        db, user, kind=KIND_QP_EXTRACT, class_id=assessment.class_id, assessment_id=assessment_id,
+        replace=False, content=content, filename=filename, conflict_message=QP_JOB_ACTIVE_MESSAGE,
+        mode=MODE_ADD_SET,
     )
 
 

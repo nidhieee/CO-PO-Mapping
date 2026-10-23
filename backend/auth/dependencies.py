@@ -14,9 +14,13 @@ from auth.tokens import InvalidTokenError, verify_access_token
 from database import get_db
 from models import DeletedUser, User
 from models.user import ROLE_FACULTY
-from services.errors import PasswordChangeRequiredError
+from services.errors import ConflictError, PasswordChangeRequiredError
 
 logger = logging.getLogger("attainx.auth")
+
+EMAIL_ALREADY_LINKED_MESSAGE = (
+    "This email is already linked to another AttainX account. Ask an admin to fix it."
+)
 
 # What a user who must still replace their temporary password may call
 # (method, path below /api/v1): read who they are, and report it done
@@ -30,8 +34,10 @@ LAST_SIGN_IN_REFRESH = timedelta(hours=1)
 _bearer = HTTPBearer(auto_error=False)
 
 
-def _unauthorized() -> HTTPException:
-    # One message for every failure: the response never says why a token was refused
+def _unauthorized(request: Request, reason: str) -> HTTPException:
+    # One message for every failure: the response never says why a token was
+    # refused; the server log does (one WARNING line, never the token itself)
+    logger.warning("401 %s %s: %s", request.method, request.url.path, reason)
     return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Not signed in, or the session has expired.",
@@ -81,25 +87,28 @@ def current_user(
     however valid their token still is — and so does a user an admin
     deleted (`deleted_users`): their row is never created again.
 
+    A new person whose email already belongs to another `users` row (a
+    different id, users.email is UNIQUE) gets 409 with a message saying so.
+
+    Every 401 logs one WARNING line with the reason (never the token).
+
     A user who must still replace a temporary password
     (users.must_change_password) gets 403 on everything except GET /me and
     POST /me/password-changed.
     """
     if credentials is None or not credentials.credentials:
-        raise _unauthorized()
+        raise _unauthorized(request, "no bearer token")
     try:
         claims = verify_access_token(credentials.credentials)
     except InvalidTokenError as exc:
-        logger.info("Rejected access token: %s", exc)
-        raise _unauthorized() from exc
+        raise _unauthorized(request, exc.reason) from exc
 
     user_id = UUID(str(claims["sub"]))
     user = db.get(User, user_id)
     if user is None:
         if db.get(DeletedUser, user_id) is not None:
             # Deleted by an admin; the token just has not expired yet
-            logger.info("Rejected deleted user %s", user_id)
-            raise _unauthorized()
+            raise _unauthorized(request, "user deleted")
         email = str(claims.get("email") or "").strip().lower()
         # ON CONFLICT: a new user's first page fires several requests at once
         db.execute(
@@ -114,11 +123,11 @@ def current_user(
         user = db.get(User, user_id)
         if user is None:
             # Only when the email already belongs to a different users row
-            logger.error("Could not create a users row for %s", user_id)
-            raise _unauthorized()
+            # (users.email is UNIQUE): the token is fine, so say what is wrong
+            logger.warning("409 %s %s: email already linked to another id", request.method, request.url.path)
+            raise ConflictError(EMAIL_ALREADY_LINKED_MESSAGE)
     if not user.is_active:
-        logger.info("Rejected deactivated user %s", user_id)
-        raise _unauthorized()
+        raise _unauthorized(request, "user deactivated")
     _touch_last_sign_in(db, user, claims)
     if user.must_change_password and not _allowed_before_password_change(request):
         raise PasswordChangeRequiredError(PASSWORD_CHANGE_REQUIRED_MESSAGE)

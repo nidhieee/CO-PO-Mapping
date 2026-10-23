@@ -41,7 +41,7 @@ from services.errors import (
     ServiceError,
     UnsupportedFileTypeError,
 )
-from services import audit, llm_health
+from services import audit, db_errors, llm_health
 from services.file_utils import read_upload_limited
 
 BACKEND_DIR = Path(__file__).resolve().parent
@@ -111,6 +111,25 @@ async def database_unavailable_handler(request: Request, exc: Exception) -> JSON
         status_code=503,
         content={"error": {"type": "DatabaseUnavailableError", "message": DATABASE_UNAVAILABLE_MESSAGE}},
     )
+
+
+# Any other database error (NEW-23). A column or table the database does
+# not have means the migrations were not applied: 500 "Server error" and one
+# ERROR naming the command. Everything else: the generic 500. Never the SQL
+# or the driver's text.
+@app.exception_handler(sa_exc.DBAPIError)
+async def database_error_handler(request: Request, exc: sa_exc.DBAPIError) -> JSONResponse:
+    if db_errors.is_connection_error(exc):
+        return await database_unavailable_handler(request, exc)
+    db_errors.log_database_error(logger, exc, request.url.path)
+    message = db_errors.SERVER_ERROR_MESSAGE if db_errors.is_schema_error(exc) else "An unexpected error occurred."
+    return JSONResponse(status_code=500, content={"error": {"type": "InternalError", "message": message}})
+
+
+# Once, in the background: is the database behind the code's migrations? (NEW-23)
+@app.on_event("startup")
+def _schema_check() -> None:
+    db_errors.check_schema_version_in_background(logger)
 
 
 @app.exception_handler(HTTPException)

@@ -1,0 +1,206 @@
+{
+  "name": "DM_CP",
+  "pdf": "test_cp/CP_Discrete Mathematocs_III_ BTech MBA Tech _AY 2025-26.pdf",
+  "course": {
+    "name": "Discrete Mathematics",
+    "code": "702BS0C047"
+  },
+  "cos": [
+    {
+      "code": "CO1",
+      "text_starts": "Understand fundamental concepts of discrete mathematics"
+    },
+    {
+      "code": "CO2",
+      "text_starts": "Apply mathematical logic, predicate calculus"
+    },
+    {
+      "code": "CO3",
+      "text_starts": "Analyze problems involving combinatorics"
+    },
+    {
+      "code": "CO4",
+      "text_starts": "Interpret graphs and trees"
+    },
+    {
+      "code": "CO5",
+      "text_starts": "Formulate concepts from abstract algebra"
+    }
+  ],
+  "pos": [
+    "PO1",
+    "PO2",
+    "PO3",
+    "PO4",
+    "PO5",
+    "PO6",
+    "PO7",
+    "PO8",
+    "PO9",
+    "PO10",
+    "PO11"
+  ],
+  "psos": [],
+  "mapping": [
+    {
+      "co": "CO1",
+      "po": "PO1",
+      "strength": 3
+    },
+    {
+      "co": "CO2",
+      "po": "PO1",
+      "strength": 3
+    },
+    {
+      "co": "CO3",
+      "po": "PO1",
+      "strength": 3
+    },
+    {
+      "co": "CO4",
+      "po": "PO1",
+      "strength": 3
+    },
+    {
+      "co": "CO5",
+      "po": "PO1",
+      "strength": 3
+    },
+    {
+      "co": "CO1",
+      "po": "PO2",
+      "strength": 2
+    },
+    {
+      "co": "CO2",
+      "po": "PO2",
+      "strength": 2
+    },
+    {
+      "co": "CO3",
+      "po": "PO2",
+      "strength": 3
+    },
+    {
+      "co": "CO4",
+      "po": "PO2",
+      "strength": 3
+    },
+    {
+      "co": "CO5",
+      "po": "PO2",
+      "strength": 3
+    }
+  ],
+  "scheme": [
+    {
+      "name": "Class Test-1",
+      "type": "Mid-Term",
+      "marks": 10,
+      "group": "Class Tests",
+      "makes_card": true
+    },
+    {
+      "name": "Class Test-2",
+      "type": "Mid-Term",
+      "marks": 10,
+      "group": "Class Tests",
+      "makes_card": true
+    },
+    {
+      "name": "Tutorial",
+      "type": "Tutorial",
+      "marks": 10,
+      "group": "Term-work",
+      "makes_card": true
+    },
+    {
+      "name": "Class Participation",
+      "type": "Class Participation",
+      "marks": 10,
+      "group": "Term-work",
+      "makes_card": true
+    },
+    {
+      "name": "Presentation based on Application",
+      "type": "Presentation",
+      "marks": 10,
+      "group": "Term-work",
+      "makes_card": true
+    },
+    {
+      "name": "Internal Continuous Assessment (ICA)",
+      "type": null,
+      "marks": 50,
+      "group": null,
+      "makes_card": false
+    },
+    {
+      "name": "Term End Examination (TEE)",
+      "type": "Final Exam",
+      "marks": 50,
+      "group": null,
+      "makes_card": false
+    }
+  ],
+  "co_map": [
+    {
+      "component": "Class Test 1",
+      "co_codes": [
+        "CO1",
+        "CO2"
+      ]
+    },
+    {
+      "component": "Class Test 2",
+      "co_codes": [
+        "CO2",
+        "CO3",
+        "CO4"
+      ]
+    },
+    {
+      "component": "Tutorials",
+      "co_codes": [
+        "CO1",
+        "CO2",
+        "CO3",
+        "CO4",
+        "CO5"
+      ]
+    },
+    {
+      "component": "Class Participation",
+      "co_codes": [
+        "CO1",
+        "CO2",
+        "CO3",
+        "CO4",
+        "CO5"
+      ]
+    },
+    {
+      "component": "Presentation",
+      "co_codes": [
+        "CO1",
+        "CO2",
+        "CO3",
+        "CO4",
+        "CO5"
+      ]
+    },
+    {
+      "component": "TEE",
+      "co_codes": [
+        "CO1",
+        "CO2",
+        "CO3",
+        "CO4",
+        "CO5"
+      ]
+    }
+  ],
+  "legend": "Mapping Levels: 3: high, 2: medium, 1: low",
+  "baseline_score": 100.0
+}

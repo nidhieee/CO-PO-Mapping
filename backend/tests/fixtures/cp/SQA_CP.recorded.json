@@ -1,0 +1,1105 @@
+{
+  "name": "SQA_CP",
+  "model": "qwen2.5:7b",
+  "filename": "Course Policy_SQA_SemVI_AY25-26.pdf",
+  "recorded_at": "2026-10-22T18:16:04+00:00",
+  "extracted": {
+    "raw_text": "Course Policy: Software Quality Assurance \n1 \n \n \nSchool of Technology Management and Engineering \nDepartment of Information Technology \nCourse Policy \nProgram/Branch/Semester : B Tech/MBA Tech(IT, ComputerEngineering), BTI \n(Computer Engineeering), B Tech (AI and ML, Computer \nScience) \nAcademic Year \n: 2025-26 \nCourse Code & Name \n: : 702IT0E022 \nCredit Details \n \n: \nL T P \nC \n2 \n0 \n2 \n3 \n \n \n \n \nCourse \nCoordinator \nFaculty \n: Prof. Tejaswini Chavan \nContact No. & Email \n: 9975671357 \nOffice  \n: STME(Navi-Mumbai)  \n \nContact hours \n: Saturday 11AM -3 PM \nOther \nCourse \nFaculty \nmembers \nteaching \nthis \ncourse \n: \n1. Dr Prashant Udawant \n2. Dr. Naziya Hussain \n3. Payal Mishra \n4. Anshi Bajaj \n5. Vinod Waikar \n6. Poulami Das (Dr.) \n7. Anuja Narvekar1 \n8. Shakila Shaikh \n \n \n1. Course  Faculty: -  Tejaswini. Chavan \nContact No. & Email: 9975671357/ Tejaswini.chavan@nmims.edu  \nOffice: STME(Navi-Mumbai) \nContact Hours: Saturday 11am-3 pm \n \n2. Course  Faculty: - Dr Prashant Udawant \nContact No. & Email: 8390354302 & prashant.udawant@nmims.edu \nOffice:  MPSTME(Shirpur) \nContact Hours: \n \n3. Course  Faculty: -  Dr. Naziya Hussain \nContact No. & Email : 7898418771 / naziya.hussain@nmims.edu \nOffice: MPSTME(Shirpur) \nContact Hours: \n \n4. Course  Faculty: - Payal Mishra \nContact No. & Email:  \nOffice: MPSTME (Mumbai) \n\nCourse Policy: Software Quality Assurance \n2 \n \nContact Hours: \n \n5. Course  Faculty: - Anshi Bajaj \nContact No. & Email: anshi.bajaj@nmims.edu/ 6263403454 \noffice: MPSTME (Hyderabad) \nContact Hours: \n6. Course  Faculty: -  Poulami Das (Dr.) \nContact No. & Email:  poulami.das@nmims.edu /  9038634182 \nOffice: MPSTME (Mumbai) \nContact Hours: \n \n7. Course  Faculty: -   Anuja Narvekar1 \nContact No. & Email: anuja.narvekar1@nmims.edu/ 9022931898 \nOffice: MPSTME (Mumbai) \nContact Hours: \n \n8. Course  Faculty:  Shakila Shaikh \nContact No. & Email:  shakila.shaikh@nmims.edu / 8097338633 \nOffice: MPSTME (Mumbai) \nContact Hours: \n  \nQueries by Emails are encouraged. \nCourse link \n: MS Teams Link \n \n \n \n \n1. Introduction to the Course \n \na. Importance of the course \n \nQuality Assurance (QA) is an essential component of any business strategy, \nensuring that products and services meet or exceed customer expectations. In \nan increasingly competitive market, organizations must prioritize quality to \nthrive. The benefits of quality assurance are undeniable for any business striving \nfor excellence and success. Enhanced customer satisfaction, reduced costs, \nincreased efficiency, and mitigated risks are just a few of the advantages that \neffective QA practices provide \n \n\nCourse Policy: Software Quality Assurance \n3 \n \nb. Objective of the Course \nTo understand software quality management process and quality management \nmodels. To learn software quality metrics, assurance and various software \nstandards \nc. Pre-requisite \nSoftware Engineering, Object Oriented Analysis &Design \n \n \n \n \n2. Course Outcomes (CO) and mapping with Program Outcomes (PO) \n \na. Course Outcomes \n \nAfter successful completion of the course, a student will be able to- \n \n1. Classify the various software quality factors \n2. Describe and comprehend SQA architecture and its components \n3. Identify the different software defects and techniques used for defects removal \n4. Evaluate on the basis of Software quality metrics and the standards. \nb. CO-PO Mapping \n \n1. PO-1 An ability to apply knowledge of mathematics, science, and engineering for \nproblem solving. \n2. PO-2 An ability to research, design and conduct experiments, as well as to analyze and \ninterpret data. \n3. PO-3 An ability to design, implement, and evaluate a computer-based system, process, \ncomponent, or program to meet desired needs. \n4. PO-4 An ability to function effectively in teams to accomplish a common goal. \n5. PO-5 An ability to identify, formulate and provide effective IT solution for engineering \nproblems. \n6. PO-6 An understanding of professional, legal, security and social issues and \nresponsibilities \n7. PO-7 An ability to communicate effectively with a range of audiences. \n8. PO-8 The broad education necessary to understand the impact of engineering solutions \nin a global, economic, environmental, and societal context. \n9. PO-9 Recognition of the need for and an ability to engage in continuing professional \ndevelopment and self-learning. \n10. PO-10 An ability to apply ethical principles in development of IT solutions. \n11. PO-11 An ability to use the techniques, skills, and modern engineering tools necessary \nfor developing effective IT solutions. \n12. PO-12 An ability to identify and analyze user needs and take them into account in the \nselection, creation/integration, evaluation and administration of IT-based solutions. \n\nCourse Policy: Software Quality Assurance \n4 \n \n \n \n \n \nM- Medium mapping  \nH- High mapping  \nL-Low mapping \n \n \n \n \nMapping \nof COs to \nPOs \n& \nPSOs \nPO-\n1 \nPO-\n2 \nPO-\n3 \nPO-\n4 \nPO-\n5 \nPO-\n6 \nPO-\n7 \nPO-\n8 \nPO-\n9 \nPO-\n10 \nPO-\n11 \nPO-\n12 \nPSO-\n1 \nPSO-\n2 \nCO-1 \n  \n \n \n \n \nL \n \n \n \n \n \n \n  \n  \nCO-2 \n \n \n \n \n \n \n \n \n \n \nL \n \nH \n  \nCO-3 \n \n \n \n \nH \n \n \n \n \n \n \n \n \n  \nCO-4 \n \n \nH \n \n \n \n \n \n \n \nM \nH \n \n  \n\nCourse Policy: Software Quality Assurance \n5 \n \n3. Syllabus, Pre-class activity and References \n \na. Teaching and evaluation scheme \n \nTeaching Scheme \nEvaluation Scheme \nLecture \nHours \nper \nweek \nPractical \nHours \nper week \nTutorial \nHours \nper week \nCredit \nInternal \nContinuous \nAssessment (ICA) \nAs per Institute Norms \n(50 Marks) \n \nTheory \n(3 Hrs, \n100 Marks) \n2 \n2 \n0 \n3 \nMarks Scaled to 50  \n100 \n \n3.2 Syllabus \n \nUnit \nDescription \nDuration \n1. \nIntroduction \nSoftware quality challenge, software errors, faults and failures, causes of \nsoftware errors, software quality and software quality assurance \ndefinition. \n03 \n2 \nSoftware quality factors \nNeed for software quality requirements, classification of software \nrequirements into software quality factors, product operation, revision and \ntransition software quality factors, alternative models of software quality \nfactors, software compliance with quality factor. \n04 \n3 \nComponents of SQA \nSQA system architecture, pre project software quality components, \nsoftware project lifecycle components, infrastructure components for \nerror prevention and improvement, Management SQA components, SQA \nstandards, system certification and assessment components, human \ncomponent.. \n04 \n4 \nDefect removal effectiveness \nSoftware development methodologies, factors affecting QA activities in \ndevelopment process, Verification, validation and qualification, model \nfor SQA defect removal effectiveness and cost, reviews. \n04 \n5 \nSoftware testing \nDefinition and objectives, testing process, strategies, software test \nclassification, black box and white box, test case design, automated \ntesting, Alpha and Beta site testing programs, Security Testing \n04 \n6 \nMaintenance and external participants \nPre maintenance software quality components, Maintenance software \nquality assurance tools, types of external participants, risks and benefits, \nassuring quality of external participants, SQA tools for assuring quality \nof external participants contribution. \n05 \n\nCourse Policy: Software Quality Assurance \n6 \n \n7 \nStandards :  Scope of quality management standards, ISO 9001, ISO \n9000- 3, CMM and CMMI, Boot strap methodology, ISO/IEC 15504 \nmodel, ISO/IEC 27001 IEEE STD 12207, IEEE STD 1012, IEEE STD \n1028. \n03 \n8 \nSoftware quality metrics \nObjective and classification of software quality metrics, process metrics \nand product metrics, implementation and limitation of software quality \nmetrics. \n03 \n \nTotal \n30 \n \nb. Pre-class activity \n \nOutline for preliminary study to be done for each unit will be provided prior to commencement \nof each unit.  Preliminary study material (video links, presentation, notes etc) will be made \navailable on Google Classroom. Students are expected to go through this material before \nattending the upcoming session. It is expected that the students put in at least two hours of self-\nstudy for every one hour of classroom teaching. During the lecture session, more emphasis will \nbe given on in-depth topics, practical applications and doubt solving.  \nc. References \n \nTextbooks: \n1. Daniel Galin, Software Quality Assurance: From Theory to Implementation, 2nd Edition, \nPearson Education, 2012. \nReference Books:   \n1. Milind Limaye, Software quality assurance, Tata McGraw-Hill Education, 2011. \n2. Gordon Schulmeyer, Handbook of Software Quality Assurance. 4th Edition, Artech House, \n2008. \n \n \n \n\nCourse Policy: Software Quality Assurance \n7 \n \n4. Laboratory details \n \nStudents would be completing Android Apps as per the scenario given in the detailed \nExperiment week wise. The practical list depicts the topics which would be the focus for each \nexperiment.  Generative AI can be effectively integrated into various aspects of the \nlaboratory experiments and exercises outlined in course structure details are shown in \npoint no 15. \nThe following 10 lab will form the submission for laboratory coursework.  \nWeek \nNo.# \nList of Lab Exercises \n \nMapped CO \n1 \nExplore the concept of software quality assurance \nAnd Prepare sample code for carrying out various \ntesting activities. \n \nWeek 1 \n \nC01 \n2 \nUnderstand the details of Quality planning activities \n \nWeek 2-3 \nC01 \n3 \nTo understand Software Quality assurance activities in \ncapturing requirements. \n \nWeek 4 \nC01, \nC02,C03 \n4 \nTo understand Software Quality assurance activities of \ndefect prevention and risk management. \nWeek 5 \n \nC02,C03 \n5 \nTo understand Software Quality assurance activities of \nreview and test scenario and test case preparation. \nWeek 6 \n \nC02 \n6 \nTo perform Unit, Integration and System testing. \nWeek 7 \n \nC03 \n7 \nIntroduction and Installation of Selenium Automation \nTesting Tool: Installation of Selenium IDE, Recording \nTest cases, Playback test cases. \nWeek 8 \n \nC01, C02 \n8 \nIntroduction and Installation of Vulnerability and \nPenetration testing tool. E.g., Acunetix \nWeek 10 \n \nC02 \n9 \nMeasuring the metrics parameters w.r.t the quality plan \nmetrics.  \nWeek 11 \n \nC01,C04 \n10 \nUnderstanding of different standards - ISO 9001, ISO \n9000- 3, CMM and CMMI, Boot strap methodology, \nISO/IEC 15504 model, ISO/IEC 27001 IEEE STD \n12207, IEEE STD 1012, IEEE STD 1028. \n \nWeek 12 \n \nC01, \nC02, \nC04 \n5. Tutorial Plan \nNo Tutorial for this course \n \n \n\nCourse Policy: Software Quality Assurance \n8 \n \n \n6. Assessment Policy \na. Component wise Continuous Evaluation Internal Continuous Assessment (ICA) \nand Term End Examination (TEE) \n \nAssessment \nComponent \nICA (50 Marks) \n(Marks scaled to 50) \n \nTEE \n(100 \nmarks) \n(Marks \nscaled \nto 50) \n \nLab \nPerformance \n(Report \nSubmissions) \nClass \nTest  \n(Test1) \nMini Project  \n(Review paper \nwriting \n)(Group \nactivity \nmax \n3) \nClass \nTest  \n(Test2) \nClass \nParticip\nation \n(Group \nDiscussi\non, Class \nAssignm\nents) \nCase \nStudy \nPresent\nation \n \nWeightage \n10% \n10% \n10% \n10% \n5% \n5% \n \nMarks \n10 \n10 \n10 \n10 \n05 \n05 \n \n \n \n \n\nCourse Policy: Software Quality Assurance \n9 \n \nb. Assessment Policy for Internal Continuous Assessment (ICA) \n \nAssessment of ICA comprises of the following components. \n \n1. Class test 1 and 2 (20 Marks) \n \na. Two class tests will be conducted as per the academic calendar. \nb. It may be conducted online/ offline for 10 marks each \n  \n2. Lab performance evaluation (10 marks) \n \na. Lab experiments (10 marks) \ni. Continuous assessment for laboratory experiments will be conducted. \nThere are 10 practicals, each carrying weightage of 10 marks. At the end \nof the course, an average of total marks will be taken to obtain marks out \nof 10. \nii. Discussion of your work with your peers is allowed. However, each \nstudent is expected to submit his/her original work. Submissions which \nare very similar will be marked zero. Assessment of the lab work will be \ncarried out based on parameters like timely completion of lab work file, \nunderstanding of the experiment performed, originality in the work, \ninvolvement of the student, regularity, discipline etc. during the session. \nThere is a 30% penalty on late submission. \n3. Mini Project (10 marks) – Students need to prepare a review paper in  group of 2-3 in \nwhich they must explore various latest trends/ real life scenarios of Software Quality \nAssurance. \n \n4. Class Participation (05 marks)- The faculty will ask some questions in every class \nbased on the content being taught. The question could be asked to a chosen student or a \nstudent group (which is formed at the beginning of the semester). One mark can be given \nto the correct answer. The idea is to encourage students to pay attention in class and \nactively participate. These marks will be added in ICA class participation component. \nClass Assignments and group discussion will be held during the theory session. \nAssessment will be based on the Project Breakup and Rubrics given in Point 14. \n \n5. Case Study Presentation (05 Marks) : \nStudent must present Real Life examples of SQA standards implementations. \nThey can consider standards like ISO 9001, ISO 9000- 3, CMM and CMMI, Boot strap \nmethodology, ISO/IEC 15504 model, ISO/IEC 27001 IEEE STD 12207, IEEE STD \n1012, IEEE STD 1028. \n \n \n7. Assessment Policy for Term End Examination (TEE) \nA written examination of 100 marks for ADBMS duration will be conducted for the course \nas per the academic calendar. \n8. Lesson Plan \nClassify the various software quality factors. \n\nCourse Policy: Software Quality Assurance \n10 \n \nDescribe and comprehend SQA architecture and its components. \nIdentify the different software defects and techniques used for defects removal. \nEvaluate on the basis of Software quality metrics and the standards. \nSession \nNo. \nTopics \nMapped  \nCO \nReference \n1 \nIntroduction to course, discussion on ICA components \netc.. \nCO1 \nTB1, RB1 \n2 \nUnit 1: Software quality challenge, software errors, \nfaults, and failures  \n \nCO1 \nTB1, RB1 \n3 \ncauses of software errors, software quality and software \nquality assurance definition.  \n \nCO1 \nTB1, RB1 \n4 \nUnit 2; Need for software quality requirements, \nclassification of software requirements into software \nquality factors,  \n \nCO1 \nTB1, RB1 \n5 \nproduct operation, revision and transition software \nquality factors,  \n \nCO1 \nTB1, RB1 \n6 \nalternative models of software quality factors,  \n \nCO1 \nTB1, RB1 \n7 \nsoftware compliance with quality factor.  \nGD on QA vs QT \nCO1 \nTB1, RB1 \n8 \nUnit 3  \nSQA system architecture, pre project software quality \ncomponents  \n \nCO2 \nTB1, RB1 \n9 \nsoftware project lifecycle components, infrastructure \ncomponents for error prevention and improvement  \n \nCO2 \nTB1, RB1 \n10 \nManagement SQA components, SQA standards, \nsystem certification and assessment components, \nhuman component.  \n \nCO2 \nTB1, RB1 \n11 \nClass Assignment  based on architectural details. \nCO2 \nTB1, RB1 \n12 \nUnit 4  \nSoftware development methodologies,  \nCO2, CO3 \nTB1, RB1 \n13 \nfactors affecting QA activities in development process, \n \nCO2, CO3 \nTB1, RB1 \n14 \nVerification, validation and qualification  \n \nCO2, CO3 \nTB1, RB1 \n\nCourse Policy: Software Quality Assurance \n11 \n \n15 \nmodel for SQA defect removal effectiveness and cost, \nreviews.  \n \nCO2, CO3 \nTB1, RB1 \n16 \nUnit 5  \nDefinition and objectives, testing process, strategies, \nsoftware test classification.  \n \nCO2, CO3 \nTB1, RB1 \n17 \nblack box and white box, test case design,  \n \nCO2, CO3 \nTB1, RB1 \n18 \nautomated testing  \nDiscussion on various tools used for automated testing \nCO2, CO3 \nTB1, RB1 \n19 \nAlpha and Beta site testing programs, Security Testing \n \nCO2, CO3 \nTB1, RB1 \n20 \nUnit 6 \nPre maintenance software quality components,  \n \nCO2 \nTB1, RB1 \n21 \nMaintenance software quality assurance tools,  \n \nCO2 \nTB1, RB1 \n22 \ntypes of external participants, risks and benefits,  \n \nCO2 \nTB1, RB1 \n23 \nassuring quality of external participants,  \n \nCO2 \nTB1, RB1 \n24 \nSQA tools for assuring quality of external participants \ncontribution. \nCO2 \nTB1, RB1 \n25 \nUnit 7  \nScope of quality management standards, ISO 9001, ISO \n9000- 3,  \n \nCO4 \nTB1, RB1 \n26 \nCMM and CMMI, Boot strap methodology, ISO/IEC \n15504 model, ISO/IEC 27001 IEEE STD 12207, IEEE \nSTD 1012, IEEE STD 1028. \nCO4 \nTB1, RB1 \n27 \nGroup Presentations on various standards. \nCO4 \nTB1, RB1 \n28 \nUnit 8 Software quality metrics : \nObjective and classification of software quality metrics \n \nCO4 \nTB1, RB1 \n29 \nprocess metrics and product metrics, implementation \nand limitation of software quality metrics  \n \nCO4 \nTB1, RB1 \n30 \nAssignment 2 Software Quality based Metrics \nCO4 \nTB1, RB1 \n9. Teaching-learning methodology \nFaculty will make a group of 2-3 students for any group-based activity such as class \nparticipation, project, presentation etc. Lecture and laboratory session will be conducted as \nfollows- \n\nCourse Policy: Software Quality Assurance \n12 \n \n1. Lectures:  \no Outline for preliminary study to be done for each unit will be provided prior to \ncommencement of each unit.   \no Deeper concepts and applications will be explained through Presentation and \nVideo Lectures.  \no Some practical applications will be simulated in class on oracle for better \nunderstanding of the concepts, which will be available on GitHub for future \nreference. \n \n2. Laboratory: \no Lab manual consisting of theory to support the lab experiment will be uploaded \non student portal.  \no Regular lab assessment and grading will be done. Students will be marked based \non parameters like completion of lab assignment, originality, logic developed, \ninteraction during the lab, submission, punctuality and discipline. \n \n \n10. \nActive learning techniques \nActive learning is a method of learning in which students are actively or experientially \ninvolved in the learning process. Following active learning techniques will be adopted \nfor the course.  \n \n1. Blended Learning:  Students will be introduced to the topic at home while the in-depth \ntopics, applications and numerical problems will be discussed by the faculty in the lecture \nsession. Outline for preliminary study to be done for each unit will be provided prior to \ncommencement of each unit.  Preliminary study material (video links, presentation, notes \netc) will be made available on the student portal.  \n2. Frame a question: Student will be asked to design and frame their own questions \npertaining to the topic being taught. The idea is to stimulate students’ curiosity, engage the \nstudents in collaborative teaching and learning, and motivating students to develop deeper \nunderstating of the topic.   \no Frame questions for each unit of the course:  At the beginning of each using, the \nfaculty will create a new page in OneNote Class Notebook in collaborative \nsection where every student will post his/her question. \no Frame a question in lab:  As discussed in section 6.2, student will be asked to \ndesign one unique lab problem based on the course syllabus. \n3. Brainstorming: Students will be asked to generate ideas on a certain topic, category or \nquestion while the faculty will facilitate and record the answers on the \nblackboard/whiteboard.  \n \n11. \nCourse Material \nFollowing course material is uploaded on the student portal: (give student portal link) \n• Course Policy  \n• Lecture Notes \n\nCourse Policy: Software Quality Assurance \n13 \n \n• Lecture Videos \n• Lecture Presentations \n• Books / Reference Books / NPTEL video lectures link \n• Assignments \n• Lab Manuals \n• List of Program Outcomes \n \n12. \nCourse Outcome Attainment \n \nFollowing means will be used to assess attainment of course learning outcomes.  \n• Use of formal evaluation components of continuous evaluation, assignments, \nlaboratory work, semester end examination \n• Informal feedback during course conduction \n \n13.  \nAcademic Integrity Statement \n \n Students are expected to carry out assigned work under Internal Continuous \nAssessment (ICA) independently. Copying in any form is not acceptable and will invite \nstrict disciplinary action. Evaluation of corresponding component will be affected \nproportionately in such cases. Plagiarism detection software will be used to check \nplagiarism wherever applicable. Academic integrity is expected from students in all \ncomponents of course assessment. \n \n \n\nCourse Policy: Software Quality Assurance \n14 \n \n \n14. RUBRICS for Evaluation Practical Write-up Submission (10 Marks) Project (20 \nMarks)  \n \nPractical Write-up Submission Rubrics  \n1. Preparedness and \nEfforts  \n3: Well prepared \nand puts efforts  \n2: Not prepared but \nputs \nefforts \nor \nprepared but doesn't \nput efforts  \n1: Neither prepared \nnor puts efforts  \n2. \nKnowledge \nof \nconcepts and tools  \n3: \nGood \nknowledge    \n2: Partial knowledge   1: \nMinimal \nknowledge   \n3. \nDebugging \nand \nresults  \n3: Gets accurate \nresults \nand \ncan \ndebug errors \n2: Does not get \nexpected results and \nneeds \nsome \nhelp \nfrom faulty to debug  \n1: \nDoesn’t \nget \nresults and cannot \ndebug \n4. Punctuality  \n3: Gets all the \nexperiments \nchecked \nin-time \nand is always in-\ntime to the lab \nsessions  \n2: Some time delays \nthe \nexperiment \nchecking or is late to \nthe lab sessions for \nfew times  \n1: Most of the time \ndelays experiment \nchecking and / or \ncomes late for lab \nsessions  \n5. Documentation  \n3: \nOutstanding \ndocumentation  \n2: Above average \ndocumentation   \n1: \nPoor \ndocumentation  \n \n \n \n15. \nWeek-by-Week Integration of Generative AI \nWeek 1: Design and Implementation of Class Diagram for Error Detection \n• \nAI Assistance: Use Generative AI to automatically suggest class diagrams based on \nthe app’s structure and functionalities. AI tools can analyze code and suggest potential \nclass relationships, inheritance, and dependencies, helping students understand error \ndetection through object-oriented design. \n• \nApplication: Generative AI can generate UML diagrams based on text input (such as \ndescriptions of app features), which can guide students in creating error-free class \nstructures. \nWeek 2: Explore the Concept of Software Quality Assurance and Testing Activities \n\nCourse Policy: Software Quality Assurance \n15 \n \n• \nAI Assistance: Use AI to generate sample test cases for different types of tests, such as \nfunctional, boundary, and security tests. AI models can help students automatically \ngenerate test cases based on the app’s requirements and code base. \n• \nApplication: AI tools can suggest improvements to test strategies, optimizing coverage \nfor unit, integration, and system testing. AI-based testing frameworks like Testim or \nMabl can also simulate user interactions and automatically identify bugs or \nperformance issues. \nWeek 3: Quality Planning Activities \n• \nAI Assistance: AI can analyze historical data from previous projects or codebases and \nhelp students predict common quality issues in their Android apps. It can suggest \nstrategies for quality planning based on past failures, defects, and risks. \n• \nApplication: Tools like ChatGPT could be used to guide students through the quality \nplanning process by recommending specific practices for ensuring app stability, user \nsatisfaction, and security based on current industry standards. \nWeek 4: Software Quality Assurance Activities in Capturing Requirements \n• \nAI Assistance: Use AI to convert natural language requirements into technical \nspecifications or test cases. Natural Language Processing (NLP) models can extract key \ntestable components from requirement documents and assist students in validating and \nrefining these requirements. \n• \nApplication: Tools like Cucumber or FitNesse use AI to generate executable \nspecifications directly from natural language, streamlining the process of capturing \nrequirements and transforming them into actionable tests. \nWeek 5: Defect Prevention and Risk Management Activities \n• \nAI Assistance: AI can analyze code and generate predictive models to identify high-\nrisk areas that are more prone to defects. This could help students prioritize their testing \nefforts, focusing on components that are more likely to fail based on historical data and \nAI predictions. \n• \nApplication: Tools like SonarQube or DeepCode use AI to scan codebases for \npotential bugs, vulnerabilities, and maintainability issues. Students could leverage these \ntools to conduct early risk assessments and defect prevention exercises. \nWeek 6: Review and Test Scenario/Test Case Preparation \n• \nAI Assistance: Use AI to generate comprehensive test cases based on the app’s \nrequirements and design specifications. AI could also provide suggestions for edge \ncases and boundary tests that students might have overlooked. \n• \nApplication: Tools like Applitools and Test.ai can automate the creation of test \nscenarios by analyzing UI components and generating test cases that ensure quality \nacross different devices and screen resolutions. \nWeek 7: Unit, Integration, and System Testing \n\nCourse Policy: Software Quality Assurance \n16 \n \n• \nAI Assistance: Generative AI can automatically generate unit tests based on the \ncodebase, ensuring all critical functions are covered. It can also help with integration \ntests by suggesting integration points or identifying inconsistencies between modules. \n• \nApplication: AI tools like JUnit for unit tests or Postman for API integration testing \ncan integrate with AI to automatically generate and execute tests, providing detailed \nreports and suggestions for further improvements. \nWeek 8: Introduction to Selenium Automation Testing Tool \n• \nAI Assistance: Use AI to help students understand Selenium automation scripts by \nautomatically generating WebDriver scripts based on the user interface of the Android \napp. AI can suggest optimizations for test execution times or suggest test script \nrefactoring. \n• \nApplication: AI-powered tools like TestCraft can help students learn Selenium \nthrough AI-driven test creation and maintenance, automatically adjusting test scripts as \nthe app evolves. \nWeek 9: Vulnerability and Penetration Testing Tool Installation (e.g., Acunetix) \n• \nAI Assistance: AI models can help identify common vulnerabilities in the Android \napp’s source code, suggesting potential fixes or improvements in security practices. \nGenerative AI could assist in writing custom penetration test scripts tailored to the app’s \nunique structure. \n• \nApplication: AI-based penetration testing tools like Burp Suite or OWASP ZAP use \nmachine learning to identify security flaws and suggest mitigations, which can help \nstudents focus on critical vulnerabilities. \nWeek 10: Measuring Quality Plan Metrics \n• \nAI Assistance: AI can generate reports on various quality metrics, like defect density, \ncode coverage, and test effectiveness, helping students assess the overall quality of the \nAndroid app. \n• \nApplication: Tools like SonarQube use AI to measure code quality and generate \nactionable metrics. AI can help students analyze these metrics in real time and suggest \nareas for improvement. \nWeek 11: Understanding SQA Standards \n• \nAI Assistance: Use AI to help students research and understand various SQA standards \n(e.g., ISO 9001, CMMI). AI models can analyze large datasets to find industry trends \nand suggest how specific standards can be applied to real-world Android app projects. \n• \nApplication: AI tools can help students automatically map their project workflows to \nthese standards, offering suggestions for compliance and areas where they may need to \nimprove to meet quality standards. \nWeek 12: Advanced Standards and Models in Software Quality \n• \nAI Assistance: Generative AI can create reports and presentations summarizing the \napplication of standards like ISO/IEC 27001 and IEEE standards in real-world software \nprojects. \n\nCourse Policy: Software Quality Assurance \n17 \n \n• \nApplication: AI-driven research tools can help students discover case studies and \nexamples of SQA standards implementation in top companies, providing insights that \ncan be used in their own presentations.",
+    "pages": [
+      "Course Policy: Software Quality Assurance \n1 \n \n \nSchool of Technology Management and Engineering \nDepartment of Information Technology \nCourse Policy \nProgram/Branch/Semester : B Tech/MBA Tech(IT, ComputerEngineering), BTI \n(Computer Engineeering), B Tech (AI and ML, Computer \nScience) \nAcademic Year \n: 2025-26 \nCourse Code & Name \n: : 702IT0E022 \nCredit Details \n \n: \nL T P \nC \n2 \n0 \n2 \n3 \n \n \n \n \nCourse \nCoordinator \nFaculty \n: Prof. Tejaswini Chavan \nContact No. & Email \n: 9975671357 \nOffice  \n: STME(Navi-Mumbai)  \n \nContact hours \n: Saturday 11AM -3 PM \nOther \nCourse \nFaculty \nmembers \nteaching \nthis \ncourse \n: \n1. Dr Prashant Udawant \n2. Dr. Naziya Hussain \n3. Payal Mishra \n4. Anshi Bajaj \n5. Vinod Waikar \n6. Poulami Das (Dr.) \n7. Anuja Narvekar1 \n8. Shakila Shaikh \n \n \n1. Course  Faculty: -  Tejaswini. Chavan \nContact No. & Email: 9975671357/ Tejaswini.chavan@nmims.edu  \nOffice: STME(Navi-Mumbai) \nContact Hours: Saturday 11am-3 pm \n \n2. Course  Faculty: - Dr Prashant Udawant \nContact No. & Email: 8390354302 & prashant.udawant@nmims.edu \nOffice:  MPSTME(Shirpur) \nContact Hours: \n \n3. Course  Faculty: -  Dr. Naziya Hussain \nContact No. & Email : 7898418771 / naziya.hussain@nmims.edu \nOffice: MPSTME(Shirpur) \nContact Hours: \n \n4. Course  Faculty: - Payal Mishra \nContact No. & Email:  \nOffice: MPSTME (Mumbai) \n",
+      "Course Policy: Software Quality Assurance \n2 \n \nContact Hours: \n \n5. Course  Faculty: - Anshi Bajaj \nContact No. & Email: anshi.bajaj@nmims.edu/ 6263403454 \noffice: MPSTME (Hyderabad) \nContact Hours: \n6. Course  Faculty: -  Poulami Das (Dr.) \nContact No. & Email:  poulami.das@nmims.edu /  9038634182 \nOffice: MPSTME (Mumbai) \nContact Hours: \n \n7. Course  Faculty: -   Anuja Narvekar1 \nContact No. & Email: anuja.narvekar1@nmims.edu/ 9022931898 \nOffice: MPSTME (Mumbai) \nContact Hours: \n \n8. Course  Faculty:  Shakila Shaikh \nContact No. & Email:  shakila.shaikh@nmims.edu / 8097338633 \nOffice: MPSTME (Mumbai) \nContact Hours: \n  \nQueries by Emails are encouraged. \nCourse link \n: MS Teams Link \n \n \n \n \n1. Introduction to the Course \n \na. Importance of the course \n \nQuality Assurance (QA) is an essential component of any business strategy, \nensuring that products and services meet or exceed customer expectations. In \nan increasingly competitive market, organizations must prioritize quality to \nthrive. The benefits of quality assurance are undeniable for any business striving \nfor excellence and success. Enhanced customer satisfaction, reduced costs, \nincreased efficiency, and mitigated risks are just a few of the advantages that \neffective QA practices provide \n \n",
+      "Course Policy: Software Quality Assurance \n3 \n \nb. Objective of the Course \nTo understand software quality management process and quality management \nmodels. To learn software quality metrics, assurance and various software \nstandards \nc. Pre-requisite \nSoftware Engineering, Object Oriented Analysis &Design \n \n \n \n \n2. Course Outcomes (CO) and mapping with Program Outcomes (PO) \n \na. Course Outcomes \n \nAfter successful completion of the course, a student will be able to- \n \n1. Classify the various software quality factors \n2. Describe and comprehend SQA architecture and its components \n3. Identify the different software defects and techniques used for defects removal \n4. Evaluate on the basis of Software quality metrics and the standards. \nb. CO-PO Mapping \n \n1. PO-1 An ability to apply knowledge of mathematics, science, and engineering for \nproblem solving. \n2. PO-2 An ability to research, design and conduct experiments, as well as to analyze and \ninterpret data. \n3. PO-3 An ability to design, implement, and evaluate a computer-based system, process, \ncomponent, or program to meet desired needs. \n4. PO-4 An ability to function effectively in teams to accomplish a common goal. \n5. PO-5 An ability to identify, formulate and provide effective IT solution for engineering \nproblems. \n6. PO-6 An understanding of professional, legal, security and social issues and \nresponsibilities \n7. PO-7 An ability to communicate effectively with a range of audiences. \n8. PO-8 The broad education necessary to understand the impact of engineering solutions \nin a global, economic, environmental, and societal context. \n9. PO-9 Recognition of the need for and an ability to engage in continuing professional \ndevelopment and self-learning. \n10. PO-10 An ability to apply ethical principles in development of IT solutions. \n11. PO-11 An ability to use the techniques, skills, and modern engineering tools necessary \nfor developing effective IT solutions. \n12. PO-12 An ability to identify and analyze user needs and take them into account in the \nselection, creation/integration, evaluation and administration of IT-based solutions. \n",
+      "Course Policy: Software Quality Assurance \n4 \n \n \n \n \n \nM- Medium mapping  \nH- High mapping  \nL-Low mapping \n \n \n \n \nMapping \nof COs to \nPOs \n& \nPSOs \nPO-\n1 \nPO-\n2 \nPO-\n3 \nPO-\n4 \nPO-\n5 \nPO-\n6 \nPO-\n7 \nPO-\n8 \nPO-\n9 \nPO-\n10 \nPO-\n11 \nPO-\n12 \nPSO-\n1 \nPSO-\n2 \nCO-1 \n  \n \n \n \n \nL \n \n \n \n \n \n \n  \n  \nCO-2 \n \n \n \n \n \n \n \n \n \n \nL \n \nH \n  \nCO-3 \n \n \n \n \nH \n \n \n \n \n \n \n \n \n  \nCO-4 \n \n \nH \n \n \n \n \n \n \n \nM \nH \n \n  \n",
+      "Course Policy: Software Quality Assurance \n5 \n \n3. Syllabus, Pre-class activity and References \n \na. Teaching and evaluation scheme \n \nTeaching Scheme \nEvaluation Scheme \nLecture \nHours \nper \nweek \nPractical \nHours \nper week \nTutorial \nHours \nper week \nCredit \nInternal \nContinuous \nAssessment (ICA) \nAs per Institute Norms \n(50 Marks) \n \nTheory \n(3 Hrs, \n100 Marks) \n2 \n2 \n0 \n3 \nMarks Scaled to 50  \n100 \n \n3.2 Syllabus \n \nUnit \nDescription \nDuration \n1. \nIntroduction \nSoftware quality challenge, software errors, faults and failures, causes of \nsoftware errors, software quality and software quality assurance \ndefinition. \n03 \n2 \nSoftware quality factors \nNeed for software quality requirements, classification of software \nrequirements into software quality factors, product operation, revision and \ntransition software quality factors, alternative models of software quality \nfactors, software compliance with quality factor. \n04 \n3 \nComponents of SQA \nSQA system architecture, pre project software quality components, \nsoftware project lifecycle components, infrastructure components for \nerror prevention and improvement, Management SQA components, SQA \nstandards, system certification and assessment components, human \ncomponent.. \n04 \n4 \nDefect removal effectiveness \nSoftware development methodologies, factors affecting QA activities in \ndevelopment process, Verification, validation and qualification, model \nfor SQA defect removal effectiveness and cost, reviews. \n04 \n5 \nSoftware testing \nDefinition and objectives, testing process, strategies, software test \nclassification, black box and white box, test case design, automated \ntesting, Alpha and Beta site testing programs, Security Testing \n04 \n6 \nMaintenance and external participants \nPre maintenance software quality components, Maintenance software \nquality assurance tools, types of external participants, risks and benefits, \nassuring quality of external participants, SQA tools for assuring quality \nof external participants contribution. \n05 \n",
+      "Course Policy: Software Quality Assurance \n6 \n \n7 \nStandards :  Scope of quality management standards, ISO 9001, ISO \n9000- 3, CMM and CMMI, Boot strap methodology, ISO/IEC 15504 \nmodel, ISO/IEC 27001 IEEE STD 12207, IEEE STD 1012, IEEE STD \n1028. \n03 \n8 \nSoftware quality metrics \nObjective and classification of software quality metrics, process metrics \nand product metrics, implementation and limitation of software quality \nmetrics. \n03 \n \nTotal \n30 \n \nb. Pre-class activity \n \nOutline for preliminary study to be done for each unit will be provided prior to commencement \nof each unit.  Preliminary study material (video links, presentation, notes etc) will be made \navailable on Google Classroom. Students are expected to go through this material before \nattending the upcoming session. It is expected that the students put in at least two hours of self-\nstudy for every one hour of classroom teaching. During the lecture session, more emphasis will \nbe given on in-depth topics, practical applications and doubt solving.  \nc. References \n \nTextbooks: \n1. Daniel Galin, Software Quality Assurance: From Theory to Implementation, 2nd Edition, \nPearson Education, 2012. \nReference Books:   \n1. Milind Limaye, Software quality assurance, Tata McGraw-Hill Education, 2011. \n2. Gordon Schulmeyer, Handbook of Software Quality Assurance. 4th Edition, Artech House, \n2008. \n \n \n \n",
+      "Course Policy: Software Quality Assurance \n7 \n \n4. Laboratory details \n \nStudents would be completing Android Apps as per the scenario given in the detailed \nExperiment week wise. The practical list depicts the topics which would be the focus for each \nexperiment.  Generative AI can be effectively integrated into various aspects of the \nlaboratory experiments and exercises outlined in course structure details are shown in \npoint no 15. \nThe following 10 lab will form the submission for laboratory coursework.  \nWeek \nNo.# \nList of Lab Exercises \n \nMapped CO \n1 \nExplore the concept of software quality assurance \nAnd Prepare sample code for carrying out various \ntesting activities. \n \nWeek 1 \n \nC01 \n2 \nUnderstand the details of Quality planning activities \n \nWeek 2-3 \nC01 \n3 \nTo understand Software Quality assurance activities in \ncapturing requirements. \n \nWeek 4 \nC01, \nC02,C03 \n4 \nTo understand Software Quality assurance activities of \ndefect prevention and risk management. \nWeek 5 \n \nC02,C03 \n5 \nTo understand Software Quality assurance activities of \nreview and test scenario and test case preparation. \nWeek 6 \n \nC02 \n6 \nTo perform Unit, Integration and System testing. \nWeek 7 \n \nC03 \n7 \nIntroduction and Installation of Selenium Automation \nTesting Tool: Installation of Selenium IDE, Recording \nTest cases, Playback test cases. \nWeek 8 \n \nC01, C02 \n8 \nIntroduction and Installation of Vulnerability and \nPenetration testing tool. E.g., Acunetix \nWeek 10 \n \nC02 \n9 \nMeasuring the metrics parameters w.r.t the quality plan \nmetrics.  \nWeek 11 \n \nC01,C04 \n10 \nUnderstanding of different standards - ISO 9001, ISO \n9000- 3, CMM and CMMI, Boot strap methodology, \nISO/IEC 15504 model, ISO/IEC 27001 IEEE STD \n12207, IEEE STD 1012, IEEE STD 1028. \n \nWeek 12 \n \nC01, \nC02, \nC04 \n5. Tutorial Plan \nNo Tutorial for this course \n \n \n",
+      "Course Policy: Software Quality Assurance \n8 \n \n \n6. Assessment Policy \na. Component wise Continuous Evaluation Internal Continuous Assessment (ICA) \nand Term End Examination (TEE) \n \nAssessment \nComponent \nICA (50 Marks) \n(Marks scaled to 50) \n \nTEE \n(100 \nmarks) \n(Marks \nscaled \nto 50) \n \nLab \nPerformance \n(Report \nSubmissions) \nClass \nTest  \n(Test1) \nMini Project  \n(Review paper \nwriting \n)(Group \nactivity \nmax \n3) \nClass \nTest  \n(Test2) \nClass \nParticip\nation \n(Group \nDiscussi\non, Class \nAssignm\nents) \nCase \nStudy \nPresent\nation \n \nWeightage \n10% \n10% \n10% \n10% \n5% \n5% \n \nMarks \n10 \n10 \n10 \n10 \n05 \n05 \n \n \n \n \n",
+      "Course Policy: Software Quality Assurance \n9 \n \nb. Assessment Policy for Internal Continuous Assessment (ICA) \n \nAssessment of ICA comprises of the following components. \n \n1. Class test 1 and 2 (20 Marks) \n \na. Two class tests will be conducted as per the academic calendar. \nb. It may be conducted online/ offline for 10 marks each \n  \n2. Lab performance evaluation (10 marks) \n \na. Lab experiments (10 marks) \ni. Continuous assessment for laboratory experiments will be conducted. \nThere are 10 practicals, each carrying weightage of 10 marks. At the end \nof the course, an average of total marks will be taken to obtain marks out \nof 10. \nii. Discussion of your work with your peers is allowed. However, each \nstudent is expected to submit his/her original work. Submissions which \nare very similar will be marked zero. Assessment of the lab work will be \ncarried out based on parameters like timely completion of lab work file, \nunderstanding of the experiment performed, originality in the work, \ninvolvement of the student, regularity, discipline etc. during the session. \nThere is a 30% penalty on late submission. \n3. Mini Project (10 marks) – Students need to prepare a review paper in  group of 2-3 in \nwhich they must explore various latest trends/ real life scenarios of Software Quality \nAssurance. \n \n4. Class Participation (05 marks)- The faculty will ask some questions in every class \nbased on the content being taught. The question could be asked to a chosen student or a \nstudent group (which is formed at the beginning of the semester). One mark can be given \nto the correct answer. The idea is to encourage students to pay attention in class and \nactively participate. These marks will be added in ICA class participation component. \nClass Assignments and group discussion will be held during the theory session. \nAssessment will be based on the Project Breakup and Rubrics given in Point 14. \n \n5. Case Study Presentation (05 Marks) : \nStudent must present Real Life examples of SQA standards implementations. \nThey can consider standards like ISO 9001, ISO 9000- 3, CMM and CMMI, Boot strap \nmethodology, ISO/IEC 15504 model, ISO/IEC 27001 IEEE STD 12207, IEEE STD \n1012, IEEE STD 1028. \n \n \n7. Assessment Policy for Term End Examination (TEE) \nA written examination of 100 marks for ADBMS duration will be conducted for the course \nas per the academic calendar. \n8. Lesson Plan \nClassify the various software quality factors. \n",
+      "Course Policy: Software Quality Assurance \n10 \n \nDescribe and comprehend SQA architecture and its components. \nIdentify the different software defects and techniques used for defects removal. \nEvaluate on the basis of Software quality metrics and the standards. \nSession \nNo. \nTopics \nMapped  \nCO \nReference \n1 \nIntroduction to course, discussion on ICA components \netc.. \nCO1 \nTB1, RB1 \n2 \nUnit 1: Software quality challenge, software errors, \nfaults, and failures  \n \nCO1 \nTB1, RB1 \n3 \ncauses of software errors, software quality and software \nquality assurance definition.  \n \nCO1 \nTB1, RB1 \n4 \nUnit 2; Need for software quality requirements, \nclassification of software requirements into software \nquality factors,  \n \nCO1 \nTB1, RB1 \n5 \nproduct operation, revision and transition software \nquality factors,  \n \nCO1 \nTB1, RB1 \n6 \nalternative models of software quality factors,  \n \nCO1 \nTB1, RB1 \n7 \nsoftware compliance with quality factor.  \nGD on QA vs QT \nCO1 \nTB1, RB1 \n8 \nUnit 3  \nSQA system architecture, pre project software quality \ncomponents  \n \nCO2 \nTB1, RB1 \n9 \nsoftware project lifecycle components, infrastructure \ncomponents for error prevention and improvement  \n \nCO2 \nTB1, RB1 \n10 \nManagement SQA components, SQA standards, \nsystem certification and assessment components, \nhuman component.  \n \nCO2 \nTB1, RB1 \n11 \nClass Assignment  based on architectural details. \nCO2 \nTB1, RB1 \n12 \nUnit 4  \nSoftware development methodologies,  \nCO2, CO3 \nTB1, RB1 \n13 \nfactors affecting QA activities in development process, \n \nCO2, CO3 \nTB1, RB1 \n14 \nVerification, validation and qualification  \n \nCO2, CO3 \nTB1, RB1 \n",
+      "Course Policy: Software Quality Assurance \n11 \n \n15 \nmodel for SQA defect removal effectiveness and cost, \nreviews.  \n \nCO2, CO3 \nTB1, RB1 \n16 \nUnit 5  \nDefinition and objectives, testing process, strategies, \nsoftware test classification.  \n \nCO2, CO3 \nTB1, RB1 \n17 \nblack box and white box, test case design,  \n \nCO2, CO3 \nTB1, RB1 \n18 \nautomated testing  \nDiscussion on various tools used for automated testing \nCO2, CO3 \nTB1, RB1 \n19 \nAlpha and Beta site testing programs, Security Testing \n \nCO2, CO3 \nTB1, RB1 \n20 \nUnit 6 \nPre maintenance software quality components,  \n \nCO2 \nTB1, RB1 \n21 \nMaintenance software quality assurance tools,  \n \nCO2 \nTB1, RB1 \n22 \ntypes of external participants, risks and benefits,  \n \nCO2 \nTB1, RB1 \n23 \nassuring quality of external participants,  \n \nCO2 \nTB1, RB1 \n24 \nSQA tools for assuring quality of external participants \ncontribution. \nCO2 \nTB1, RB1 \n25 \nUnit 7  \nScope of quality management standards, ISO 9001, ISO \n9000- 3,  \n \nCO4 \nTB1, RB1 \n26 \nCMM and CMMI, Boot strap methodology, ISO/IEC \n15504 model, ISO/IEC 27001 IEEE STD 12207, IEEE \nSTD 1012, IEEE STD 1028. \nCO4 \nTB1, RB1 \n27 \nGroup Presentations on various standards. \nCO4 \nTB1, RB1 \n28 \nUnit 8 Software quality metrics : \nObjective and classification of software quality metrics \n \nCO4 \nTB1, RB1 \n29 \nprocess metrics and product metrics, implementation \nand limitation of software quality metrics  \n \nCO4 \nTB1, RB1 \n30 \nAssignment 2 Software Quality based Metrics \nCO4 \nTB1, RB1 \n9. Teaching-learning methodology \nFaculty will make a group of 2-3 students for any group-based activity such as class \nparticipation, project, presentation etc. Lecture and laboratory session will be conducted as \nfollows- \n",
+      "Course Policy: Software Quality Assurance \n12 \n \n1. Lectures:  \no Outline for preliminary study to be done for each unit will be provided prior to \ncommencement of each unit.   \no Deeper concepts and applications will be explained through Presentation and \nVideo Lectures.  \no Some practical applications will be simulated in class on oracle for better \nunderstanding of the concepts, which will be available on GitHub for future \nreference. \n \n2. Laboratory: \no Lab manual consisting of theory to support the lab experiment will be uploaded \non student portal.  \no Regular lab assessment and grading will be done. Students will be marked based \non parameters like completion of lab assignment, originality, logic developed, \ninteraction during the lab, submission, punctuality and discipline. \n \n \n10. \nActive learning techniques \nActive learning is a method of learning in which students are actively or experientially \ninvolved in the learning process. Following active learning techniques will be adopted \nfor the course.  \n \n1. Blended Learning:  Students will be introduced to the topic at home while the in-depth \ntopics, applications and numerical problems will be discussed by the faculty in the lecture \nsession. Outline for preliminary study to be done for each unit will be provided prior to \ncommencement of each unit.  Preliminary study material (video links, presentation, notes \netc) will be made available on the student portal.  \n2. Frame a question: Student will be asked to design and frame their own questions \npertaining to the topic being taught. The idea is to stimulate students’ curiosity, engage the \nstudents in collaborative teaching and learning, and motivating students to develop deeper \nunderstating of the topic.   \no Frame questions for each unit of the course:  At the beginning of each using, the \nfaculty will create a new page in OneNote Class Notebook in collaborative \nsection where every student will post his/her question. \no Frame a question in lab:  As discussed in section 6.2, student will be asked to \ndesign one unique lab problem based on the course syllabus. \n3. Brainstorming: Students will be asked to generate ideas on a certain topic, category or \nquestion while the faculty will facilitate and record the answers on the \nblackboard/whiteboard.  \n \n11. \nCourse Material \nFollowing course material is uploaded on the student portal: (give student portal link) \n• Course Policy  \n• Lecture Notes \n",
+      "Course Policy: Software Quality Assurance \n13 \n \n• Lecture Videos \n• Lecture Presentations \n• Books / Reference Books / NPTEL video lectures link \n• Assignments \n• Lab Manuals \n• List of Program Outcomes \n \n12. \nCourse Outcome Attainment \n \nFollowing means will be used to assess attainment of course learning outcomes.  \n• Use of formal evaluation components of continuous evaluation, assignments, \nlaboratory work, semester end examination \n• Informal feedback during course conduction \n \n13.  \nAcademic Integrity Statement \n \n Students are expected to carry out assigned work under Internal Continuous \nAssessment (ICA) independently. Copying in any form is not acceptable and will invite \nstrict disciplinary action. Evaluation of corresponding component will be affected \nproportionately in such cases. Plagiarism detection software will be used to check \nplagiarism wherever applicable. Academic integrity is expected from students in all \ncomponents of course assessment. \n \n \n",
+      "Course Policy: Software Quality Assurance \n14 \n \n \n14. RUBRICS for Evaluation Practical Write-up Submission (10 Marks) Project (20 \nMarks)  \n \nPractical Write-up Submission Rubrics  \n1. Preparedness and \nEfforts  \n3: Well prepared \nand puts efforts  \n2: Not prepared but \nputs \nefforts \nor \nprepared but doesn't \nput efforts  \n1: Neither prepared \nnor puts efforts  \n2. \nKnowledge \nof \nconcepts and tools  \n3: \nGood \nknowledge    \n2: Partial knowledge   1: \nMinimal \nknowledge   \n3. \nDebugging \nand \nresults  \n3: Gets accurate \nresults \nand \ncan \ndebug errors \n2: Does not get \nexpected results and \nneeds \nsome \nhelp \nfrom faulty to debug  \n1: \nDoesn’t \nget \nresults and cannot \ndebug \n4. Punctuality  \n3: Gets all the \nexperiments \nchecked \nin-time \nand is always in-\ntime to the lab \nsessions  \n2: Some time delays \nthe \nexperiment \nchecking or is late to \nthe lab sessions for \nfew times  \n1: Most of the time \ndelays experiment \nchecking and / or \ncomes late for lab \nsessions  \n5. Documentation  \n3: \nOutstanding \ndocumentation  \n2: Above average \ndocumentation   \n1: \nPoor \ndocumentation  \n \n \n \n15. \nWeek-by-Week Integration of Generative AI \nWeek 1: Design and Implementation of Class Diagram for Error Detection \n• \nAI Assistance: Use Generative AI to automatically suggest class diagrams based on \nthe app’s structure and functionalities. AI tools can analyze code and suggest potential \nclass relationships, inheritance, and dependencies, helping students understand error \ndetection through object-oriented design. \n• \nApplication: Generative AI can generate UML diagrams based on text input (such as \ndescriptions of app features), which can guide students in creating error-free class \nstructures. \nWeek 2: Explore the Concept of Software Quality Assurance and Testing Activities \n",
+      "Course Policy: Software Quality Assurance \n15 \n \n• \nAI Assistance: Use AI to generate sample test cases for different types of tests, such as \nfunctional, boundary, and security tests. AI models can help students automatically \ngenerate test cases based on the app’s requirements and code base. \n• \nApplication: AI tools can suggest improvements to test strategies, optimizing coverage \nfor unit, integration, and system testing. AI-based testing frameworks like Testim or \nMabl can also simulate user interactions and automatically identify bugs or \nperformance issues. \nWeek 3: Quality Planning Activities \n• \nAI Assistance: AI can analyze historical data from previous projects or codebases and \nhelp students predict common quality issues in their Android apps. It can suggest \nstrategies for quality planning based on past failures, defects, and risks. \n• \nApplication: Tools like ChatGPT could be used to guide students through the quality \nplanning process by recommending specific practices for ensuring app stability, user \nsatisfaction, and security based on current industry standards. \nWeek 4: Software Quality Assurance Activities in Capturing Requirements \n• \nAI Assistance: Use AI to convert natural language requirements into technical \nspecifications or test cases. Natural Language Processing (NLP) models can extract key \ntestable components from requirement documents and assist students in validating and \nrefining these requirements. \n• \nApplication: Tools like Cucumber or FitNesse use AI to generate executable \nspecifications directly from natural language, streamlining the process of capturing \nrequirements and transforming them into actionable tests. \nWeek 5: Defect Prevention and Risk Management Activities \n• \nAI Assistance: AI can analyze code and generate predictive models to identify high-\nrisk areas that are more prone to defects. This could help students prioritize their testing \nefforts, focusing on components that are more likely to fail based on historical data and \nAI predictions. \n• \nApplication: Tools like SonarQube or DeepCode use AI to scan codebases for \npotential bugs, vulnerabilities, and maintainability issues. Students could leverage these \ntools to conduct early risk assessments and defect prevention exercises. \nWeek 6: Review and Test Scenario/Test Case Preparation \n• \nAI Assistance: Use AI to generate comprehensive test cases based on the app’s \nrequirements and design specifications. AI could also provide suggestions for edge \ncases and boundary tests that students might have overlooked. \n• \nApplication: Tools like Applitools and Test.ai can automate the creation of test \nscenarios by analyzing UI components and generating test cases that ensure quality \nacross different devices and screen resolutions. \nWeek 7: Unit, Integration, and System Testing \n",
+      "Course Policy: Software Quality Assurance \n16 \n \n• \nAI Assistance: Generative AI can automatically generate unit tests based on the \ncodebase, ensuring all critical functions are covered. It can also help with integration \ntests by suggesting integration points or identifying inconsistencies between modules. \n• \nApplication: AI tools like JUnit for unit tests or Postman for API integration testing \ncan integrate with AI to automatically generate and execute tests, providing detailed \nreports and suggestions for further improvements. \nWeek 8: Introduction to Selenium Automation Testing Tool \n• \nAI Assistance: Use AI to help students understand Selenium automation scripts by \nautomatically generating WebDriver scripts based on the user interface of the Android \napp. AI can suggest optimizations for test execution times or suggest test script \nrefactoring. \n• \nApplication: AI-powered tools like TestCraft can help students learn Selenium \nthrough AI-driven test creation and maintenance, automatically adjusting test scripts as \nthe app evolves. \nWeek 9: Vulnerability and Penetration Testing Tool Installation (e.g., Acunetix) \n• \nAI Assistance: AI models can help identify common vulnerabilities in the Android \napp’s source code, suggesting potential fixes or improvements in security practices. \nGenerative AI could assist in writing custom penetration test scripts tailored to the app’s \nunique structure. \n• \nApplication: AI-based penetration testing tools like Burp Suite or OWASP ZAP use \nmachine learning to identify security flaws and suggest mitigations, which can help \nstudents focus on critical vulnerabilities. \nWeek 10: Measuring Quality Plan Metrics \n• \nAI Assistance: AI can generate reports on various quality metrics, like defect density, \ncode coverage, and test effectiveness, helping students assess the overall quality of the \nAndroid app. \n• \nApplication: Tools like SonarQube use AI to measure code quality and generate \nactionable metrics. AI can help students analyze these metrics in real time and suggest \nareas for improvement. \nWeek 11: Understanding SQA Standards \n• \nAI Assistance: Use AI to help students research and understand various SQA standards \n(e.g., ISO 9001, CMMI). AI models can analyze large datasets to find industry trends \nand suggest how specific standards can be applied to real-world Android app projects. \n• \nApplication: AI tools can help students automatically map their project workflows to \nthese standards, offering suggestions for compliance and areas where they may need to \nimprove to meet quality standards. \nWeek 12: Advanced Standards and Models in Software Quality \n• \nAI Assistance: Generative AI can create reports and presentations summarizing the \napplication of standards like ISO/IEC 27001 and IEEE standards in real-world software \nprojects. \n",
+      "Course Policy: Software Quality Assurance \n17 \n \n• \nApplication: AI-driven research tools can help students discover case studies and \nexamples of SQA standards implementation in top companies, providing insights that \ncan be used in their own presentations. \n \n"
+    ],
+    "tables": [
+      {
+        "page": 1,
+        "tables": [
+          [
+            [
+              "Program/Branch/Semester",
+              ":",
+              "B Tech/MBA Tech(IT, ComputerEngineering), BTI\n(Computer Engineeering), B Tech (AI and ML, Computer\nScience)"
+            ],
+            [
+              "Academic Year",
+              ":",
+              "2025-26"
+            ],
+            [
+              "Course Code & Name",
+              ":",
+              ": 702IT0E022"
+            ],
+            [
+              "Credit Details",
+              ":",
+              "L T P C\n2 0 2 3"
+            ],
+            [
+              "Course Coordinator\nFaculty",
+              ":",
+              "Prof. Tejaswini Chavan"
+            ],
+            [
+              "Contact No. & Email",
+              ":",
+              "9975671357"
+            ],
+            [
+              "Office",
+              ":",
+              "STME(Navi-Mumbai)"
+            ],
+            [
+              "Contact hours",
+              ":",
+              "Saturday 11AM -3 PM"
+            ],
+            [
+              "Other Course Faculty\nmembers teaching this\ncourse",
+              ":",
+              "1. Dr Prashant Udawant\n2. Dr. Naziya Hussain\n3. Payal Mishra\n4. Anshi Bajaj\n5. Vinod Waikar\n6. Poulami Das (Dr.)\n7. Anuja Narvekar1\n8. Shakila Shaikh"
+            ],
+            [
+              "1. Course Faculty: - Tejaswini. Chavan\nContact No. & Email: 9975671357/ Tejaswini.chavan@nmims.edu\nOffice: STME(Navi-Mumbai)\nContact Hours: Saturday 11am-3 pm\n2. Course Faculty: - Dr Prashant Udawant\nContact No. & Email: 8390354302 & prashant.udawant@nmims.edu\nOffice: MPSTME(Shirpur)\nContact Hours:\n3. Course Faculty: - Dr. Naziya Hussain\nContact No. & Email : 7898418771 / naziya.hussain@nmims.edu\nOffice: MPSTME(Shirpur)\nContact Hours:\n4. Course Faculty: - Payal Mishra\nContact No. & Email:\nOffice: MPSTME (Mumbai)",
+              null,
+              null
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 2,
+        "tables": [
+          [
+            [
+              "Contact Hours:\n5. Course Faculty: - Anshi Bajaj\nContact No. & Email: anshi.bajaj@nmims.edu/ 6263403454\noffice: MPSTME (Hyderabad)\nContact Hours:\n6. Course Faculty: - Poulami Das (Dr.)\nContact No. & Email: poulami.das@nmims.edu / 9038634182\nOffice: MPSTME (Mumbai)\nContact Hours:\n7. Course Faculty: - Anuja Narvekar1\nContact No. & Email: anuja.narvekar1@nmims.edu/ 9022931898\nOffice: MPSTME (Mumbai)\nContact Hours:\n8. Course Faculty: Shakila Shaikh\nContact No. & Email: shakila.shaikh@nmims.edu / 8097338633\nOffice: MPSTME (Mumbai)\nContact Hours:",
+              null,
+              null
+            ],
+            [
+              "Queries by Emails are encouraged.",
+              null,
+              null
+            ],
+            [
+              "Course link",
+              ":",
+              "MS Teams Link"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 4,
+        "tables": [
+          [
+            [
+              "",
+              "Mapping",
+              "",
+              "PO-\n1",
+              null,
+              null,
+              "PO-\n2",
+              null,
+              null,
+              "PO-\n3",
+              null,
+              null,
+              "PO-\n4",
+              null,
+              null,
+              "PO-\n5",
+              null,
+              null,
+              "PO-\n6",
+              null,
+              null,
+              "PO-\n7",
+              null,
+              null,
+              "PO-\n8",
+              null,
+              null,
+              "PO-\n9",
+              null,
+              null,
+              "PO-\n10",
+              null,
+              null,
+              "PO-\n11",
+              null,
+              null,
+              "PO-\n12",
+              null,
+              null,
+              "PSO-\n1",
+              null,
+              null,
+              "PSO-\n2",
+              null,
+              null
+            ],
+            [
+              null,
+              "of COs to",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              null,
+              "POs &",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              null,
+              "PSOs",
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            [
+              "CO-1",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "L",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null
+            ],
+            [
+              "CO-2",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "L",
+              null,
+              null,
+              "",
+              null,
+              null,
+              "H",
+              null,
+              null,
+              "",
+              null,
+              null
+            ],
+            [
+              "",
+              "CO-3",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "H",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ],
+            [
+              "",
+              "CO-4",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "H",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "M",
+              "",
+              "",
+              "H",
+              "",
+              "",
+              "",
+              "",
+              "",
+              "",
+              ""
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "1"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "2"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "3"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "4"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "5"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "6"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "7"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "8"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "9"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "10"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "11"
+            ]
+          ],
+          [
+            [
+              "PO-"
+            ],
+            [
+              "12"
+            ]
+          ],
+          [
+            [
+              "PSO-"
+            ],
+            [
+              "1"
+            ]
+          ],
+          [
+            [
+              "PSO-"
+            ],
+            [
+              "2"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 5,
+        "tables": [
+          [
+            [
+              "Teaching Scheme",
+              null,
+              null,
+              null,
+              "Evaluation Scheme",
+              null
+            ],
+            [
+              "Lecture\nHours\nper\nweek",
+              "Practical\nHours\nper week",
+              "Tutorial\nHours\nper week",
+              "Credit",
+              "Internal Continuous\nAssessment (ICA)\nAs per Institute Norms\n(50 Marks)",
+              "Theory\n(3 Hrs,\n100 Marks)"
+            ],
+            [
+              "2",
+              "2",
+              "0",
+              "3",
+              "Marks Scaled to 50",
+              "100"
+            ]
+          ],
+          [
+            [
+              "Unit",
+              "Description",
+              "Duration"
+            ],
+            [
+              "1.",
+              "Introduction\nSoftware quality challenge, software errors, faults and failures, causes of\nsoftware errors, software quality and software quality assurance\ndefinition.",
+              "03"
+            ],
+            [
+              "2",
+              "Software quality factors\nNeed for software quality requirements, classification of software\nrequirements into software quality factors, product operation, revision and\ntransition software quality factors, alternative models of software quality\nfactors, software compliance with quality factor.",
+              "04"
+            ],
+            [
+              "3",
+              "Components of SQA\nSQA system architecture, pre project software quality components,\nsoftware project lifecycle components, infrastructure components for\nerror prevention and improvement, Management SQA components, SQA\nstandards, system certification and assessment components, human\ncomponent..",
+              "04"
+            ],
+            [
+              "4",
+              "Defect removal effectiveness\nSoftware development methodologies, factors affecting QA activities in\ndevelopment process, Verification, validation and qualification, model\nfor SQA defect removal effectiveness and cost, reviews.",
+              "04"
+            ],
+            [
+              "5",
+              "Software testing\nDefinition and objectives, testing process, strategies, software test\nclassification, black box and white box, test case design, automated\ntesting, Alpha and Beta site testing programs, Security Testing",
+              "04"
+            ],
+            [
+              "6",
+              "Maintenance and external participants\nPre maintenance software quality components, Maintenance software\nquality assurance tools, types of external participants, risks and benefits,\nassuring quality of external participants, SQA tools for assuring quality\nof external participants contribution.",
+              "05"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 6,
+        "tables": [
+          [
+            [
+              "7",
+              "Standards : Scope of quality management standards, ISO 9001, ISO\n9000- 3, CMM and CMMI, Boot strap methodology, ISO/IEC 15504\nmodel, ISO/IEC 27001 IEEE STD 12207, IEEE STD 1012, IEEE STD\n1028.",
+              "03"
+            ],
+            [
+              "8",
+              "Software quality metrics\nObjective and classification of software quality metrics, process metrics\nand product metrics, implementation and limitation of software quality\nmetrics.",
+              "03"
+            ],
+            [
+              "",
+              "Total",
+              "30"
+            ]
+          ],
+          [
+            [
+              "Textbooks:\n1. Daniel Galin, Software Quality Assurance: From Theory to Implementation, 2nd Edition,\nPearson Education, 2012."
+            ],
+            [
+              "Reference Books:\n1. Milind Limaye, Software quality assurance, Tata McGraw-Hill Education, 2011.\n2. Gordon Schulmeyer, Handbook of Software Quality Assurance. 4th Edition, Artech House,\n2008."
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 7,
+        "tables": [
+          [
+            [
+              "Week\nNo.#",
+              "List of Lab Exercises",
+              "",
+              "Mapped CO"
+            ],
+            [
+              "1",
+              "Explore the concept of software quality assurance\nAnd Prepare sample code for carrying out various\ntesting activities.",
+              "Week 1",
+              "C01"
+            ],
+            [
+              "2",
+              "Understand the details of Quality planning activities",
+              "Week 2-3",
+              "C01"
+            ],
+            [
+              "3",
+              "To understand Software Quality assurance activities in\ncapturing requirements.",
+              "Week 4",
+              "C01,\nC02,C03"
+            ],
+            [
+              "4",
+              "To understand Software Quality assurance activities of\ndefect prevention and risk management.",
+              "Week 5",
+              "C02,C03"
+            ],
+            [
+              "5",
+              "To understand Software Quality assurance activities of\nreview and test scenario and test case preparation.",
+              "Week 6",
+              "C02"
+            ],
+            [
+              "6",
+              "To perform Unit, Integration and System testing.",
+              "Week 7",
+              "C03"
+            ],
+            [
+              "7",
+              "Introduction and Installation of Selenium Automation\nTesting Tool: Installation of Selenium IDE, Recording\nTest cases, Playback test cases.",
+              "Week 8",
+              "C01, C02"
+            ],
+            [
+              "8",
+              "Introduction and Installation of Vulnerability and\nPenetration testing tool. E.g., Acunetix",
+              "Week 10",
+              "C02"
+            ],
+            [
+              "9",
+              "Measuring the metrics parameters w.r.t the quality plan\nmetrics.",
+              "Week 11",
+              "C01,C04"
+            ],
+            [
+              "10",
+              "Understanding of different standards - ISO 9001, ISO\n9000- 3, CMM and CMMI, Boot strap methodology,\nISO/IEC 15504 model, ISO/IEC 27001 IEEE STD\n12207, IEEE STD 1012, IEEE STD 1028.",
+              "Week 12",
+              "C01, C02,\nC04"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 8,
+        "tables": [
+          [
+            [
+              "Assessment\nComponent",
+              "ICA (50 Marks)\n(Marks scaled to 50)",
+              null,
+              null,
+              null,
+              null,
+              "",
+              "TEE\n(100\nmarks)\n(Marks\nscaled\nto 50)"
+            ],
+            [
+              "",
+              "Lab\nPerformance\n(Report\nSubmissions)",
+              "Class\nTest\n(Test1)",
+              "Mini Project\n(Review paper\nwriting\n)(Group\nactivity max\n3)",
+              "Class\nTest\n(Test2)",
+              "Class\nParticip\nation\n(Group\nDiscussi\non, Class\nAssignm\nents)",
+              "Case\nStudy\nPresent\nation",
+              ""
+            ],
+            [
+              "Weightage",
+              "10%",
+              "10%",
+              "10%",
+              "10%",
+              "5%",
+              "5%",
+              ""
+            ],
+            [
+              "Marks",
+              "10",
+              "10",
+              "10",
+              "10",
+              "05",
+              "05",
+              ""
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 10,
+        "tables": [
+          [
+            [
+              "Session\nNo.",
+              "Topics",
+              "Mapped\nCO",
+              "Reference"
+            ],
+            [
+              "1",
+              "Introduction to course, discussion on ICA components\netc..",
+              "CO1",
+              "TB1, RB1"
+            ],
+            [
+              "2",
+              "Unit 1: Software quality challenge, software errors,\nfaults, and failures",
+              "CO1",
+              "TB1, RB1"
+            ],
+            [
+              "3",
+              "causes of software errors, software quality and software\nquality assurance definition.",
+              "CO1",
+              "TB1, RB1"
+            ],
+            [
+              "4",
+              "Unit 2; Need for software quality requirements,\nclassification of software requirements into software\nquality factors,",
+              "CO1",
+              "TB1, RB1"
+            ],
+            [
+              "5",
+              "product operation, revision and transition software\nquality factors,",
+              "CO1",
+              "TB1, RB1"
+            ],
+            [
+              "6",
+              "alternative models of software quality factors,",
+              "CO1",
+              "TB1, RB1"
+            ],
+            [
+              "7",
+              "software compliance with quality factor.\nGD on QA vs QT",
+              "CO1",
+              "TB1, RB1"
+            ],
+            [
+              "8",
+              "Unit 3\nSQA system architecture, pre project software quality\ncomponents",
+              "CO2",
+              "TB1, RB1"
+            ],
+            [
+              "9",
+              "software project lifecycle components, infrastructure\ncomponents for error prevention and improvement",
+              "CO2",
+              "TB1, RB1"
+            ],
+            [
+              "10",
+              "Management SQA components, SQA standards,\nsystem certification and assessment components,\nhuman component.",
+              "CO2",
+              "TB1, RB1"
+            ],
+            [
+              "11",
+              "Class Assignment based on architectural details.",
+              "CO2",
+              "TB1, RB1"
+            ],
+            [
+              "12",
+              "Unit 4\nSoftware development methodologies,",
+              "CO2, CO3",
+              "TB1, RB1"
+            ],
+            [
+              "13",
+              "factors affecting QA activities in development process,",
+              "C O2, CO3",
+              "TB1, RB1"
+            ],
+            [
+              "",
+              "Verification, validation and qualification",
+              "CO2, CO3",
+              "TB1, RB1"
+            ],
+            [
+              "14",
+              null,
+              null,
+              null
+            ],
+            [
+              null,
+              "",
+              "",
+              ""
+            ],
+            [
+              "",
+              null,
+              null,
+              null
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 11,
+        "tables": [
+          [
+            [
+              "15",
+              "model for SQA defect removal effectiveness and cost,\nreviews.",
+              "CO2, CO3",
+              "TB1, RB1"
+            ],
+            [
+              "16",
+              "Unit 5\nDefinition and objectives, testing process, strategies,\nsoftware test classification.",
+              "CO2, CO3",
+              "TB1, RB1"
+            ],
+            [
+              "17",
+              "black box and white box, test case design,",
+              "CO2, CO3",
+              "TB1, RB1"
+            ],
+            [
+              "18",
+              "automated testing\nDiscussion on various tools used for automated testing",
+              "CO2, CO3",
+              "TB1, RB1"
+            ],
+            [
+              "19",
+              "Alpha and Beta site testing programs, Security Testing",
+              "CO2, CO3",
+              "TB1, RB1"
+            ],
+            [
+              "20",
+              "Unit 6\nPre maintenance software quality components,",
+              "CO2",
+              "TB1, RB1"
+            ],
+            [
+              "21",
+              "Maintenance software quality assurance tools,",
+              "CO2",
+              "TB1, RB1"
+            ],
+            [
+              "22",
+              "types of external participants, risks and benefits,",
+              "CO2",
+              "TB1, RB1"
+            ],
+            [
+              "23",
+              "assuring quality of external participants,",
+              "CO2",
+              "TB1, RB1"
+            ],
+            [
+              "24",
+              "SQA tools for assuring quality of external participants\ncontribution.",
+              "CO2",
+              "TB1, RB1"
+            ],
+            [
+              "25",
+              "Unit 7\nScope of quality management standards, ISO 9001, ISO\n9000- 3,",
+              "CO4",
+              "TB1, RB1"
+            ],
+            [
+              "26",
+              "CMM and CMMI, Boot strap methodology, ISO/IEC\n15504 model, ISO/IEC 27001 IEEE STD 12207, IEEE\nSTD 1012, IEEE STD 1028.",
+              "CO4",
+              "TB1, RB1"
+            ],
+            [
+              "",
+              "Group Presentations on various standards.",
+              "CO4",
+              "TB1, RB1"
+            ],
+            [
+              "27",
+              null,
+              null,
+              null
+            ],
+            [
+              null,
+              "",
+              null,
+              null
+            ],
+            [
+              "",
+              null,
+              null,
+              null
+            ],
+            [
+              "28",
+              "Unit 8 Software quality metrics :\nObjective and classification of software quality metrics",
+              "CO4",
+              "TB1, RB1"
+            ],
+            [
+              "29",
+              "process metrics and product metrics, implementation\nand limitation of software quality metrics",
+              "CO4",
+              "TB1, RB1"
+            ],
+            [
+              "30",
+              "Assignment 2 Software Quality based Metrics",
+              "CO4",
+              "TB1, RB1"
+            ]
+          ]
+        ]
+      },
+      {
+        "page": 14,
+        "tables": [
+          [
+            [
+              "1. Preparedness and\nEfforts",
+              "3: Well prepared\nand puts efforts",
+              "2: Not prepared but\nputs efforts or\nprepared but doesn't\nput efforts",
+              "1: Neither prepared\nnor puts efforts"
+            ],
+            [
+              "2. Knowledge of\nconcepts and tools",
+              "3: Good\nknowledge",
+              "2: Partial knowledge",
+              "1: Minimal\nknowledge"
+            ],
+            [
+              "3. Debugging and\nresults",
+              "3: Gets accurate\nresults and can\ndebug errors",
+              "2: Does not get\nexpected results and\nneeds some help\nfrom faulty to debug",
+              "1: Doesn’t get\nresults and cannot\ndebug"
+            ],
+            [
+              "4. Punctuality",
+              "3: Gets all the\nexperiments\nchecked in-time\nand is always in-\ntime to the lab\nsessions",
+              "2: Some time delays\nthe experiment\nchecking or is late to\nthe lab sessions for\nfew times",
+              "1: Most of the time\ndelays experiment\nchecking and / or\ncomes late for lab\nsessions"
+            ],
+            [
+              "5. Documentation",
+              "3: Outstanding\ndocumentation",
+              "2: Above average\ndocumentation",
+              "1: Poor\ndocumentation"
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  "answers": [
+    {
+      "step": "Course details",
+      "answer": "{\n  \"metadata\": {\n    \"course_name\": \"Software Quality Assurance\",\n    \"course_abbreviation\": \"\",\n    \"course_code\": \"702IT0E022\",\n    \"department\": \"Information Technology\",\n    \"program\": \"B Tech/MBA Tech(IT, Computer Engineering), B Tech (AI and ML, Computer Science)\",\n    \"semester\": \"\",\n    \"credits\": \"3\",\n    \"academic_year\": \"2025-26\",\n    \"regulation\": \"\"\n  }\n}"
+    },
+    {
+      "step": "Course outcomes",
+      "answer": "{\n  \"course_outcomes\": [\n    {\n      \"id\": \"CO1\",\n      \"description\": \"Classify the various software quality factors\"\n    },\n    {\n      \"id\": \"CO2\",\n      \"description\": \"Describe and comprehend SQA architecture and its components\"\n    },\n    {\n      \"id\": \"CO3\",\n      \"description\": \"Identify the different software defects and techniques used for defects removal\"\n    },\n    {\n      \"id\": \"CO4\",\n      \"description\": \"Evaluate on the basis of Software quality metrics and the standards.\"\n    }\n  ]\n}"
+    }
+  ]
+}

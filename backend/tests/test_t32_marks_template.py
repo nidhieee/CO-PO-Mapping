@@ -300,7 +300,7 @@ def test_every_problem_is_reported_with_its_cell(client: TestClient, db_session:
         "A13: SAP ID 60001 is also on row 10.",
         "D15: 3 is more than the max 2.",
         "D16: -1 is less than 0.",
-        'D17: "x" is not a mark. Enter a number, AB (absent) or leave it blank (not attempted).',
+        'D17: "x" is not a mark. Enter a number, AB (absent) or leave it blank.',
     ]
     assert [w["message"] for w in preview["warnings"]] == [
         "C14: the name is blank.",
@@ -350,8 +350,9 @@ def test_dry_run_then_commit_with_blank_zero_and_ab(client: TestClient, db_sessi
     preview = dry.json()["validation"]
     assert preview["errors"] == [] and preview["can_save"] is True
     assert (preview["students_found"], preview["new_students"], preview["existing_students"]) == (4, 4, 0)
+    # Attempted by the engine's rule (M2.4b): Chen's 0 on Q1(a) makes all of Q1 attempted; Bob (all AB) is absent
     assert [(q["label"], q["attempted"], q["absent"]) for q in preview["questions"]] == [
-        ("Q1(a)", 3, 1), ("Q1(b)(i)", 2, 1), ("Q1(b)(ii)", 2, 1), ("Q2", 2, 1),
+        ("Q1(a)", 3, 1), ("Q1(b)(i)", 3, 1), ("Q1(b)(ii)", 3, 1), ("Q2", 2, 1),
         ("Q3(a)", 2, 1), ("Q3(b)", 2, 1), ("Q4", 1, 2),
     ]
     assert db_session.scalar(select(MarksUpload).where(MarksUpload.assessment_id == ws.assessment.id)) is None

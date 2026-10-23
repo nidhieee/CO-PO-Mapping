@@ -38,13 +38,14 @@ from sqlalchemy.orm import Session, selectinload
 
 from models import Assessment, CoursePolicy, Document, Question, QuestionCOMapping, QuestionGroup, User
 from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
-from modules.marks.marks_normalizer import normalize_question_id
 from modules.qp.qp_service import process_qp
+from modules.qp.qp_sets import next_free_label
 from services import access, audit, llm_health, provenance, review_validation, workflow
 from services.assessment_service import get_assessment
 from services.course_policy_service import get_course_policy
-from services.errors import ConflictError, NotFoundError, OwnershipMismatchError
+from services.errors import ConflictError, InvalidInputError, NotFoundError, OwnershipMismatchError
 from services.file_utils import guess_mime_type, sha256_hex
+from services.question_numbers import group_label, question_path, question_sort_key, sort_questions
 
 
 QP_LOCKED_MESSAGE = "This question paper is verified and locked. Only an admin can unlock it."
@@ -113,6 +114,10 @@ def extract_questions(
     Returns {"parsed_data", "validation"} for `persist_questions`.
     `progress`, if given, is called with the name of each step as it starts.
     """
+    # A scanned, encrypted or corrupt PDF fails before the LLM is asked (M3.6)
+    from services import upload_security
+
+    upload_security.require_readable_pdf(content)
     # Ollama down or model missing -> 503 before anything is extracted or changed
     llm_health.require_llm()
 
@@ -120,6 +125,8 @@ def extract_questions(
     return {
         "parsed_data": result.get("parsed_data") or {},
         "validation": result.get("validation") or {},
+        # Every set the file holds (M2.5): [{"label", "parsed_data", "validation"}], primary first
+        "sets": result.get("sets") or [],
     }
 
 
@@ -191,11 +198,15 @@ def persist_questions(
     db.flush()
 
     persisted, unpersisted_no_marks, unmapped_co_tags = _save_extracted_questions(
-        db, assessment, course_policy, qp_parsed.get("questions") or [], raw_content=content
+        db, assessment, course_policy, qp_parsed.get("questions") or [], raw_content=content,
+        choice_rule=qp_parsed.get("choice_rule"),
     )
 
     # A new or replaced question paper has not been verified by anyone yet
     _reset_qp_review(assessment)
+    # Its sets (M2.5): the primary's questions are the rows above; any other
+    # set the file holds is stored for comparison. A replace clears old sets.
+    assessment.qp_sets = _sets_from_extraction(extraction, filename, course_policy)
     db.flush()
     # Earlier failed extractions of this paper are history now (T2.5)
     from models.job import KIND_QP_EXTRACT
@@ -242,16 +253,23 @@ def co_keys(text: object) -> list[str]:
     return [f"CO{int(n)}" for n in _CO_TAG.findall(str(text or ""))]
 
 
-def question_path(question_no: str) -> Optional[list[str]]:
-    """A question number split into its levels: "Q1(a)(i)" -> ["1", "(a)",
-    "(i)"]; "Q2" -> ["2"]. None when it does not read as a question number."""
-    norm = normalize_question_id(question_no)
-    if not norm:
-        return None
-    match = re.fullmatch(r"(\d+)((?:\([^()]+\))*)", norm)
-    if not match:
-        return None
-    return [match.group(1), *re.findall(r"\([^()]+\)", match.group(2))]
+def resort_display_order(db: Session, assessment_id: UUID) -> None:
+    """Puts the whole paper in question-number order (NEW-13, DEC-104):
+    display_order follows question_sort_key, a parent just before its first
+    sub-part; numbers that do not read as question numbers keep their place
+    among themselves, after the others. Runs when a question is added or
+    renumbered. Readers sort by number themselves (NEW-19), so this only
+    keeps the stored column tidy. Flushes only."""
+    questions = list(db.scalars(select(Question).where(Question.assessment_id == assessment_id)))
+    questions.sort(key=lambda q: (
+        question_sort_key(q.question_no),
+        q.display_order is None, q.display_order or 0,
+        q.created_at is None, q.created_at or datetime.min.replace(tzinfo=timezone.utc),
+    ))
+    for position, question in enumerate(questions):
+        if question.display_order != position:
+            question.display_order = position
+    db.flush()
 
 
 def _ancestor_label(raw_no: str, depth: int) -> str:
@@ -305,8 +323,16 @@ def _save_extracted_questions(
     course_policy: CoursePolicy,
     extracted: list[dict],
     raw_content: Optional[bytes] = None,
+    choice_rule: Optional[dict] = None,
 ) -> tuple[list[Question], list[str], list[str]]:
     """Saves the extracted questions with their hierarchy and CO tags.
+
+    When the paper's instructions state the choice rule (`choice_rule` from
+    qp_text_rules: {"compulsory", "members", "choose"}), the optional group is
+    CREATED (M3.3, DEC-111): its members are those top-level questions,
+    `choose_count` = k, and they are not compulsory; the compulsory ones are
+    marked so. The teacher can still edit or delete it. No rule: nothing is
+    created and the review suggests groups as before.
 
     The QP pipeline emits the scorable items only (e.g. Q1(a)(i) … Q1(b)(ii),
     Q2(a), Q2(b)) and no parent links. Each question number's levels give the
@@ -338,7 +364,11 @@ def _save_extracted_questions(
             co_by_key.setdefault(key, co)
 
     entries = [(q, question_path(q.get("question_no", ""))) for q in extracted]
-    marked = [(q, p) for q, p in entries if q.get("marks") is not None]
+    # Question-number order (NEW-13); stable, so unreadable numbers keep the extracted order
+    marked = sorted(
+        [(q, p) for q, p in entries if q.get("marks") is not None],
+        key=lambda qp: question_sort_key(qp[0].get("question_no", "")),
+    )
     # Extracted without marks: kept only as the heading of a parent (its text and CO)
     headings: dict[str, dict] = {}
     for q, p in entries:
@@ -415,6 +445,8 @@ def _save_extracted_questions(
                 display_order=position,
                 raw_data=q,
                 provenance=provenance.for_question(q),
+                # Bloom's levels of a scorable item, as printed (M3.3)
+                bloom_levels=list(q.get("bloom_levels") or []) or None if is_leaf(path) else None,
             )
             source = q
         db.add(question)
@@ -454,13 +486,240 @@ def _save_extracted_questions(
                     linked.add(co.id)
                     db.add(QuestionCOMapping(question_id=question.id, co_id=co.id, class_id=assessment.class_id))
     db.flush()
+    if choice_rule:
+        _create_stated_group(db, assessment, rows, choice_rule)
     return [question for question, _, _ in rows], unpersisted_no_marks, unmapped_co_tags
+
+
+def _create_stated_group(db: Session, assessment: Assessment, rows: list, choice_rule: dict) -> None:
+    """The optional group the paper's instructions state (M3.3, DEC-111):
+    "Attempt any two questions from the remaining" -> {Q2, Q3, Q4}, any 2.
+    Only top-level questions; skipped when the rule does not fit the saved
+    paper (fewer than two members, k out of range)."""
+    tops = {}
+    for question, path, _ in rows:
+        if path and len(path) == 1 and question.parent_question_id is None:
+            tops.setdefault(int(path[0]), question)
+    members = [tops[n] for n in choice_rule.get("members") or [] if n in tops]
+    choose = choice_rule.get("choose")
+    if len(members) < 2 or not isinstance(choose, int) or not 1 <= choose < len(members):
+        return
+    group = QuestionGroup(
+        assessment_id=assessment.id, label=group_label([q.question_no for q in members]), choose_count=choose,
+    )
+    db.add(group)
+    db.flush()
+    for question in members:
+        question.group_id = group.id
+        question.is_compulsory = False
+    for n in choice_rule.get("compulsory") or []:
+        if n in tops:
+            tops[n].is_compulsory = True
+    db.flush()
 
 
 _QP_DELETED_LABELS = {
     "questions": "questions", "marks_uploads": "marks uploads", "student_marks": "student marks",
     "calculations": "calculations", "reports": "reports",
 }
+
+
+# ── Set A / B papers (M2.5, DEC-110) ─────────────────────────────────────────
+
+QP_SETS_NEED_PAPER_MESSAGE = "Upload the question paper first; another set is compared with it."
+
+
+def _set_questions(questions: list[dict], course_policy: CoursePolicy) -> list[dict]:
+    """An extra set's questions as stored in qp_sets: number, marks, COs
+    (as the course policy writes them), choice group, compulsory, text."""
+    codes = {}
+    for co in course_policy.course_outcomes:
+        for key in co_keys(co.code)[:1]:
+            codes.setdefault(key, co.code)
+    out = []
+    for q in questions:
+        tagged = [codes.get(k, k) for tag in q.get("co_ids") or [] for k in co_keys(tag)]
+        out.append({
+            "question_no": q.get("question_no", ""),
+            "marks": q.get("marks"),
+            "co_codes": list(dict.fromkeys(tagged)),
+            "bloom_levels": list(q.get("bloom_levels") or []),
+            "choice_group": q.get("choice_group"),
+            "is_compulsory": q.get("is_compulsory"),
+            "text": q.get("text"),
+        })
+    return out
+
+
+def _set_entry(label: str, filename: str, parsed: dict, course_policy: CoursePolicy) -> dict:
+    return {
+        "label": label, "primary": False, "filename": filename,
+        "questions": _set_questions(parsed.get("questions") or [], course_policy),
+        "extracted_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def _sets_from_extraction(extraction: dict, filename: str, course_policy: CoursePolicy) -> Optional[list[dict]]:
+    """qp_sets for a freshly extracted paper: the primary's label and file,
+    then each other set in the file. None for one paper without a set label."""
+    sets = extraction.get("sets") or []
+    if not sets or (len(sets) == 1 and not sets[0].get("label")):
+        return None
+    used: list[str] = []
+    out = []
+    for i, item in enumerate(sets):
+        label = item.get("label")
+        if not label or label in used:
+            label = next_free_label(used + ["A"] if i else used)
+        used.append(label)
+        if i == 0:
+            out.append({"label": label, "primary": True, "filename": filename})
+        else:
+            out.append(_set_entry(label, filename, item.get("parsed_data") or {}, course_policy))
+    return out
+
+
+def check_question_set_upload(db: Session, user: User, assessment_id: UUID) -> Assessment:
+    """Gates of "Add another set": owner or admin (else 404), the question
+    paper not verified (409, locked), the course policy verified, and a
+    primary paper to compare with (409)."""
+    assessment = get_assessment(db, user, assessment_id)
+    require_qp_unlocked(assessment)
+    workflow.require_cp_verified(db, assessment.class_id)
+    has_questions = db.scalar(select(Question.id).where(Question.assessment_id == assessment_id).limit(1)) is not None
+    if not has_questions:
+        raise ConflictError(QP_SETS_NEED_PAPER_MESSAGE)
+    return assessment
+
+
+def add_question_sets(
+    db: Session, user: User, *, assessment_id: UUID, course_policy_id: UUID, filename: str, extraction: dict,
+) -> list[dict]:
+    """Saves the set(s) of an "Add another set" upload into qp_sets only (the
+    questions table is never touched). A set's label comes from the PDF or the
+    file name; none, or one already used, takes the next free letter (B, C …).
+    One qp.set_add audit entry (labels and counts only). Returns the new sets."""
+    assessment = check_question_set_upload(db, user, assessment_id)
+    course_policy = get_course_policy(db, user, course_policy_id)
+    current = [dict(s) for s in (assessment.qp_sets or [])]
+    if not any(s.get("primary") for s in current):
+        current.insert(0, {"label": "A", "primary": True, "filename": None})
+    used = [s["label"] for s in current]
+    added = []
+    for item in extraction.get("sets") or [{"label": None, "parsed_data": extraction.get("parsed_data") or {}}]:
+        label = item.get("label")
+        if not label or label in used:
+            label = next_free_label(used)
+        used.append(label)
+        entry = _set_entry(label, filename, item.get("parsed_data") or {}, course_policy)
+        current.append(entry)
+        added.append(entry)
+    assessment.qp_sets = current
+    db.flush()
+    audit.record(
+        db, user, "qp.set_add", assessment,
+        after={"labels": [e["label"] for e in added], "question_counts": [len(e["questions"]) for e in added],
+               "file_name": filename},
+        summary=f"Added question paper set{'s' if len(added) != 1 else ''} "
+                f"{', '.join(e['label'] for e in added)} to {assessment.name}",
+    )
+    return added
+
+
+def question_sets(db: Session, user: User, assessment_id: UUID) -> dict:
+    """The paper's sets and how each other set compares with the primary
+    (M2.5): {"sets": [{label, primary, filename, question_count,
+    extracted_at}], "comparisons": [{label, primary_label, errors, notes,
+    rows}]}. Owner or admin, else 404."""
+    assessment = get_assessment(db, user, assessment_id)
+    questions, groups = review_validation.load_question_paper(db, assessment.id)
+    sets = [
+        {
+            "label": s.get("label"), "primary": bool(s.get("primary")), "filename": s.get("filename"),
+            "question_count": len(questions) if s.get("primary") else len(s.get("questions") or []),
+            "extracted_at": s.get("extracted_at"),
+        }
+        for s in assessment.qp_sets or []
+    ]
+    return {"sets": sets, "comparisons": review_validation.question_set_comparisons(assessment, questions, groups)}
+
+
+def set_question_set_co_tags(
+    db: Session, user: User, assessment_id: UUID, label: str, question_no: str, co_codes: list[str],
+) -> Assessment:
+    """Edits one question's CO tags in a non-primary set (M2.5b): each
+    student is scored with their own set's COs, so they must be right. Codes
+    of the class's course policy COs only (422); 409 while the paper is
+    verified; 404 for an unknown set or question; 422 for the primary (its
+    tags are the questions' own). One qp.edit entry, codes only."""
+    from modules.marks.marks_normalizer import normalize_question_id
+
+    assessment = get_assessment(db, user, assessment_id)
+    require_qp_unlocked(assessment)
+    sets = [dict(s) for s in (assessment.qp_sets or [])]
+    entry = next((s for s in sets if s.get("label") == label), None)
+    if entry is None:
+        raise NotFoundError(f"Set {label} not found on this question paper.")
+    if entry.get("primary"):
+        raise InvalidInputError(f"Set {label} is the question paper itself: edit its questions' COs in the table.")
+    policy = db.scalar(
+        select(CoursePolicy).where(CoursePolicy.class_id == assessment.class_id)
+        .order_by(CoursePolicy.created_at.desc()).limit(1)
+    )
+    by_number = {}
+    for co in (policy.course_outcomes if policy else []):
+        for key in co_keys(co.code)[:1]:
+            by_number.setdefault(key, co.code)
+    codes: list[str] = []
+    for code in co_codes:
+        keys = co_keys(code)
+        if not keys or keys[0] not in by_number:
+            raise InvalidInputError(f"{code} is not a CO of this class's course policy.", details={"field": "co_codes"})
+        if by_number[keys[0]] not in codes:
+            codes.append(by_number[keys[0]])
+    codes.sort(key=lambda c: (len(c), c))
+    key = normalize_question_id(question_no) or question_no.strip()
+    items = [dict(i) for i in entry.get("questions") or []]
+    item = next((i for i in items if (normalize_question_id(i.get("question_no")) or i.get("question_no")) == key), None)
+    if item is None:
+        raise NotFoundError(f"{question_no} is not in Set {label}.")
+    before = list(item.get("co_codes") or [])
+    if before == codes:
+        return assessment
+    item["co_codes"] = codes
+    entry["questions"] = items
+    assessment.qp_sets = [entry if s.get("label") == label else s for s in sets]
+    db.flush()
+    audit.record(
+        db, user, "qp.edit", assessment,
+        before={"set": label, "question_no": item.get("question_no"), "co_codes": before},
+        after={"set": label, "question_no": item.get("question_no"), "co_codes": codes},
+        summary=f"Set the COs of {item.get('question_no')} in Set {label} to {', '.join(codes) or 'none'}",
+    )
+    return assessment
+
+
+def remove_question_set(db: Session, user: User, assessment_id: UUID, label: str) -> Assessment:
+    """Removes a non-primary set (409 while verified, 404 for an unknown
+    label, 422 for the primary). One qp.set_remove entry."""
+    assessment = get_assessment(db, user, assessment_id)
+    require_qp_unlocked(assessment)
+    sets = list(assessment.qp_sets or [])
+    entry = next((s for s in sets if s.get("label") == label), None)
+    if entry is None:
+        raise NotFoundError(f"Set {label} not found on this question paper.")
+    if entry.get("primary"):
+        raise InvalidInputError(
+            f"Set {label} is the question paper itself; replace or delete the question paper instead."
+        )
+    assessment.qp_sets = [s for s in sets if s is not entry]
+    db.flush()
+    audit.record(
+        db, user, "qp.set_remove", assessment,
+        before={"label": label, "question_count": len(entry.get("questions") or [])},
+        summary=f"Removed question paper set {label} from {assessment.name}",
+    )
+    return assessment
 
 
 def _reset_qp_review(assessment: Assessment) -> None:
@@ -681,8 +940,9 @@ def delete_questions_for_assessment(db: Session, user: User, assessment_id: UUID
     db.flush()
     _delete_question_groups(db, assessment_id)
     _reset_qp_review(assessment)
-    # No question set any more, extracted or entered by hand
+    # No question set any more, extracted or entered by hand, and no sets (M2.5)
     assessment.qp_manual_started_at = None
+    assessment.qp_sets = None
     db.flush()
     if questions:
         audit.record(
@@ -694,11 +954,11 @@ def delete_questions_for_assessment(db: Session, user: User, assessment_id: UUID
 
 def list_questions_for_assessment(db: Session, user: User, assessment_id: UUID) -> list[Question]:
     get_assessment(db, user, assessment_id)
-    return list(
+    # Question-number order, whatever display_order was saved (NEW-19)
+    return sort_questions(
         db.scalars(
             select(Question)
             .where(Question.assessment_id == assessment_id)
-            .order_by(Question.display_order)
             .options(selectinload(Question.co_mappings).selectinload(QuestionCOMapping.course_outcome))
         )
     )

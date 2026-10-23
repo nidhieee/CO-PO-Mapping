@@ -189,3 +189,47 @@ class StudentMark(Base, UUIDPKMixin, CreatedAtMixin):
             ondelete="RESTRICT",
         ),
     )
+
+
+class StudentMarkSet(Base, UUIDPKMixin, CreatedAtMixin):
+    """Which set (A / B …) of the question paper a student wrote, for one
+    marks upload (M2.5b, DEC-112): each student is scored with their own
+    set's CO tags. Only on cards with more than one set.
+
+    Same consistency as StudentMark: (marks_upload_id, assessment_id) and
+    (marks_upload_id, class_id) tie it to its upload — CASCADE, so replacing
+    or deleting the marks (and with them the assessment or the class)
+    removes it; (student_id, class_id) proves the student is in that class —
+    CASCADE too, the set means nothing without the student.
+    """
+
+    __tablename__ = "student_mark_sets"
+
+    marks_upload_id = Column(UUID(as_uuid=True), nullable=False)
+    student_id = Column(UUID(as_uuid=True), nullable=False)
+    assessment_id = Column(UUID(as_uuid=True), nullable=False)
+    class_id = Column(UUID(as_uuid=True), nullable=False)
+    set_label = Column(String, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("marks_upload_id", "student_id", name="uq_student_mark_sets_upload_student"),
+        Index("ix_student_mark_sets_assessment_id", "assessment_id"),
+        ForeignKeyConstraint(
+            ["marks_upload_id", "assessment_id"],
+            ["marks_uploads.id", "marks_uploads.assessment_id"],
+            name="fk_student_mark_sets_upload_assessment",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["marks_upload_id", "class_id"],
+            ["marks_uploads.id", "marks_uploads.class_id"],
+            name="fk_student_mark_sets_upload_class",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["student_id", "class_id"],
+            ["students.id", "students.class_id"],
+            name="fk_student_mark_sets_student_class",
+            ondelete="CASCADE",
+        ),
+    )

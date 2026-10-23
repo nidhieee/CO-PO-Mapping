@@ -23,15 +23,7 @@ export function DownloadSection({ enabled, calculationId, coursePolicyId }: Down
     try {
       // Backend reuses the existing report for this calculation, or creates it (B-15)
       const report = await reportsApi.generateReport(calculationId, coursePolicyId || undefined);
-      const blob = await reportsApi.downloadReportBlob(report.id);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `Attainment_Report_${report.id}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      await reportsApi.downloadReport(report.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to download the report. Please try again.");
     } finally {

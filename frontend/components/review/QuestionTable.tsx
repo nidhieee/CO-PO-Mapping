@@ -28,6 +28,8 @@ interface Draft {
   question_text: string;
   max_marks: string;
   section: string;
+  /** Bloom's levels as typed: "1, 3" (M3.3) */
+  bloom: string;
   /** "" = top-level question */
   parent: string;
   co_ids: string[];
@@ -53,8 +55,8 @@ interface QuestionTableProps {
   /** Saves a saved question's CO tags at once (a chip click) and reloads the paper */
   onSaveCoTags: (id: string, coIds: string[]) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
-  /** Every question id, in the new order */
-  onReorder: (ids: string[]) => Promise<void>;
+  /** Swaps the question's number with its previous / next sibling's (NEW-19) */
+  onMove: (id: string, direction: "up" | "down") => Promise<void>;
 }
 
 const NEW_ROW = "__new__";
@@ -66,10 +68,19 @@ function draftOf(q: QuestionRead): Draft {
     question_text: q.question_text ?? "",
     max_marks: formatMarks(Number(q.max_marks)),
     section: q.section ?? "",
+    bloom: (q.bloom_levels ?? []).join(", "),
     parent: q.parent_question_id ?? "",
     co_ids: [...q.co_ids],
     editing: false,
   };
+}
+
+/** "1, 3" -> [1, 3]; null when an entry is not a level from 1 to 6. */
+function parseBloom(text: string): number[] | null {
+  const parts = text.split(/[,\s]+/).filter(Boolean);
+  const levels = parts.map(Number);
+  if (levels.some((n) => !Number.isInteger(n) || n < 1 || n > 6)) return null;
+  return [...new Set(levels)].sort((a, b) => a - b);
 }
 
 function sameSet(a: string[], b: string[]): boolean {
@@ -93,6 +104,11 @@ function changedFields(draft: Draft, saved: QuestionRead | undefined): QuestionF
   if (!saved || Number(draft.max_marks) !== Number(saved.max_marks)) fields.max_marks = Number(draft.max_marks);
   if (!saved || section !== (saved.section ?? null)) fields.section = section;
   if (!saved || parent !== (saved.parent_question_id ?? null)) fields.parent_question_id = parent;
+  const bloom = parseBloom(draft.bloom) ?? [];
+  const savedBloom = saved?.bloom_levels ?? [];
+  if (bloom.length !== savedBloom.length || bloom.some((n, i) => n !== savedBloom[i])) {
+    if (saved || bloom.length) fields.bloom_levels = bloom.length ? bloom : null;
+  }
   return fields;
 }
 
@@ -100,6 +116,7 @@ function draftProblem(draft: Draft): string | null {
   if (!draft.question_no.trim()) return "Give the question a number.";
   const marks = Number(draft.max_marks);
   if (draft.max_marks.trim() === "" || !Number.isFinite(marks) || marks <= 0) return "Marks must be a number above 0.";
+  if (parseBloom(draft.bloom) === null) return "Bloom's levels are numbers from 1 to 6, separated by commas.";
   return null;
 }
 
@@ -110,7 +127,7 @@ function draftProblem(draft: Draft): string | null {
  * delete (after a confirm) and move up / down save at once.
  */
 export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>(function QuestionTable(
-  { questions, cos, readOnly, focusId, onDirtyChange, onSaveRow, onSaveCoTags, onDelete, onReorder },
+  { questions, cos, readOnly, focusId, onDirtyChange, onSaveRow, onSaveCoTags, onDelete, onMove },
   ref
 ) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -244,23 +261,15 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
     [drafts, byId, onSaveRow]
   );
 
-  /** Swaps the question with its previous / next sibling (same parent) and saves the order. */
+  /**
+   * Swaps the question's number with its previous / next sibling's (same
+   * parent), sub-parts renamed with it; the paper is always in number order.
+   */
   const move = async (id: string, direction: -1 | 1) => {
-    const parent = byId.get(id)?.parent_question_id ?? null;
-    const siblings = ordered.filter((o) => (o.question.parent_question_id ?? null) === parent).map((o) => o.question.id);
-    const index = siblings.indexOf(id);
-    const other = siblings[index + direction];
-    if (!other) return;
-    // The two swap places; each one's sub-parts move with it
-    const position = new Map(ordered.map((o, i) => [o.question.id, i]));
-    const swapped = questions.map((q) => ({
-      ...q,
-      display_order: position.get(q.id === id ? other : q.id === other ? id : q.id) ?? 0,
-    }));
     setBusy(id);
     setErrors((e) => without(e, id));
     try {
-      await onReorder(orderQuestions(swapped).map((o) => o.question.id));
+      await onMove(id, direction === -1 ? "up" : "down");
     } catch (err) {
       setErrors((e) => ({ ...e, [id]: err instanceof ApiError ? err.message : "Could not move the question." }));
     } finally {
@@ -290,6 +299,7 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
         question_text: "",
         max_marks: "",
         section: "",
+        bloom: "",
         parent: "",
         co_ids: [],
         editing: true,
@@ -375,7 +385,7 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
       </tr>
     ) : null;
 
-  const colSpan = readOnly ? 5 : 7;
+  const colSpan = readOnly ? 6 : 8;
 
   const editorCells = (key: string, draft: Draft, depth: number) => (
     <>
@@ -432,6 +442,16 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
           placeholder="A"
         />
       </td>
+      <td className="px-3 py-2 align-top w-24">
+        <input
+          aria-label="Bloom's levels"
+          value={draft.bloom}
+          onChange={(e) => update(key, { bloom: e.target.value })}
+          className={inputClass}
+          placeholder="1, 3"
+          title="Bloom's levels printed beside the question, 1-6, separated by commas"
+        />
+      </td>
     </>
   );
 
@@ -474,6 +494,7 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
               <th className="px-3 py-2.5">Question</th>
               <th className="px-3 py-2.5 w-24">Marks</th>
               <th className="px-3 py-2.5 w-28">Section</th>
+              <th className="px-3 py-2.5 w-24" title="Bloom's levels">BL</th>
               <th className="px-3 py-2.5 min-w-48">COs</th>
               {!readOnly && (
                 <th className="px-3 py-2.5 w-28 text-right">
@@ -528,6 +549,7 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
                             onClick={() => void move(q.id, -1)}
                             disabled={busy !== null || siblingIndex <= 0}
                             aria-label={`Move ${q.question_no} up`}
+                            title={`Swap numbers with the question above`}
                             className="rounded p-1 text-slate-500 hover:bg-secondary-bg hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                           >
                             <ArrowUp className="h-3.5 w-3.5" />
@@ -537,6 +559,7 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
                             onClick={() => void move(q.id, 1)}
                             disabled={busy !== null || siblingIndex === siblings.length - 1}
                             aria-label={`Move ${q.question_no} down`}
+                            title={`Swap numbers with the question below`}
                             className="rounded p-1 text-slate-500 hover:bg-secondary-bg hover:text-foreground disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
                           >
                             <ArrowDown className="h-3.5 w-3.5" />
@@ -585,6 +608,13 @@ export const QuestionTable = forwardRef<QuestionTableHandle, QuestionTableProps>
                         </td>
                         <td className="px-3 py-2.5 align-top text-slate-600">
                           {q.section || <span className="text-border">—</span>}
+                        </td>
+                        <td className="px-3 py-2.5 align-top text-slate-600 whitespace-nowrap">
+                          {childIds.length === 0 && q.bloom_levels?.length ? (
+                            `BL ${q.bloom_levels.join(", ")}`
+                          ) : (
+                            <span className="text-border">—</span>
+                          )}
                         </td>
                       </>
                     )}

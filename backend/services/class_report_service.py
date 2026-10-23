@@ -19,9 +19,10 @@ from uuid import UUID
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from services import card_order
+
 import config
 from models import (
-    Assessment,
     AssessmentCourseOutcome,
     AttainmentCalculation,
     Class,
@@ -42,7 +43,11 @@ from services import access, audit, workflow
 from services.class_attainment_service import _scheme_marks
 from services.course_policy_service import get_latest_course_policy_for_class
 from services.errors import ConflictError, NotFoundError, ReportGenerationError
-from services.review_validation import load_question_paper
+from services.question_numbers import outcome_sort_key
+from modules.qp.qp_sets import set_labels
+from services.attainment_calc_service import (
+    attempt_units, primary_set_label, scored_questions, set_tags, student_set_labels,
+)
 
 _DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent.parent / "output" / "reports"
 OUTPUT_DIR = Path(os.environ.get("REPORTS_DIR", str(_DEFAULT_OUTPUT_DIR))).resolve()
@@ -96,13 +101,8 @@ def get_class_report_status(db: Session, user: User, class_id: UUID) -> dict:
     if not (access.is_admin(user) or (course and course.owner_id == user.id)):
         raise NotFoundError(f"Class {class_id} not found.")
 
-    assessments = list(
-        db.scalars(
-            select(Assessment)
-            .where(Assessment.class_id == class_id)
-            .order_by(Assessment.date.asc().nulls_last(), Assessment.created_at, Assessment.name)
-        )
-    )
+    # The one card order (NEW-27)
+    assessments = card_order.class_cards(db, class_id)
     counted = [a for a in assessments if workflow.counts_in_attainment(a)]
     calculations = {}
     if counted:
@@ -138,6 +138,19 @@ def generate_class_report(db: Session, user: User, class_id: UUID) -> tuple[Docu
     Fails with 409 if any counted assessment card lacks calculation.
     Latest replaces previous.
     """
+    klass, workbook_bytes = build_class_workbook(db, user, class_id)
+    return _save_class_report(db, user, klass, class_id, workbook_bytes)
+
+
+def build_class_workbook(
+    db: Session, user: User, class_id: UUID, *, require_all: bool = True,
+) -> tuple[Class, bytes]:
+    """The class workbook's bytes, in memory: nothing is saved or audited
+    (used by generate_class_report and scripts/verify_attainment.py, M2.6).
+    Same access and gates as the class report. `require_all=False` (the
+    verify script only, M2.6b): instead of refusing (409) while a card has no
+    calculation, the workbook is built from the calculated cards — a partial
+    workbook for checking, never saved."""
     klass = db.get(Class, class_id)
     if klass is None or not access.can_access_class(db, user, class_id):
         raise NotFoundError(f"Class {class_id} not found.")
@@ -150,13 +163,8 @@ def generate_class_report(db: Session, user: User, class_id: UUID) -> tuple[Docu
     if policy is None:
         raise ConflictError("This class has no course policy yet.")
 
-    assessments = list(
-        db.scalars(
-            select(Assessment)
-            .where(Assessment.class_id == class_id)
-            .order_by(Assessment.date.asc().nulls_last(), Assessment.created_at, Assessment.name)
-        )
-    )
+    # The one card order (NEW-27)
+    assessments = card_order.class_cards(db, class_id)
     counted = [a for a in assessments if workflow.counts_in_attainment(a)]
     if not counted:
         raise ConflictError("No assessments in this class count towards attainment.")
@@ -170,6 +178,9 @@ def generate_class_report(db: Session, user: User, class_id: UUID) -> tuple[Docu
         calculations[calc.assessment_id] = calc
 
     pending = [a.name for a in counted if a.id not in calculations]
+    if pending and not require_all:
+        counted = [a for a in counted if a.id in calculations]
+        pending = []
     if pending:
         raise ConflictError(
             "Cannot generate class report: some assessments have no calculation yet.",
@@ -190,15 +201,11 @@ def generate_class_report(db: Session, user: User, class_id: UUID) -> tuple[Docu
     academic_year = policy.academic_year or (klass.academic_year or "") or ""
 
     # 2. Outcomes & Mappings
-    def _code_sort_key(code: str):
-        return (len(code or ""), code or "")
-
-    cos = list(policy.course_outcomes)
-    cos.sort(key=lambda c: (c.display_order if c.display_order is not None else 1000, *_code_sort_key(c.code)))
-    pos = list(policy.program_outcomes)
-    pos.sort(key=lambda p: (p.display_order if p.display_order is not None else 1000, *_code_sort_key(p.code)))
-    psos = list(policy.program_specific_outcomes)
-    psos.sort(key=lambda p: (p.display_order if p.display_order is not None else 1000, *_code_sort_key(p.code)))
+    # COs by number: CO1, CO2 … CO10 (M2.3b)
+    cos = sorted(policy.course_outcomes, key=lambda c: outcome_sort_key(c.code))
+    # POs / PSOs by number: PO1, PO2 … PO10 (NEW-17)
+    pos = sorted(policy.program_outcomes, key=lambda p: outcome_sort_key(p.code))
+    psos = sorted(policy.program_specific_outcomes, key=lambda p: outcome_sort_key(p.code))
 
     co_po_mappings: dict[str, dict[str, Any]] = {}
     for m in policy.co_po_mappings:
@@ -215,7 +222,8 @@ def generate_class_report(db: Session, user: User, class_id: UUID) -> tuple[Docu
     for item in policy.assessment_scheme or []:
         tool = item.get("assessment_type") or item.get("tool") or ""
         marks_str = item.get("weightage") or item.get("marks") or ""
-        scheme_rows.append({"tool": tool, "marks": marks_str})
+        # Category: the group heading of the scheme table (M3.4)
+        scheme_rows.append({"tool": tool, "category": item.get("group") or "", "marks": marks_str})
 
     scheme_weights = _scheme_marks(policy)
 
@@ -228,42 +236,36 @@ def generate_class_report(db: Session, user: User, class_id: UUID) -> tuple[Docu
             weight_val = asm.total_marks or Decimal(20)
 
         asm_questions = []
+        tested_co_codes = []
         if is_marks_only:
-            tested_cos = list(
+            tested_co_codes = list(
                 db.scalars(
                     select(CourseOutcome.code)
                     .join(AssessmentCourseOutcome, AssessmentCourseOutcome.co_id == CourseOutcome.id)
                     .where(AssessmentCourseOutcome.assessment_id == asm.id)
                 )
+            ) or [co.code for co in cos]
+        # The questions the engine scored, in number order: the leaves, or a
+        # marks-only card's "Marks" row with its real max marks (NEW-16b: the
+        # scheme weight is not the max)
+        leaves = scored_questions(db, asm)
+        units = attempt_units(db, asm, leaves)
+        for leaf in leaves:
+            q_cos = sorted(
+                {m.course_outcome.code for m in leaf.co_mappings if m.course_outcome is not None},
+                key=outcome_sort_key,
             )
-            if not tested_cos:
-                tested_cos = [co.code for co in cos]
-            tested_co_codes = tested_cos
-        else:
-            tested_co_codes = []
-            questions_db, _ = load_question_paper(db, asm.id)
-            # Exclude whole-question total parent rows
-            questions_db = [q for q in questions_db if not (q.raw_data or {}).get("is_parent_total")]
-            ids = {q.id for q in questions_db}
-            parent_of = {q.id: (q.parent_question_id if q.parent_question_id in ids else None) for q in questions_db}
-            with_children = {p for p in parent_of.values() if p is not None}
-            leaves = [q for q in questions_db if q.id not in with_children]
+            asm_questions.append({
+                "id": leaf.id,
+                "label": leaf.question_no,
+                "text": (asm.name if is_marks_only else None) or leaf.question_text or leaf.question_no,
+                "max_marks": Decimal(leaf.max_marks),
+                "co_codes": q_cos or (tested_co_codes if is_marks_only else []),
+                # The attempt rule works per top-level question (M2.3c)
+                "unit": units[leaf.id][0], "compulsory": not units[leaf.id][1],
+            })
 
-            for leaf in leaves:
-                q_cos = [
-                    m.course_outcome.code
-                    for m in leaf.co_mappings
-                    if m.course_outcome is not None
-                ]
-                asm_questions.append({
-                    "id": leaf.id,
-                    "label": leaf.question_no,
-                    "text": leaf.question_text or leaf.question_no,
-                    "max_marks": Decimal(leaf.max_marks),
-                    "co_codes": q_cos,
-                })
-
-        # Load StudentMarks for this assessment
+        # The marks the calculation used (its upload), as the engine counted them
         marks_rows = db.execute(
             select(
                 Student.id,
@@ -276,7 +278,7 @@ def generate_class_report(db: Session, user: User, class_id: UUID) -> tuple[Docu
             )
             .join(StudentMark, StudentMark.student_id == Student.id)
             .outerjoin(Question, Question.id == StudentMark.question_id)
-            .where(StudentMark.assessment_id == asm.id)
+            .where(StudentMark.marks_upload_id == calculations[asm.id].marks_upload_id)
             .order_by(Student.sap_id, Student.id)
         ).all()
 
@@ -298,6 +300,15 @@ def generate_class_report(db: Session, user: User, class_id: UUID) -> tuple[Docu
                 val = ""
             students_map[s_id]["marks"][label] = val
 
+        # Several sets (M2.5b): each set's CO tags per question and each student's set
+        labels = set_labels(asm.qp_sets) if not is_marks_only else []
+        tags_by_set = set_tags(asm, leaves) if labels else None
+        if tags_by_set:
+            chosen = student_set_labels(db, calculations[asm.id].marks_upload_id)
+            primary = primary_set_label(asm)
+            for s_id, entry in students_map.items():
+                entry["set_label"] = chosen.get(s_id, primary)
+
         students_list = list(students_map.values())
         students_list.sort(key=lambda s: (int(s["sap_id"]) if s["sap_id"].isdigit() else 999999, s["sap_id"]))
 
@@ -310,6 +321,11 @@ def generate_class_report(db: Session, user: User, class_id: UUID) -> tuple[Docu
             "questions": asm_questions,
             "tested_co_codes": tested_co_codes,
             "students": students_list,
+            "sets": labels if tags_by_set else [],
+            "set_tags": {
+                label: [sorted(tags.get(leaf.id) or [], key=outcome_sort_key) for leaf in leaves]
+                for label, tags in (tags_by_set or {}).items()
+            },
         })
 
     # 5. Union of distinct students across class marks uploads
@@ -343,6 +359,10 @@ def generate_class_report(db: Session, user: User, class_id: UUID) -> tuple[Docu
         all_students=all_students,
     )
 
+    return klass, workbook_bytes
+
+
+def _save_class_report(db: Session, user: User, klass: Class, class_id: UUID, workbook_bytes: bytes) -> tuple[Document, bytes]:
     # 6. Save to disk (latest replaces previous)
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     file_path = _class_report_path(class_id)

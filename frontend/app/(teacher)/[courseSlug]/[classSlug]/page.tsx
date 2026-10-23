@@ -138,7 +138,12 @@ export default function ClassDashboardPage({
           }
         />
 
-        {classId && <AttainmentSection classId={classId} />}
+        {classId && (
+          <AttainmentSection
+            classId={classId}
+            reportFileName={`AttainX_${courseInfo?.course_code || "Course"}_${classInfo?.abbreviation || "Class"}_Class_Report.xlsx`}
+          />
+        )}
 
         {classId && <HistoryPanel scope="class" id={classId} />}
       </div>

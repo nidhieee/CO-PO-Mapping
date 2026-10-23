@@ -60,9 +60,9 @@ async function authorizedFetch(path: string, init: RequestInit = {}): Promise<Re
   return response;
 }
 
-async function parseErrorResponse(response: Response): Promise<ApiError> {
+async function parseErrorResponse(response: Response, fallback?: string): Promise<ApiError> {
   let type = "HTTPError";
-  let message = `Request failed with status ${response.status}`;
+  let message = fallback ?? `Request failed with status ${response.status}`;
   let details: unknown;
   try {
     const body = await response.json();
@@ -102,8 +102,8 @@ function goToRequiredPasswordChange(): void {
   }
 }
 
-async function failed(response: Response): Promise<ApiError> {
-  const error = await parseErrorResponse(response);
+async function failed(response: Response, fallback?: string): Promise<ApiError> {
+  const error = await parseErrorResponse(response, fallback);
   if (isPasswordChangeRequired(error)) goToRequiredPasswordChange();
   return error;
 }
@@ -161,26 +161,29 @@ export function apiUpload<T>(path: string, file: File, fileFieldName = "file"): 
   return request<T>(path, { method: "POST", body: formData });
 }
 
-/** Fetches a binary response (e.g. a generated .xlsx report) as a Blob,
- * carrying auth headers a plain `<a href>` download link couldn't attach. */
-export async function apiGetBlob(path: string): Promise<Blob> {
-  const response = await authorizedFetch(path);
-  if (!response.ok) {
-    throw await failed(response);
-  }
-  return response.blob();
-}
-
 /** A binary download with the file name the backend chose
- * (`Content-Disposition: attachment; filename="…"`), or null without one. */
+ * (`Content-Disposition: attachment; filename="…"`), or null without one.
+ * Same base URL and token as every other call (never a relative `/api/…`
+ * URL: that would go to the Next.js server, NEW-25). A failure carries the
+ * backend's message, else "Download failed (HTTP <status>)". */
 export async function apiGetFile(path: string): Promise<{ blob: Blob; filename: string | null }> {
   const response = await authorizedFetch(path);
   if (!response.ok) {
-    throw await failed(response);
+    throw await failed(response, `Download failed (HTTP ${response.status})`);
   }
   const disposition = response.headers.get("Content-Disposition") || "";
   const match = /filename="?([^";]+)"?/i.exec(disposition);
   return { blob: await response.blob(), filename: match ? match[1] : null };
+}
+
+/** Downloads a file from the backend and saves it under the backend's file
+ * name (`fallbackName` when it sends none). Returns the name used. Every
+ * download in the app goes through here (M2.7a). */
+export async function apiDownload(path: string, fallbackName: string): Promise<string> {
+  const { blob, filename } = await apiGetFile(path);
+  const name = filename || fallbackName;
+  saveBlob(blob, name);
+  return name;
 }
 
 /** Saves a Blob as a file in the browser's downloads. */

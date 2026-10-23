@@ -22,6 +22,12 @@ class QuestionRecord(BaseModel):
     # single whole-document co_tags_present flag, since it also handles
     # partially-tagged papers without extra logic.
     co_ids: List[str] = []
+    # Bloom's levels printed beside the question ("BL-1,3" -> [1, 3]); set by
+    # the deterministic post-pass (qp_text_rules), not asked of the LLM (M3.3)
+    bloom_levels: List[int] = []
+    # k of the optional group this question is in ("attempt any 2" -> 2), from
+    # the paper's instructions (qp_text_rules); None when not stated
+    choose_count: Optional[int] = None
 
 
 class QPResponse(BaseModel):

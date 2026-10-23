@@ -1,4 +1,4 @@
-import { apiGetBlob, apiGet, apiPost } from "./apiClient";
+import { apiDownload, apiGet, apiPost } from "./apiClient";
 
 export interface ReportRead {
   id: string;
@@ -24,6 +24,7 @@ export function getReport(reportId: string): Promise<ReportRead> {
   return apiGet<ReportRead>(`/api/v1/reports/${reportId}`);
 }
 
-export function downloadReportBlob(reportId: string): Promise<Blob> {
-  return apiGetBlob(`/api/v1/reports/${reportId}/download`);
+/** Downloads and saves a per-assessment attainment report under the backend's file name. */
+export function downloadReport(reportId: string): Promise<string> {
+  return apiDownload(`/api/v1/reports/${reportId}/download`, `Attainment_Report_${reportId}.xlsx`);
 }

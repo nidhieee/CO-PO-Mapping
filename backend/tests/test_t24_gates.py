@@ -55,6 +55,13 @@ def _post_qp(client: TestClient, assessment_id, policy_id, *, replace=False):
         )
 
 
+def _finish_qp(client: TestClient, queued) -> dict:
+    """Runs the QP job with the same synthetic text (M3.6: the pipeline never
+    asks the LLM about an empty text, so the stub PDF needs it here too)."""
+    with patch("modules.qp.qp_service.extract_pdf_text", return_value={"raw_text": "Synthetic QP"}):
+        return finish_job(client, queued)
+
+
 def _entries(db: Session, action: str, entity_id) -> list[AuditLog]:
     db.expire_all()
     return list(db.scalars(
@@ -79,7 +86,7 @@ def ws(client: TestClient, db_session: Session):
 def _through_qp(client: TestClient, ws) -> None:
     """CP verified, QP extracted and verified."""
     assert client.post(f"{API}/course-policies/{ws.policy_id}/approve").status_code == 200
-    assert finish_job(client, _post_qp(client, ws.aid, ws.policy_id))["status"] == "succeeded"
+    assert _finish_qp(client, _post_qp(client, ws.aid, ws.policy_id))["status"] == "succeeded"
     assert client.post(f"{API}/assessments/{ws.aid}/questions/approve").status_code == 200
 
 
@@ -106,7 +113,7 @@ def test_question_paper_needs_a_verified_course_policy(client: TestClient, db_se
     assert client.post(f"{API}/course-policies/{ws.policy_id}/approve").status_code == 200
     queued = _post_qp(client, ws.aid, ws.policy_id)
     assert queued.status_code == 202, queued.text
-    assert finish_job(client, queued)["status"] == "succeeded"
+    assert _finish_qp(client, queued)["status"] == "succeeded"
 
 
 def test_the_job_checks_the_course_policy_again_when_it_saves(client: TestClient, client_for, db_session: Session, ws):
@@ -123,7 +130,7 @@ def test_the_job_checks_the_course_policy_again_when_it_saves(client: TestClient
 
 def test_marks_need_a_verified_question_paper(client: TestClient, db_session: Session, ws):
     assert client.post(f"{API}/course-policies/{ws.policy_id}/approve").status_code == 200
-    assert finish_job(client, _post_qp(client, ws.aid, ws.policy_id))["status"] == "succeeded"
+    assert _finish_qp(client, _post_qp(client, ws.aid, ws.policy_id))["status"] == "succeeded"
 
     refused = client.post(f"{API}/assessments/{ws.aid}/marks-uploads", files=_marks())
     assert refused.status_code == 409

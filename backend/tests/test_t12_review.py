@@ -339,10 +339,11 @@ def test_cp_methods_reads_the_table_and_never_raises():
         ("CO1", "PSO1"): {"page": 4, "raw_value": "M"},
         ("CO2", "PO2"): {"page": 4, "raw_value": "M"},
     }
+    assert methods["legend"]["status"] == "letters"          # M3.5: the table read by code
 
     with patch("modules.cp.cp_service.extract_cp", side_effect=RuntimeError("broken pdf")):
         assert provenance.cp_methods(b"junk", "cp.pdf") == {
-            "po_regex": False, "pso_regex": False, "cells": {},
+            "po_regex": False, "pso_regex": False, "cells": {}, "legend": None,
         }
 
 

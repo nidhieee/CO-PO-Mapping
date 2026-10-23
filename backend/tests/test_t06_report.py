@@ -104,13 +104,22 @@ def test_report_mapping_sheet_and_single_row_per_question():
     # ── Check Sheet 2: Mapping (POs+SOs) ──
     ws_mapping = wb["Mapping (POs+SOs)"]
 
-    # Verify POs list includes PO1, PO2, PSO1
+    # The PSOs fill the template's top (SO) block, with their own mapping (NEW-17)
+    assert ws_mapping["A1"].value == "Program Specific Outcomes:"
+    assert ws_mapping["A2"].value == "PSO1"
+    assert ws_mapping["D2"].value == "Mapping of PSOs"
+    assert ws_mapping["E2"].value == "PSO1"
+    pso_rows = {ws_mapping.cell(row=r, column=4).value: r for r in range(3, 6)}
+    assert ws_mapping.cell(row=pso_rows["CO1"], column=5).value == "M"
+    assert ws_mapping.cell(row=pso_rows["CO2"], column=5).value in ("", None)
+    assert ws_mapping.cell(row=pso_rows["CO3"], column=5).value == "H"
+
+    # Verify POs list includes PO1, PO2
     po_cells = [ws_mapping.cell(row=r, column=1).value for r in range(1, 15)]
     assert "PO1" in po_cells
     assert "PO2" in po_cells
-    assert "PSO1" in po_cells
 
-    # Find the mapping grid header row for "Mapping of COs to\nPOs & PSOs"
+    # Find the mapping grid header row for "Mapping of COs to\nPOs"
     mapping_header_row = None
     for r in range(1, 15):
         val = ws_mapping.cell(row=r, column=4).value
@@ -119,9 +128,9 @@ def test_report_mapping_sheet_and_single_row_per_question():
             break
     assert mapping_header_row is not None, "Mapping header not found in column D"
 
-    # Target headers in columns E, F, G (col 5, 6, 7)
+    # Target headers in columns E, F (col 5, 6); the PSOs are in their own block
     headers = [ws_mapping.cell(row=mapping_header_row, column=c).value for c in range(5, 8)]
-    assert headers == ["PO1", "PO2", "PSO1"]
+    assert headers == ["PO1", "PO2", None]
 
     # Rows for CO1, CO2, CO3
     co_rows = {}
@@ -135,40 +144,34 @@ def test_report_mapping_sheet_and_single_row_per_question():
     assert "CO3" in co_rows
 
     # Check cell values equal input strengths (H/M/L per T4.4)
-    # CO1: PO1=3, PSO1=2
+    # CO1: PO1=3
     r_co1 = co_rows["CO1"]
     assert ws_mapping.cell(row=r_co1, column=5).value == "H"
     assert ws_mapping.cell(row=r_co1, column=6).value in ("", None)
-    assert ws_mapping.cell(row=r_co1, column=7).value == "M"
 
     # CO2: PO2=2
     r_co2 = co_rows["CO2"]
     assert ws_mapping.cell(row=r_co2, column=5).value in ("", None)
     assert ws_mapping.cell(row=r_co2, column=6).value == "M"
-    assert ws_mapping.cell(row=r_co2, column=7).value in ("", None)
 
-    # CO3: PO1=1, PO2=3, PSO1=3
+    # CO3: PO1=1, PO2=3
     r_co3 = co_rows["CO3"]
     assert ws_mapping.cell(row=r_co3, column=5).value == "L"
     assert ws_mapping.cell(row=r_co3, column=6).value == "H"
-    assert ws_mapping.cell(row=r_co3, column=7).value == "H"
 
-    # ── Check Sheet 4: Question Attainment (B-14) ──
-    ws_qa = wb["Question Attainment"]
-    rows = list(ws_qa.iter_rows(values_only=True))
-    assert rows[0][0] == "Question No."
-    assert rows[0][1] == "CO(s)"
-
-    # Total data rows must be 2 (Question 1 and Question 2), each question appearing once
-    data_rows = rows[1:]
-    assert len(data_rows) == 2, f"Expected 2 question rows, got {len(data_rows)}"
-
-    q1_row = data_rows[0]
-    assert str(q1_row[0]) == "1"
-    # Q1 was mapped to CO1 and CO3: must both appear in CO(s) cell
-    assert "CO1" in q1_row[1]
-    assert "CO3" in q1_row[1]
-
-    q2_row = data_rows[1]
-    assert str(q2_row[0]) == "2"
-    assert q2_row[1] == "CO2"
+    # ── Attainment sheet (DLD layout, M2.3b): one column per question (B-14) ──
+    ws_att = wb["Attainment"]
+    assert [ws_att.cell(r, 2).value for r in range(3, 8)] == [
+        "Question No.", "COs", "Students passing the Question", "Students attempting the Question", "% Attainment",
+    ]
+    # Each question appears exactly once (Q1's two CO rows merged into one column)
+    assert [ws_att.cell(3, c).value for c in range(3, 6)] == ["1", "2", None]
+    # Q1 was mapped to CO1 and CO3: both in its COs cell
+    assert "CO1" in ws_att["C4"].value and "CO3" in ws_att["C4"].value
+    assert ws_att["D4"].value == "CO2"
+    # The legacy values as given; % to 2 decimals
+    assert [ws_att.cell(r, 3).value for r in (5, 6, 7)] == [45, 50, 90.0]
+    assert ws_att["C7"].number_format == "0.00"
+    # CO summary: the COs in number order, with their values
+    assert [ws_att.cell(10, c).value for c in range(3, 7)] == ["COs", "CO1", "CO2", "CO3"]
+    assert [ws_att.cell(11, c).value for c in range(4, 7)] == [75.0, 80.0, 65.5]

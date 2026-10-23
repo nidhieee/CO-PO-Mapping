@@ -8,15 +8,19 @@ Sheet "Marks" (protected; only the student cells are editable):
 
     row 1-4   header block: Exam, Course, Class, Total marks
     row 5     optional questions ("Q2–Q4: any 2"), when the paper has any
-    row 6     how to fill it in (blank / 0 / AB)
-    row 7     SAP ID | Roll no | Name | one column per scorable question | Final
+    row 6     how to fill it in (blank / 0 / AB; not checked on upload)
+    row 7     SAP ID | Roll no | Name | [Set] | one column per scorable question | Final
+              (Set: only when the paper has several sets, M2.5b — a dropdown of
+              the labels; each student is scored with their own set's COs)
     row 8     Max marks
     row 9     CO
     row 10+   200 blank student rows (Final is a formula)
 
 Sheet "_meta" (veryHidden): template kind and version, assessment id,
 question ids in column order, the time the question paper (marks-only:
-the course policy) was verified, and an HMAC-SHA256 signature over them.
+the course policy) was verified, the set labels when there are several
+("A,B"; signed only when present, so a one-set template signs as before),
+and an HMAC-SHA256 signature over them.
 """
 
 from __future__ import annotations
@@ -46,7 +50,17 @@ FIRST_STUDENT_ROW = 10
 STUDENT_ROWS = 200
 FIRST_QUESTION_COL = 4  # D: after SAP ID, Roll no, Name
 FIXED_HEADERS = ("SAP ID", "Roll no", "Name")
+SET_HEADER = "Set"
+SET_COL = 4  # D, when the paper has several sets
 FINAL_HEADER = "Final"
+
+# Row 6 (M2.3c): the attempt rule. Not part of the header check, so a
+# template downloaded before it still uploads.
+FILL_IN_NOTE = (
+    "Blank inside a question the student answered counts as 0. Leave a whole optional question blank "
+    "if it was not attempted. AB = absent (whole row). Don't insert, remove or move columns. "
+    "Final is worked out for you."
+)
 
 # Column ids of a marks-only assessment's one "Marks" column
 MARKS_ONLY_COLUMN_ID = "marks"
@@ -87,10 +101,30 @@ class TemplateSpec:
     compulsory: list[int]           # column indexes not in any optional group
     groups: list[TemplateGroup] = field(default_factory=list)
     verified_at: str = ""
+    # "Sets: A, B (same structure). Write each student's set …" (M2.5 / M2.5b), added to row 6
+    sets_note: str = ""
+    # The set labels when there are several (M2.5b): a Set column after Name
+    sets: list[str] = field(default_factory=list)
+
+    @property
+    def has_sets(self) -> bool:
+        return len(self.sets) > 1
+
+    @property
+    def first_col(self) -> int:
+        """The first question column: D, or E after the Set column."""
+        return FIRST_QUESTION_COL + (1 if self.has_sets else 0)
+
+    @property
+    def fixed_headers(self) -> tuple:
+        return (*FIXED_HEADERS, SET_HEADER) if self.has_sets else FIXED_HEADERS
 
 
 def sign(key: str, values: dict) -> str:
     message = "\n".join(f"{k}={values.get(k, '')}" for k in _META_KEYS)
+    if values.get("sets"):
+        # Signed only when present: a one-set template signs exactly as before
+        message += f"\nsets={values['sets']}"
     return hmac.new(key.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
@@ -114,7 +148,7 @@ def final_score(values: list[Optional[float]], compulsory: list[int], groups: li
 
 
 def _final_formula(row: int, spec: TemplateSpec) -> str:
-    letter = lambda i: f"{get_column_letter(FIRST_QUESTION_COL + i)}{row}"  # noqa: E731
+    letter = lambda i: f"{get_column_letter(spec.first_col + i)}{row}"  # noqa: E731
     parts = []
     if spec.compulsory:
         parts.append("SUM(" + ",".join(letter(i) for i in spec.compulsory) + ")")
@@ -133,7 +167,8 @@ def build_template(spec: TemplateSpec, key: str) -> bytes:
     ws = wb.active
     ws.title = MARKS_SHEET
     n = len(spec.columns)
-    final_col = FIRST_QUESTION_COL + n
+    first = spec.first_col
+    final_col = first + n
     last_row = FIRST_STUDENT_ROW + STUDENT_ROWS - 1
 
     # Header block (locked)
@@ -145,11 +180,10 @@ def build_template(spec: TemplateSpec, key: str) -> bytes:
         ws.cell(r, 1, label).font = Font(bold=True)
         ws.cell(r, 2, value)
         ws.cell(r, 1).fill = _INFO_FILL
-    ws.cell(6, 1, "Blank = not attempted · 0 = attempted, scored 0 · AB = absent. "
-                  "Don't insert, remove or move columns. Final is worked out for you.").font = Font(italic=True, color="475569")
+    ws.cell(6, 1, f"{FILL_IN_NOTE} {spec.sets_note}".strip()).font = Font(italic=True, color="475569")
 
     # Table header, Max marks and CO rows (locked)
-    headers = [*FIXED_HEADERS, *(c.label for c in spec.columns), FINAL_HEADER]
+    headers = [*spec.fixed_headers, *(c.label for c in spec.columns), FINAL_HEADER]
     for c, text in enumerate(headers, start=1):
         cell = ws.cell(HEADER_ROW, c, text)
         cell.font = Font(bold=True)
@@ -159,7 +193,7 @@ def build_template(spec: TemplateSpec, key: str) -> bytes:
     ws.cell(MAX_ROW, 1, "Max marks").font = Font(bold=True)
     ws.cell(CO_ROW, 1, "CO").font = Font(bold=True)
     for i, column in enumerate(spec.columns):
-        col = FIRST_QUESTION_COL + i
+        col = first + i
         ws.cell(MAX_ROW, col, float(column.max_marks))
         ws.cell(CO_ROW, col, column.co)
         if column.note:
@@ -169,7 +203,7 @@ def build_template(spec: TemplateSpec, key: str) -> bytes:
         for c in range(1, final_col + 1):
             ws.cell(r, c).fill = _INFO_FILL
             ws.cell(r, c).border = _BOX
-            ws.cell(r, c).alignment = Alignment(horizontal="center") if c >= FIRST_QUESTION_COL else Alignment()
+            ws.cell(r, c).alignment = Alignment(horizontal="center") if c >= first else Alignment()
 
     # Student rows: editable cells, Final formula (locked)
     unlocked = Protection(locked=False)
@@ -196,7 +230,7 @@ def build_template(spec: TemplateSpec, key: str) -> bytes:
     sap.add(f"A{FIRST_STUDENT_ROW}:A{last_row}")
     ws.add_data_validation(sap)
     for i, column in enumerate(spec.columns):
-        letter = get_column_letter(FIRST_QUESTION_COL + i)
+        letter = get_column_letter(first + i)
         top = f"{letter}{FIRST_STUDENT_ROW}"
         mx = number_text(column.max_marks)
         dv = DataValidation(
@@ -212,9 +246,18 @@ def build_template(spec: TemplateSpec, key: str) -> bytes:
     ws.column_dimensions["B"].width = 10
     ws.column_dimensions["C"].width = 30
     for i in range(n):
-        ws.column_dimensions[get_column_letter(FIRST_QUESTION_COL + i)].width = max(9, len(spec.columns[i].label) + 3)
+        ws.column_dimensions[get_column_letter(first + i)].width = max(9, len(spec.columns[i].label) + 3)
     ws.column_dimensions[get_column_letter(final_col)].width = 10
-    ws.freeze_panes = ws.cell(FIRST_STUDENT_ROW, FIRST_QUESTION_COL)
+    ws.freeze_panes = ws.cell(FIRST_STUDENT_ROW, first)
+    if spec.has_sets:
+        # The set each student wrote: a dropdown of the labels (M2.5b)
+        ws.column_dimensions[get_column_letter(SET_COL)].width = 7
+        choice = DataValidation(
+            type="list", formula1='"' + ",".join(spec.sets) + '"', allow_blank=True, showErrorMessage=True,
+            errorTitle=SET_HEADER, error=f"Choose the student's set: {', '.join(spec.sets)}.",
+        )
+        choice.add(f"{get_column_letter(SET_COL)}{FIRST_STUDENT_ROW}:{get_column_letter(SET_COL)}{last_row}")
+        ws.add_data_validation(choice)
     ws.protection.sheet = True
     ws.protection.formatColumns = False
     ws.protection.insertColumns = True
@@ -228,12 +271,16 @@ def build_template(spec: TemplateSpec, key: str) -> bytes:
         "question_ids": ",".join(c.id for c in spec.columns),
         "verified_at": spec.verified_at,
     }
+    keys = list(_META_KEYS)
+    if spec.has_sets:
+        values["sets"] = ",".join(spec.sets)
+        keys.append("sets")
     meta = wb.create_sheet(META_SHEET)
-    for r, k in enumerate(_META_KEYS, start=1):
+    for r, k in enumerate(keys, start=1):
         meta.cell(r, 1, k)
         meta.cell(r, 2, values[k])
-    meta.cell(len(_META_KEYS) + 1, 1, "signature")
-    meta.cell(len(_META_KEYS) + 1, 2, sign(key, values))
+    meta.cell(len(keys) + 1, 1, "signature")
+    meta.cell(len(keys) + 1, 2, sign(key, values))
     meta.sheet_state = "veryHidden"
     meta.protection.sheet = True
 
@@ -258,6 +305,7 @@ class TemplateRow:
     roll: object
     name: object
     cells: list[object]
+    set_label: object = None   # the Set column, when the template has one
 
 
 @dataclass
@@ -279,7 +327,7 @@ def read_template(content: bytes) -> ReadTemplate:
         raise NotATemplate()
     meta_ws = wb[META_SHEET]
     meta = {}
-    for r in range(1, len(_META_KEYS) + 2):
+    for r in range(1, len(_META_KEYS) + 3):
         k = meta_ws.cell(r, 1).value
         if isinstance(k, str):
             v = meta_ws.cell(r, 2).value
@@ -290,13 +338,16 @@ def read_template(content: bytes) -> ReadTemplate:
     column_count = len([x for x in meta.get("question_ids", "").split(",") if x])
 
     ws = wb[MARKS_SHEET]
-    width = FIRST_QUESTION_COL - 1 + column_count
+    has_sets = len([x for x in meta.get("sets", "").split(",") if x]) > 1
+    first = FIRST_QUESTION_COL + (1 if has_sets else 0)
+    width = first - 1 + column_count
     header = [ws.cell(HEADER_ROW, c).value for c in range(1, width + 2)]
     rows = []
     for values in ws.iter_rows(min_row=FIRST_STUDENT_ROW, max_col=width, values_only=True):
         rows.append(values)
     out = [
-        TemplateRow(row=FIRST_STUDENT_ROW + i, sap=v[0], roll=v[1], name=v[2], cells=list(v[3:width]))
+        TemplateRow(row=FIRST_STUDENT_ROW + i, sap=v[0], roll=v[1], name=v[2], cells=list(v[first - 1:width]),
+                    set_label=v[SET_COL - 1] if has_sets else None)
         for i, v in enumerate(rows)
     ]
     return ReadTemplate(meta=meta, signature=signature, header=header, rows=out)

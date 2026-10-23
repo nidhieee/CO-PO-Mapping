@@ -46,6 +46,8 @@ import { useRouteRecords } from "@/hooks/useRouteRecords";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { classLabel, courseLabel } from "@/lib/displayName";
 import { classPath, coursePath, DASHBOARD_PATH } from "@/lib/routes";
+import { byOutcomeCode } from "@/lib/utils";
+import { AssessmentCoGrid, type AssessmentCoGridHandle } from "@/components/review/AssessmentCoGrid";
 import { ApiError } from "@/services/apiClient";
 import * as classesApi from "@/services/classes";
 import * as cpApi from "@/services/coursePolicies";
@@ -69,7 +71,7 @@ const STEPS: ReviewStep<StepId>[] = [
 ];
 const STEP_IDS = STEPS.map((s) => s.id);
 
-const EDIT_SOURCES = ["details", "cos", "pos", "psos", "mapping", "scheme"] as const;
+const EDIT_SOURCES = ["details", "cos", "pos", "psos", "mapping", "scheme", "coMap"] as const;
 type EditSource = (typeof EDIT_SOURCES)[number];
 
 /** Where each step's unsaved edits live. */
@@ -78,7 +80,7 @@ const STEP_SOURCES: Record<StepId, EditSource[]> = {
   cos: ["cos"],
   outcomes: ["pos", "psos"],
   mapping: ["mapping"],
-  scheme: ["scheme"],
+  scheme: ["scheme", "coMap"],
 };
 
 /** Which step a validation message is about. */
@@ -91,11 +93,16 @@ function issueStep(issue: ValidationIssue): StepId {
     case "NO_PROGRAM_OUTCOMES":
       return "outcomes";
     case "NO_ASSESSMENT_SCHEME":
+    case "ASSESSMENT_NOT_IN_CO_MAP":
+    case "CO_MAP_ROW_UNMATCHED":
+    case "CO_MAP_NOT_APPLIED":
       return "scheme";
     case "COURSE_CODE_MISMATCH":
       return "details";
     case "CO_WITHOUT_PO":
     case "STRENGTH_OUT_OF_RANGE":
+    case "MAPPING_LEGEND_REVERSED":
+    case "MAPPING_LEGEND_MISSING":
       return "mapping";
   }
   switch (issue.ref?.kind) {
@@ -195,6 +202,7 @@ export default function CoursePolicyReviewPage({
   const psosRef = useRef<EditableTableHandle>(null);
   const mappingRef = useRef<MappingGridHandle>(null);
   const schemeRef = useRef<EditableTableHandle>(null);
+  const coMapRef = useRef<AssessmentCoGridHandle>(null);
 
   const [dirty, setDirty] = useState<Record<EditSource, boolean>>({
     details: false,
@@ -203,6 +211,7 @@ export default function CoursePolicyReviewPage({
     psos: false,
     mapping: false,
     scheme: false,
+    coMap: false,
   });
   // One stable callback per source, so the tables' effects don't re-run
   const dirtySetters = useMemo(
@@ -338,7 +347,9 @@ export default function CoursePolicyReviewPage({
     } else if (step === "mapping") {
       ok = (await mappingRef.current?.savePending()) ?? true;
     } else if (step === "scheme") {
-      ok = (await schemeRef.current?.savePending()) ?? true;
+      const okScheme = (await schemeRef.current?.savePending()) ?? true;
+      // The scheme first: its cards are the grid's rows
+      ok = okScheme && ((await coMapRef.current?.savePending()) ?? true);
     }
 
     if (!ok) {
@@ -396,8 +407,9 @@ export default function CoursePolicyReviewPage({
   };
 
   // ── Rows of the tables ──
-  const outcomeRows = (items: cpApi.OutcomeRead[]): EditableRow[] =>
-    items.map((o) => ({ key: o.id, label: o.code, values: { code: o.code, description: o.description } }));
+  // POs / PSOs by number: PO1, PO2 … PO10 (NEW-17); COs keep their order
+  const outcomeRows = (items: cpApi.OutcomeRead[], byNumber = false): EditableRow[] =>
+    (byNumber ? [...items].sort(byOutcomeCode) : items).map((o) => ({ key: o.id, label: o.code, values: { code: o.code, description: o.description } }));
 
   const outcomeHandlers = (kind: OutcomeKind, stepId: StepId) => ({
     onCreate: (values: Record<string, string>) =>
@@ -413,8 +425,10 @@ export default function CoursePolicyReviewPage({
       view?.total_marks !== null && view?.total_marks !== undefined
         ? `${formatMarks(view.total_marks)}${view.cards > 1 ? ` × ${view.cards} cards` : ""}`
         : "—";
-    // The term-end exam (TEE) gets no card and is not in attainment (T4.1b)
-    const marksText = view?.in_attainment === false ? `${marks} · no card` : marks;
+    // The term-end exam (TEE) gets no card and is not in attainment (T4.1b);
+    // a total row (ICA, Total) adds up the other rows and makes no card either (NEW-15)
+    const marksText =
+      view?.in_attainment === false ? `${marks} · no card` : view?.is_total ? `${marks} · Total · no card` : marks;
     const effectiveType = String(item.type || view?.type || "");
     return {
       key: String(index),
@@ -423,6 +437,7 @@ export default function CoursePolicyReviewPage({
         assessment_type: String(item.assessment_type ?? ""),
         type: effectiveType,
         weightage: String(item.weightage ?? ""),
+        group: String(item.group ?? ""),
         rules: String(item.rules ?? ""),
       },
       extra: [marksText],
@@ -558,7 +573,7 @@ export default function CoursePolicyReviewPage({
                   { key: "code", label: "Code", placeholder: "PO1", widthClass: "w-28", mono: true },
                   { key: "description", label: "Description", multiline: true },
                 ]}
-                rows={outcomeRows(policy.program_outcomes)}
+                rows={outcomeRows(policy.program_outcomes, true)}
                 noun="PO"
                 emptyText="No program outcomes yet."
                 readOnly={isVerified}
@@ -573,7 +588,7 @@ export default function CoursePolicyReviewPage({
                   { key: "code", label: "Code", placeholder: "PSO1", widthClass: "w-28", mono: true },
                   { key: "description", label: "Description", multiline: true },
                 ]}
-                rows={outcomeRows(policy.program_specific_outcomes)}
+                rows={outcomeRows(policy.program_specific_outcomes, true)}
                 noun="PSO"
                 emptyText="No program-specific outcomes yet."
                 readOnly={isVerified}
@@ -618,6 +633,8 @@ export default function CoursePolicyReviewPage({
                     widthClass: "w-44",
                   },
                   { key: "weightage", label: "Marks (as written)", placeholder: "20 Marks", widthClass: "w-40" },
+                  // The group heading of the scheme table ("Class Tests", "Term-work"), M3.4
+                  { key: "group", label: "Group", placeholder: "Term-work", widthClass: "w-36" },
                   { key: "rules", label: "Rules", multiline: true },
                 ]}
                 extraColumns={["Marks"]}
@@ -630,6 +647,15 @@ export default function CoursePolicyReviewPage({
                 onCreate={(values) => saved("scheme", () => cpApi.addSchemeItem(policy.id, values))}
                 onUpdate={(key, values) => saved("scheme", () => cpApi.updateSchemeItem(policy.id, Number(key), values))}
                 onDelete={(key) => saved("scheme", () => cpApi.deleteSchemeItem(policy.id, Number(key)))}
+              />
+              <AssessmentCoGrid
+                ref={coMapRef}
+                cards={policy.assessment_cards ?? []}
+                cos={policy.course_outcomes}
+                map={policy.assessment_co_map ?? null}
+                readOnly={isVerified}
+                onDirtyChange={dirtySetters.coMap}
+                onSave={(entries) => saved("scheme", () => cpApi.setAssessmentCoMap(policy.id, entries))}
               />
             </section>
           </>

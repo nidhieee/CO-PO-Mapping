@@ -46,11 +46,12 @@ from models import (
     User,
 )
 from models.course_policy import REVIEW_APPROVED, REVIEW_DRAFT
+from modules.cp.assessment_co_map import build_assessment_co_map
 from modules.cp.assessment_scheme import (
-    TERM_END_TYPE, _parse_marks, build_assessment_components, is_term_end, map_assessment_type,
+    TERM_END_TYPE, _parse_marks, build_assessment_components, is_aggregate, is_term_end, map_assessment_type,
 )
 from modules.cp.cp_service import process_cp
-from services import access, assessment_service, audit, llm_health, provenance, review_validation
+from services import access, assessment_service, audit, llm_health, provenance, review_validation, upload_security
 from services.class_service import get_class
 from services.errors import ConflictError, NotFoundError
 from services.file_utils import guess_mime_type, normalize_strength, sha256_hex
@@ -262,6 +263,8 @@ def extract_course_policy(content: bytes, filename: str, progress=None) -> dict:
     Returns {"parsed_data", "validation", "methods"} for `persist_course_policy`.
     `progress`, if given, is called with the name of each step as it starts.
     """
+    # A scanned, encrypted or corrupt PDF fails before the LLM is asked (M3.6)
+    upload_security.require_readable_pdf(content)
     # Ollama down or model missing -> 503 before anything is extracted or changed
     llm_health.require_llm()
 
@@ -284,6 +287,37 @@ def process_and_persist_course_policy(
     return persist_course_policy(
         db, user, class_id=class_id, content=content, filename=filename, extraction=extraction
     )
+
+
+_OUTCOME_KINDS = (
+    ("course_outcomes", "course_outcome"),
+    ("program_outcomes", "program_outcome"),
+    ("program_specific_outcomes", "program_specific_outcome"),
+)
+
+
+def dedupe_outcomes(cp_parsed: dict) -> tuple[dict, list[dict]]:
+    """CO / PO / PSO codes compared by kind and number ("CO2" = "CO-2" =
+    "CO 2"; review_validation.code_key): the first of each code is kept,
+    the others dropped (M3.6, B-25). Returns (the lists without duplicates,
+    [{"kind", "code" (the kept one), "dropped": {"id", "description"}}])."""
+    kept_lists: dict = {}
+    dropped: list[dict] = []
+    for field, kind in _OUTCOME_KINDS:
+        seen: dict[str, str] = {}
+        kept = []
+        for item in cp_parsed.get(field) or []:
+            code = (item.get("id") or "").strip()
+            key = review_validation.code_key(kind, code) if code else ""
+            if key and key in seen:
+                dropped.append({"kind": kind, "code": seen[key],
+                                "dropped": {"id": code, "description": item.get("description") or ""}})
+                continue
+            if key:
+                seen[key] = code
+            kept.append(item)
+        kept_lists[field] = kept
+    return kept_lists, dropped
 
 
 def persist_course_policy(
@@ -352,7 +386,11 @@ def persist_course_policy(
             class_id=class_id,
         )
 
+    # Duplicate CO / PO / PSO codes: the first kept, the rest recorded (M3.6, B-25)
+    deduped, duplicate_outcomes = dedupe_outcomes(cp_parsed)
     raw_extraction = dict(cp_parsed)
+    if duplicate_outcomes:
+        raw_extraction["duplicate_outcome_codes"] = duplicate_outcomes
     if academic_year_notice:
         raw_extraction["academic_year_updated"] = academic_year_notice
     if duplicate_code_warning:
@@ -383,52 +421,62 @@ def persist_course_policy(
     db.add(policy)
     db.flush()
 
+    def _with_dropped(record: dict, kind: str, code: str) -> dict:
+        """The kept outcome's provenance also lists the duplicates dropped for it (B-25)."""
+        gone = [d["dropped"] for d in duplicate_outcomes if d["kind"] == kind and d["code"] == code]
+        return {**record, "duplicates_dropped": gone} if gone else record
+
+    # Rows keyed by kind + number, so "CO-1" in the mapping finds "CO1" (B-25)
     co_by_code: dict[str, CourseOutcome] = {}
-    for i, co in enumerate(cp_parsed.get("course_outcomes") or []):
+    for i, co in enumerate(deduped["course_outcomes"]):
         code = co.get("id")
         if not code:
             continue
         row = CourseOutcome(
             course_policy_id=policy.id, class_id=class_id,
             code=code, description=co.get("description") or "", display_order=i,
-            provenance=provenance.for_outcome(co),
+            provenance=_with_dropped(provenance.for_outcome(co), "course_outcome", code),
         )
         db.add(row)
-        co_by_code[code] = row
+        co_by_code[review_validation.code_key("course_outcome", code)] = row
 
     po_by_code: dict[str, ProgramOutcome] = {}
-    for i, po in enumerate(cp_parsed.get("program_outcomes") or []):
+    for i, po in enumerate(deduped["program_outcomes"]):
         code = po.get("id")
         if not code:
             continue
         row = ProgramOutcome(
             course_policy_id=policy.id,
             code=code, description=po.get("description") or "", display_order=i,
-            provenance=provenance.for_outcome(po, from_regex=methods.get("po_regex", False)),
+            provenance=_with_dropped(provenance.for_outcome(po, from_regex=methods.get("po_regex", False)),
+                                     "program_outcome", code),
         )
         db.add(row)
-        po_by_code[code] = row
+        po_by_code[review_validation.code_key("program_outcome", code)] = row
 
     pso_by_code: dict[str, ProgramSpecificOutcome] = {}
-    for i, pso in enumerate(cp_parsed.get("program_specific_outcomes") or []):
+    for i, pso in enumerate(deduped["program_specific_outcomes"]):
         code = pso.get("id")
         if not code:
             continue
         row = ProgramSpecificOutcome(
             course_policy_id=policy.id,
             code=code, description=pso.get("description") or "", display_order=i,
-            provenance=provenance.for_outcome(pso, from_regex=methods.get("pso_regex", False)),
+            provenance=_with_dropped(provenance.for_outcome(pso, from_regex=methods.get("pso_regex", False)),
+                                     "program_specific_outcome", code),
         )
         db.add(row)
-        pso_by_code[code] = row
+        pso_by_code[review_validation.code_key("program_specific_outcome", code)] = row
 
     db.flush()
 
     unmapped_targets: list[str] = []
     invalid_strengths: list[str] = []
     co_po_mapping = cp_parsed.get("co_po_mapping") or {}
+    # A cell on a dropped duplicate goes to the kept code; one cell per pair (B-25)
+    saved_pairs: set = set()
     for co_code, targets in co_po_mapping.items():
-        co_row = co_by_code.get(co_code)
+        co_row = co_by_code.get(review_validation.code_key("course_outcome", co_code))
         if co_row is None or not isinstance(targets, dict):
             continue
         for target_code, raw_strength in targets.items():
@@ -443,8 +491,12 @@ def persist_course_policy(
                 else:
                     invalid_strengths.append(f"{co_code} -> {target_code} ({raw_strength!r})")
                     continue
-            po_row = po_by_code.get(target_code)
-            pso_row = pso_by_code.get(target_code)
+            po_row = po_by_code.get(review_validation.code_key("program_outcome", target_code))
+            pso_row = pso_by_code.get(review_validation.code_key("program_specific_outcome", target_code))
+            pair = (co_row, po_row or pso_row)
+            if pair[1] is not None and pair in saved_pairs:
+                continue
+            saved_pairs.add(pair)
             cell_provenance = provenance.for_mapping_cell(
                 methods, co_code, target_code, raw_strength
             )
@@ -462,6 +514,13 @@ def persist_course_policy(
                 ))
             else:
                 unmapped_targets.append(f"{co_code} -> {target_code}")
+
+    # The "Assessments and Mapping to Course Outcomes" table (M2.4): its rows
+    # matched to the scheme's cards before the cards are made, so each
+    # no-paper card starts with the COs the table ticks for it
+    policy.assessment_co_map = build_assessment_co_map(
+        cp_parsed.get("assessment_co_table"), policy.assessment_scheme, list(co_by_code),
+    )
 
     klass.setup_status = "active"
     db.flush()
@@ -576,10 +635,19 @@ def get_course_policy(db: Session, user: User, course_policy_id: UUID) -> Course
     policy.version = 1
     policy.is_active = True
     policy.assessment_scheme_rows = scheme_rows(policy.assessment_scheme)
+    policy.assessment_cards = scheme_cards(policy.assessment_scheme)
     policy.academic_year_updated = getattr(policy, "academic_year_updated", None) or (policy.raw_extraction or {}).get("academic_year_updated")
     policy.duplicate_code_warning = getattr(policy, "duplicate_code_warning", None) or (policy.raw_extraction or {}).get("duplicate_code_warning")
     policy.assessment_warning = getattr(policy, "assessment_warning", None) or (policy.raw_extraction or {}).get("assessment_warning")
     return policy
+
+
+def scheme_cards(scheme) -> list[dict]:
+    """The cards the assessment scheme makes, in order (TEE and totals make
+    none): the rows of the review's "COs tested by each assessment" grid
+    (M2.4). [{"name", "scheme_index", "type"}]."""
+    components, _ = build_assessment_components(scheme)
+    return [{"name": c["name"], "scheme_index": c["scheme_index"], "type": c["type"]} for c in components]
 
 
 def scheme_rows(scheme) -> list[dict]:
@@ -597,7 +665,9 @@ def scheme_rows(scheme) -> list[dict]:
         name = str(item.get("assessment_type") or "") if isinstance(item, dict) else ""
         # The TEE gets no card and is not in attainment (T4.1b, DEC-91)
         term_end = is_term_end(name, row_type or (map_assessment_type(name)[0] if name else None))
-        if term_end and not components:
+        # A total row (ICA, Total) adds up other rows: no card of its own (DEC-95, NEW-15)
+        total_row = is_aggregate(name) and not term_end
+        if (term_end or total_row) and not components:
             # No card, but the row's marks are still shown
             raw, scaled = _parse_marks(str(item.get("weightage") or ""), str(item.get("rules") or ""))
             first = {"total_marks": raw, "scaled_marks": scaled}
@@ -607,7 +677,7 @@ def scheme_rows(scheme) -> list[dict]:
             "scaled_marks": first.get("scaled_marks"),
             "cards": len(components),
             "in_attainment": not term_end,
-            "is_total": bool(skipped) and not term_end,
+            "is_total": total_row or (bool(skipped) and not term_end),
             "note": first.get("note"),
         })
     return rows
@@ -648,9 +718,12 @@ def approve_course_policy(db: Session, user: User, course_policy_id: UUID) -> Co
     policy.reviewed_by = user.id
     policy.reviewed_at = datetime.now(timezone.utc)
     db.flush()
+    # The no-paper cards follow the CO x assessment table as verified (M2.4)
+    applied = assessment_service.apply_assessment_co_map(db, policy)
     audit.record(
         db, user, "cp.verify", policy,
-        before={"review_status": was}, after={"review_status": REVIEW_APPROVED},
+        before={"review_status": was},
+        after={"review_status": REVIEW_APPROVED, **({"cards_cos_updated": applied["changed"]} if applied["changed"] else {})},
         summary="Marked the course policy as verified",
     )
     return policy

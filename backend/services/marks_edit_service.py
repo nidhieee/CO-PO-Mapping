@@ -166,6 +166,37 @@ def _student_in_marks(db: Session, assessment: Assessment, upload: MarksUpload, 
     return student
 
 
+def _labels(assessment: Assessment) -> list[str]:
+    from modules.qp.qp_sets import set_labels
+
+    return set_labels(assessment.qp_sets)
+
+
+def _set_student_set(db: Session, assessment: Assessment, upload: MarksUpload, student: Student, label) -> bool:
+    """Writes the student's set (M2.5b); 422 for a label that is not a set of
+    the paper. Returns True when it changed."""
+    from models import StudentMarkSet
+
+    labels = _labels(assessment)
+    label = (label or "").strip().upper()
+    if label not in labels:
+        raise InvalidInputError(
+            f"Choose the student's set: {', '.join(labels)}." if labels else "This paper has one set.",
+            details={"field": "set_label"},
+        )
+    row = db.scalar(select(StudentMarkSet).where(
+        StudentMarkSet.marks_upload_id == upload.id, StudentMarkSet.student_id == student.id,
+    ))
+    if row is not None and row.set_label == label:
+        return False
+    if row is None:
+        db.add(StudentMarkSet(marks_upload_id=upload.id, student_id=student.id, assessment_id=assessment.id,
+                              class_id=assessment.class_id, set_label=label))
+    else:
+        row.set_label = label
+    return True
+
+
 def update_student(db: Session, user: User, assessment_id: UUID, student_id: UUID, fields: dict) -> Student:
     assessment, upload = _editable(db, user, assessment_id)
     student = _student_in_marks(db, assessment, upload, student_id)
@@ -180,13 +211,17 @@ def update_student(db: Session, user: User, assessment_id: UUID, student_id: UUI
         if name != student.name:
             student.name = name
             changed.append("name")
+    # The set the student wrote (M2.5b): which set's COs score them
+    if fields.get("set_label") is not None and _set_student_set(db, assessment, upload, student, fields["set_label"]):
+        changed.append("set")
     db.flush()
     if changed:
         refresh_import_warnings(db, assessment, upload)
+        label = {"roll_no": "roll no", "set": "set"}
         audit.record(
             db, user, "marks.edit", assessment,
             after={"marks_upload_id": upload.id, "student_id": student.id, "fields": changed},
-            summary=f"Corrected a student's {' and '.join('roll no' if f == 'roll_no' else f for f in changed)} "
+            summary=f"Corrected a student's {' and '.join(label.get(f, f) for f in changed)} "
                     f"in the marks of {assessment.name}",
         )
     return student
@@ -222,6 +257,9 @@ def add_student(db: Session, user: User, assessment_id: UUID, data: dict) -> Stu
     question_ids = _grid_question_ids(db, assessment, upload)
     if not question_ids:
         raise ConflictError("This assessment has no question to enter marks for.")
+    if _labels(assessment):
+        # Several sets: the set is part of the student's row (M2.5b)
+        _set_student_set(db, assessment, upload, student, data.get("set_label"))
     for qid in question_ids:
         db.add(StudentMark(
             marks_upload_id=upload.id, student_id=student.id, question_id=qid,
@@ -247,6 +285,12 @@ def remove_student(db: Session, user: User, assessment_id: UUID, student_id: UUI
         StudentMark.marks_upload_id == upload.id, StudentMark.student_id == student.id,
     )))
     for row in rows:
+        db.delete(row)
+    from models import StudentMarkSet
+
+    for row in db.scalars(select(StudentMarkSet).where(
+        StudentMarkSet.marks_upload_id == upload.id, StudentMarkSet.student_id == student.id,
+    )):
         db.delete(row)
     db.flush()
     from services.class_service import sync_class_strength_from_marks
